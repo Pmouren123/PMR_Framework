@@ -15,4 +15,10 @@ MonoBehaviour:
   enableModelMgr: 1
   enableSystemMgr: 1
   enableFrameworkEvents: 1
+  enableServerNet: 0
+  enableLocalNet: 0
+  transportMode: 0
+  enableAudio: 1
+  enableStorage: 1
+  storagePath: 
   inventory: {fileID: 11400000, guid: 0daa23f3b88e22849bc45d75783d6313, type: 2}
