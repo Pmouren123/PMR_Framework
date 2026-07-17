@@ -4,11 +4,12 @@ using UnityEngine;
 
 public class PMR_SettingPanel : EditorWindow
 {
-    private static readonly GUIStyle FoldTitleStyle = new GUIStyle(EditorStyles.foldout)
+    private GUIStyle _foldTitleStyle;
+    private GUIStyle FoldTitleStyle => _foldTitleStyle ?? (_foldTitleStyle = new GUIStyle(EditorStyles.foldout)
     {
         richText = true,
         fontStyle = FontStyle.Bold
-    };
+    });
 
     private PMR_Setting setting;
     private SerializedObject serializedSetting;

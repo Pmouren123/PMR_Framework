@@ -7,7 +7,8 @@ using UnityEngine;
 
 public class PMR_EventRegister : EditorWindow
 {
-    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
+    private GUIStyle _titleStyle;
+    private GUIStyle TitleStyle => _titleStyle ?? (_titleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true });
     private Vector2 scrollPosition;
     private List<EventFieldInfo> eventInfos = new List<EventFieldInfo>();
     private string searchFilter = string.Empty;

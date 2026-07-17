@@ -1,0 +1,330 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using PMR;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+/// <summary>UIKit 管理器: 多层级面板管理、模态遮罩、过渡动画</summary>
+public class PMR_UIKitMgr : PMR_BaseSystem
+{
+    [Header("过渡动画")]
+    [SerializeField] private float defaultFadeDuration = 0.25f;
+
+    private PMR_Panel panelDatabase;
+
+    // Canvas 分层: 每个层级一个 Canvas
+    private Canvas normalCanvas;
+    private Canvas popupCanvas;
+    private Canvas topMostCanvas;
+
+    // 已注册面板
+    private readonly Dictionary<string, PMR_PanelEntry> registeredPanels = new Dictionary<string, PMR_PanelEntry>();
+    private readonly Dictionary<string, string> nameToId = new Dictionary<string, string>();
+
+    // 运行时实例
+    private readonly Dictionary<string, PMR_BasePanel> activePanels = new Dictionary<string, PMR_BasePanel>();
+    private readonly Dictionary<PMR_PanelLayer, Stack<PMR_BasePanel>> panelStack = new Dictionary<PMR_PanelLayer, Stack<PMR_BasePanel>>();
+
+    public PMR_Panel PanelDatabase => panelDatabase;
+    public int RegisteredCount => registeredPanels.Count;
+    public int ActiveCount => activePanels.Count;
+
+    private static PMR_Inventory Inventory => PMR_Framework.Instance?.Setting?.inventory;
+
+    protected override void OnInitSystem()
+    {
+        var inv = Inventory;
+        if (inv == null)
+        {
+            Debug.LogWarning("[PMR_UIKit] Inventory 未配置, 跳过初始化。");
+            return;
+        }
+
+        panelDatabase = inv.panelDatabase;
+        if (inv.dontDestroyOnLoad)
+            DontDestroyOnLoad(gameObject);
+
+        for (int i = 0; i <= (int)PMR_PanelLayer.TopMost; i++)
+            panelStack[(PMR_PanelLayer)i] = new Stack<PMR_BasePanel>();
+
+        CreateLayerCanvases();
+        RebuildRegistry();
+    }
+
+    protected override void OnDisposeSystem()
+    {
+        CloseAllPanels();
+        registeredPanels.Clear();
+        nameToId.Clear();
+    }
+
+    #region Layer Canvases
+
+    private void CreateLayerCanvases()
+    {
+        normalCanvas = GetOrCreateLayerCanvas("PMR_UIKit_Normal", 0);
+        popupCanvas = GetOrCreateLayerCanvas("PMR_UIKit_Popup", 100);
+        topMostCanvas = GetOrCreateLayerCanvas("PMR_UIKit_TopMost", 200);
+    }
+
+    private Canvas GetOrCreateLayerCanvas(string name, int sortOrder)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(transform);
+        var canvas = go.AddComponent<Canvas>();
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = sortOrder;
+        go.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        go.AddComponent<GraphicRaycaster>();
+        var rect = go.GetComponent<RectTransform>();
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        return canvas;
+    }
+
+    private Canvas GetLayerCanvas(PMR_PanelLayer layer)
+    {
+        return layer switch
+        {
+            PMR_PanelLayer.Popup => popupCanvas,
+            PMR_PanelLayer.TopMost => topMostCanvas,
+            _ => normalCanvas,
+        };
+    }
+
+    #endregion
+
+    #region Registry
+
+    private void RebuildRegistry()
+    {
+        registeredPanels.Clear();
+        nameToId.Clear();
+        if (panelDatabase == null) return;
+
+        var panels = panelDatabase.Panels;
+        for (int i = 0; i < panels.Count; i++)
+        {
+            var p = panels[i];
+            if (p == null || string.IsNullOrWhiteSpace(p.PanelId)) continue;
+            registeredPanels[p.PanelId] = p;
+            if (!string.IsNullOrWhiteSpace(p.PanelName))
+                nameToId[p.PanelName] = p.PanelId;
+            if (p.Prefab != null)
+                nameToId[p.Prefab.name] = p.PanelId;
+        }
+    }
+
+    private bool TryResolveId(string panelName, out string panelId)
+    {
+        panelId = null;
+        if (string.IsNullOrWhiteSpace(panelName)) return false;
+
+        if (registeredPanels.ContainsKey(panelName))
+        {
+            panelId = panelName;
+            return true;
+        }
+        return nameToId.TryGetValue(panelName, out panelId);
+    }
+
+    #endregion
+
+    #region Open / Close
+
+    /// <summary>打开面板</summary>
+    public PMR_BasePanel OpenPanel(string panelName, object userData = null, bool animate = false)
+    {
+        if (!TryResolveId(panelName, out string panelId) || !registeredPanels.TryGetValue(panelId, out var entry))
+        {
+            Debug.LogWarning($"[PMR_UIKit] 面板 '{panelName}' 未注册。");
+            return null;
+        }
+
+        if (activePanels.TryGetValue(panelId, out var exist) && exist != null)
+        {
+            exist.InternalShow();
+            HandleModal(exist, open: true);
+            return exist;
+        }
+
+        var go = Instantiate(entry.Prefab, GetLayerCanvas(entry.Layer).transform, false);
+        var panel = go.GetComponent<PMR_BasePanel>();
+        if (panel == null)
+        {
+            Destroy(go);
+            Debug.LogError($"[PMR_UIKit] 预制体 '{panelId}' 缺少 PMR_BasePanel 组件。");
+            return null;
+        }
+
+        panel.SetPanelId(panelId);
+        panel.OnInit();
+        panel.InternalOpen(userData);
+        activePanels[panelId] = panel;
+        panelStack[panel.Layer].Push(panel);
+        HandleModal(panel, open: true);
+
+        if (animate)
+            StartCoroutine(FadeIn(panel, defaultFadeDuration));
+
+        return panel;
+    }
+
+    /// <summary>关闭面板</summary>
+    public void ClosePanel(string panelName, bool animate = false)
+    {
+        if (!TryResolveId(panelName, out string panelId)) return;
+        if (!activePanels.TryGetValue(panelId, out var panel)) return;
+
+        if (animate)
+        {
+            StartCoroutine(FadeOutAndClose(panel));
+        }
+        else
+        {
+            DoClose(panel);
+        }
+    }
+
+    /// <summary>关闭全部面板</summary>
+    public void CloseAllPanels()
+    {
+        var ids = new List<string>(activePanels.Keys);
+        for (int i = ids.Count - 1; i >= 0; i--)
+            ClosePanel(ids[i]);
+    }
+
+    /// <summary>获取面板实例</summary>
+    public PMR_BasePanel GetPanel(string panelName)
+    {
+        TryResolveId(panelName, out string id);
+        activePanels.TryGetValue(id, out var panel);
+        return panel;
+    }
+
+    /// <summary>面板是否打开</summary>
+    public bool IsPanelOpen(string panelName)
+    {
+        TryResolveId(panelName, out string id);
+        return activePanels.ContainsKey(id) && activePanels[id] != null && activePanels[id].IsOpen;
+    }
+
+    /// <summary>获取层级栈顶面板</summary>
+    public PMR_BasePanel GetTopPanel(PMR_PanelLayer layer)
+    {
+        var stack = panelStack[layer];
+        return stack.Count > 0 ? stack.Peek() : null;
+    }
+
+    private void DoClose(PMR_BasePanel panel)
+    {
+        var panelId = panel.PanelId;
+        var entry = registeredPanels.TryGetValue(panelId, out var e) ? e : null;
+        var layer = panel.Layer;
+
+        // 关闭子面板（TopMost 关闭关联的 Popup 等）
+        CloseChildrenOf(panel);
+
+        HandleModal(panel, open: false);
+        panel.InternalClose();
+
+        // 清理栈
+        var stack = panelStack[layer];
+        if (stack.Count > 0 && stack.Peek() == panel)
+            stack.Pop();
+
+        activePanels.Remove(panelId);
+
+        if (entry != null && entry.KeepInstanceOnHide)
+        {
+            panel.gameObject.SetActive(false);
+        }
+        else
+        {
+            Destroy(panel.gameObject);
+        }
+    }
+
+    private void CloseChildrenOf(PMR_BasePanel panel)
+    {
+        // 关闭所有在 topMost 栈上比当前面板更后的面板
+        var topStack = panelStack[PMR_PanelLayer.TopMost];
+        var toClose = new List<PMR_BasePanel>();
+        foreach (var p in topStack)
+        {
+            if (p == panel) break;
+            toClose.Add(p);
+        }
+        for (int i = toClose.Count - 1; i >= 0; i--)
+            DoClose(toClose[i]);
+    }
+
+    #endregion
+
+    #region Modal
+
+    private void HandleModal(PMR_BasePanel panel, bool open)
+    {
+        if (!panel.IsModal) return;
+
+        if (open)
+        {
+            PMR_UIKitModalMask.Show(panel, GetLayerCanvas(panel.Layer).transform);
+        }
+        else
+        {
+            // 检查是否还有同级模态面板打开
+            bool hasOtherModal = false;
+            foreach (var kv in activePanels)
+            {
+                if (kv.Value != panel && kv.Value.IsOpen && kv.Value.IsModal && kv.Value.Layer == panel.Layer)
+                {
+                    hasOtherModal = true;
+                    break;
+                }
+            }
+            if (!hasOtherModal)
+                PMR_UIKitModalMask.HideCurrent(panel);
+        }
+    }
+
+    #endregion
+
+    #region Transition
+
+    private IEnumerator FadeIn(PMR_BasePanel panel, float duration)
+    {
+        var cg = panel.CanvasGroup;
+        cg.alpha = 0f;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            cg.alpha = Mathf.Lerp(0f, 1f, elapsed / duration);
+            yield return null;
+        }
+        cg.alpha = 1f;
+    }
+
+    private IEnumerator FadeOutAndClose(PMR_BasePanel panel)
+    {
+        var cg = panel.CanvasGroup;
+        cg.interactable = false;
+        cg.blocksRaycasts = false;
+        float startAlpha = cg.alpha;
+        float elapsed = 0f;
+        while (elapsed < defaultFadeDuration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            cg.alpha = Mathf.Lerp(startAlpha, 0f, elapsed / defaultFadeDuration);
+            yield return null;
+        }
+        DoClose(panel);
+    }
+
+    #endregion
+}

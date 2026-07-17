@@ -6,7 +6,8 @@ using UnityEngine;
 
 public class PMR_SystemRegister : EditorWindow
 {
-    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
+    private GUIStyle _titleStyle;
+    private GUIStyle TitleStyle => _titleStyle ?? (_titleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true });
     private Vector2 scrollPosition;
     private string searchFilter = "";
     private List<ISystem> cachedSystems = new List<ISystem>();

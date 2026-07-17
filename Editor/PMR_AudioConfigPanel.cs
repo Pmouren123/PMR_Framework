@@ -4,7 +4,8 @@ using UnityEngine;
 
 public class PMR_AudioConfigPanel : EditorWindow
 {
-    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
+    private GUIStyle _titleStyle;
+    private GUIStyle TitleStyle => _titleStyle ?? (_titleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true });
     private PMR_AudioConfig config;
     private SerializedObject serializedConfig;
     private Vector2 sfxScroll, bgmScroll;

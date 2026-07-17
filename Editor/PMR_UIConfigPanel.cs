@@ -3,7 +3,8 @@ using UnityEngine;
 
 public class PMR_UIConfigPanel : EditorWindow
 {
-    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
+    private GUIStyle _titleStyle;
+    private GUIStyle TitleStyle => _titleStyle ?? (_titleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true });
     private PMR_Panel database;
     private SerializedObject serializedDatabase;
     private Vector2 scrollPosition;
@@ -112,6 +113,8 @@ public class PMR_UIConfigPanel : EditorWindow
         var panelName = entry.FindPropertyRelative("panelName");
         var prefab = entry.FindPropertyRelative("prefab");
         var keepInstanceOnHide = entry.FindPropertyRelative("keepInstanceOnHide");
+        var layer = entry.FindPropertyRelative("layer");
+        var isModal = entry.FindPropertyRelative("isModal");
 
         EditorGUILayout.BeginVertical(EditorStyles.helpBox);
         EditorGUILayout.LabelField(panelName.stringValue, EditorStyles.boldLabel);
@@ -119,6 +122,8 @@ public class PMR_UIConfigPanel : EditorWindow
         EditorGUILayout.PropertyField(panelName, new GUIContent("面板名称"));
         EditorGUILayout.PropertyField(prefab, new GUIContent("预制体"));
         EditorGUILayout.PropertyField(keepInstanceOnHide, new GUIContent("隐藏时保留实例"));
+        EditorGUILayout.PropertyField(layer, new GUIContent("面板层级"));
+        EditorGUILayout.PropertyField(isModal, new GUIContent("模态"));
         EditorGUILayout.EndVertical();
     }
 }

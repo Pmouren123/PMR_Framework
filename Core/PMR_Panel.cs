@@ -81,6 +81,10 @@ public class PMR_PanelEntry
     [SerializeField] private bool keepInstanceOnHide = true;
     [SerializeField] private int siblingIndex = -1;
 
+    [Header("UIKit")]
+    [SerializeField] private PMR.PMR_PanelLayer layer = PMR.PMR_PanelLayer.Normal;
+    [Tooltip("开启后打开面板时自动生成半透明遮罩, 阻止点击下层面板")] [SerializeField] private bool isModal;
+
     public PMR_PanelEntry(string panelId, GameObject prefab)
         : this(panelId, prefab == null ? panelId : prefab.name, prefab)
     {
@@ -110,6 +114,8 @@ public class PMR_PanelEntry
     public GameObject Prefab => prefab;
     public bool KeepInstanceOnHide => keepInstanceOnHide;
     public int SiblingIndex => siblingIndex;
+    public PMR.PMR_PanelLayer Layer => layer;
+    public bool IsModal => isModal;
 
     public void SetPrefab(GameObject value)
     {
