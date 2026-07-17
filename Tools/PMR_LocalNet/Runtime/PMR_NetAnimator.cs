@@ -3,76 +3,77 @@ using System.Collections.Generic;
 using PMR;
 using UnityEngine;
 
-/// <summary>Animator 参数自动同步组件，挂到 PMR_NetMonoBehaviour 所在对象上即可</summary>
-[RequireComponent(typeof(PMR_NetMonoBehaviour))]
+/// <summary>
+/// Animator 参数自动同步组件
+/// 挂在 PMR_NetMonoBehaviour 子类所在对象上即可
+/// </summary>
 public class PMR_NetAnimator : MonoBehaviour
 {
-    [SerializeField] private Animator animator;
+    [Tooltip("留空自动获取同对象上的 Animator")]
+    [SerializeField] private Animator target;
     [SerializeField] private float syncInterval = 0.1f;
     [Tooltip("留空则同步所有 Float/Int/Bool 参数")]
-    [SerializeField] private string[] syncedParams;
+    [SerializeField] private List<string> syncedParams = new();
 
+    private Animator anim;
     private PMR_NetMonoBehaviour netBehaviour;
     private PMR_LocalNetMgr lan;
+
     private float timer;
-    private readonly Dictionary<string, ParamSnapshot> lastSnapshot = new Dictionary<string, ParamSnapshot>();
+    private readonly Dictionary<string, float> lastFloatVals = new();
+    private readonly Dictionary<string, int> lastIntVals = new();
+    private readonly Dictionary<string, bool> lastBoolVals = new();
 
-    private static bool registered;
-
-    #region 消息类型
-
-    [Serializable]
-    private struct ParamEntry
-    {
-        public string n;  // name
-        public byte t;    // 0=Float, 1=Int, 2=Bool
-        public float f;
-        public int i;
-        public bool b;
-    }
+    // 全局: netId -> 实例, 收到消息时分发
+    private static readonly Dictionary<uint, PMR_NetAnimator> instances = new();
+    private static bool msgRegistered;
 
     [Serializable]
     private class AnimSyncMsg
     {
-        public uint nid;           // netId
-        public ParamEntry[] p;     // params
+        public uint netId;
+        public AnimParamEntry[] entries;
     }
 
-    private struct ParamSnapshot
+    [Serializable]
+    private class AnimParamEntry
     {
-        public byte type;
+        public string name;
+        public byte type;  // 0=Float, 1=Int, 2=Bool
         public float fVal;
         public int iVal;
         public bool bVal;
     }
 
-    #endregion
-
     private void Awake()
     {
-        netBehaviour = GetComponent<PMR_NetMonoBehaviour>();
-        if (animator == null)
-            animator = GetComponent<Animator>();
+        anim = target != null ? target : GetComponent<Animator>();
+        netBehaviour = GetComponentInParent<PMR_NetMonoBehaviour>();
+    }
+
+    private void OnEnable()
+    {
+        if (!msgRegistered)
+        {
+            lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
+            if (lan != null)
+            {
+                lan.On<AnimSyncMsg>(OnAnimSync);
+                msgRegistered = true;
+            }
+        }
     }
 
     private void Start()
     {
-        lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
-        if (lan == null) return;
-
-        if (!registered)
-        {
-            lan.On<AnimSyncMsg>(OnAnimSync);
-            registered = true;
-        }
-
-        if (netBehaviour.IsServer)
-            CaptureSnapshot();
+        if (netBehaviour != null && netBehaviour.NetId > 0)
+            instances[netBehaviour.NetId] = this;
     }
 
     private void Update()
     {
-        if (!netBehaviour.IsServer || animator == null) return;
+        if (anim == null || netBehaviour == null) return;
+        if (!netBehaviour.IsServer) return;
 
         timer += Time.deltaTime;
         if (timer < syncInterval) return;
@@ -81,136 +82,99 @@ public class PMR_NetAnimator : MonoBehaviour
         SyncParams();
     }
 
-    private void OnDestroy()
-    {
-        if (lan != null)
-            lan.Off<AnimSyncMsg>(OnAnimSync);
-    }
-
     private void SyncParams()
     {
-        var changed = new List<ParamEntry>();
-        var currParams = GetTargetParams();
+        var changed = new List<AnimParamEntry>();
+        var filter = syncedParams.Count > 0 ? new HashSet<string>(syncedParams) : null;
 
-        foreach (var param in currParams)
+        foreach (var param in anim.parameters)
         {
-            var snapshot = new ParamSnapshot();
-            switch (param.type)
-            {
-                case AnimatorControllerParameterType.Float:
-                    snapshot.type = 0;
-                    snapshot.fVal = animator.GetFloat(param.nameHash);
-                    break;
-                case AnimatorControllerParameterType.Int:
-                    snapshot.type = 1;
-                    snapshot.iVal = animator.GetInteger(param.nameHash);
-                    break;
-                case AnimatorControllerParameterType.Bool:
-                    snapshot.type = 2;
-                    snapshot.bVal = animator.GetBool(param.nameHash);
-                    break;
-                default:
-                    continue;
-            }
+            if (filter != null && !filter.Contains(param.name))
+                continue;
 
-            if (HasChanged(param.name, snapshot))
-            {
-                lastSnapshot[param.name] = snapshot;
-                changed.Add(new ParamEntry
-                {
-                    n = param.name,
-                    t = snapshot.type,
-                    f = snapshot.fVal,
-                    i = snapshot.iVal,
-                    b = snapshot.bVal
-                });
-            }
+            var entry = CaptureParam(param);
+            if (entry != null)
+                changed.Add(entry);
         }
 
-        if (changed.Count > 0)
+        if (changed.Count == 0) return;
+
+        lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
+        if (lan == null) return;
+
+        lan.Broadcast(new AnimSyncMsg
         {
-            lan.Broadcast(new AnimSyncMsg
-            {
-                nid = netBehaviour.NetId,
-                p = changed.ToArray()
-            });
-        }
+            netId = netBehaviour.NetId,
+            entries = changed.ToArray()
+        });
     }
 
-    private List<AnimatorControllerParameter> GetTargetParams()
+    private AnimParamEntry CaptureParam(AnimatorControllerParameter param)
     {
-        var all = animator.parameters;
-        if (syncedParams == null || syncedParams.Length == 0)
+        return param.type switch
         {
-            return new List<AnimatorControllerParameter>(all);
-        }
-
-        var result = new List<AnimatorControllerParameter>();
-        var nameSet = new HashSet<string>(syncedParams);
-        foreach (var p in all)
-        {
-            if (nameSet.Contains(p.name))
-                result.Add(p);
-        }
-        return result;
-    }
-
-    private void CaptureSnapshot()
-    {
-        lastSnapshot.Clear();
-        var currParams = GetTargetParams();
-        foreach (var param in currParams)
-        {
-            var s = new ParamSnapshot();
-            switch (param.type)
-            {
-                case AnimatorControllerParameterType.Float:
-                    s.type = 0;
-                    s.fVal = animator.GetFloat(param.nameHash);
-                    break;
-                case AnimatorControllerParameterType.Int:
-                    s.type = 1;
-                    s.iVal = animator.GetInteger(param.nameHash);
-                    break;
-                case AnimatorControllerParameterType.Bool:
-                    s.type = 2;
-                    s.bVal = animator.GetBool(param.nameHash);
-                    break;
-            }
-            lastSnapshot[param.name] = s;
-        }
-    }
-
-    private bool HasChanged(string name, ParamSnapshot current)
-    {
-        if (!lastSnapshot.TryGetValue(name, out var prev))
-            return true;
-
-        if (prev.type != current.type)
-            return true;
-
-        return current.type switch
-        {
-            0 => Mathf.Abs(prev.fVal - current.fVal) > 0.001f,
-            1 => prev.iVal != current.iVal,
-            2 => prev.bVal != current.bVal,
-            _ => false
+            AnimatorControllerParameterType.Float =>
+                CheckFloat(param.name, anim.GetFloat(param.nameHash), out var fVal)
+                    ? new AnimParamEntry { name = param.name, type = 0, fVal = fVal }
+                    : null,
+            AnimatorControllerParameterType.Int =>
+                CheckInt(param.name, anim.GetInteger(param.nameHash), out var iVal)
+                    ? new AnimParamEntry { name = param.name, type = 1, iVal = iVal }
+                    : null,
+            AnimatorControllerParameterType.Bool =>
+                CheckBool(param.name, anim.GetBool(param.nameHash), out var bVal)
+                    ? new AnimParamEntry { name = param.name, type = 2, bVal = bVal }
+                    : null,
+            _ => null
         };
     }
 
-    private void OnAnimSync(int clientId, AnimSyncMsg msg)
+    private bool CheckFloat(string name, float val, out float outVal)
     {
-        if (msg.nid != netBehaviour.NetId) return;
-        if (animator == null) return;
+        outVal = val;
+        if (!lastFloatVals.TryGetValue(name, out var prev)) { lastFloatVals[name] = val; return true; }
+        if (Mathf.Abs(prev - val) < 0.001f) return false;
+        lastFloatVals[name] = val;
+        return true;
+    }
 
-        foreach (var entry in msg.p)
+    private bool CheckInt(string name, int val, out int outVal)
+    {
+        outVal = val;
+        if (!lastIntVals.TryGetValue(name, out var prev)) { lastIntVals[name] = val; return true; }
+        if (prev == val) return false;
+        lastIntVals[name] = val;
+        return true;
+    }
+
+    private bool CheckBool(string name, bool val, out bool outVal)
+    {
+        outVal = val;
+        if (!lastBoolVals.TryGetValue(name, out var prev)) { lastBoolVals[name] = val; return true; }
+        if (prev == val) return false;
+        lastBoolVals[name] = val;
+        return true;
+    }
+
+    private static void OnAnimSync(int clientId, AnimSyncMsg msg)
+    {
+        if (!instances.TryGetValue(msg.netId, out var target)) return;
+        if (target.anim == null) return;
+
+        foreach (var entry in msg.entries)
         {
-            switch (entry.t)
+            switch (entry.type)
             {
-                case 0: animator.SetFloat(entry.n, entry.f); break;
-                case 1: animator.SetInteger(entry.n, entry.i); break;
-                case 2: animator.SetBool(entry.n, entry.b); break;
+                case 0: target.anim.SetFloat(entry.name, entry.fVal); break;
+                case 1: target.anim.SetInteger(entry.name, entry.iVal); break;
+                case 2: target.anim.SetBool(entry.name, entry.bVal); break;
             }
         }
+    }
+
+    private void OnDestroy()
+    {
+        if (netBehaviour != null)
+            instances.Remove(netBehaviour.NetId);
     }
 }
