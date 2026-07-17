@@ -31,9 +31,6 @@ namespace PMR
                 Debug.Log("[PMR_Storage] 未启用 (Setting.enableStorage=false)");
                 return;
             }
-
-            StorageBackend mode = PMR_Framework.Instance.Setting.storageMode;
-            SwitchProvider(mode);
         }
 
         /// <summary>切换后端</summary>

@@ -3,8 +3,7 @@
     "rootNamespace": "",
     "references": [
         "PMRFramework",
-        "PMRFrameworkEditor",
-        "PMRUI"
+        "PMRFrameworkEditor"
     ],
     "includePlatforms": [
         "Editor"

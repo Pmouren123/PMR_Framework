@@ -24,7 +24,6 @@ namespace PMR
 
         [Header("存储")]
         public bool enableStorage = true;
-        public StorageBackend storageMode = StorageBackend.Json;
         [Tooltip("JSON/Binary 文件存储路径 (默认 Application.persistentDataPath/PMR_Saves)")]
         public string storagePath;
 

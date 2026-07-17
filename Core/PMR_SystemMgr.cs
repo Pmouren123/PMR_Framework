@@ -125,6 +125,19 @@ namespace PMR
             return null;
         }
 
+        /// <summary>检查指定类型的 System 是否已注册</summary>
+        public bool HasSystem(System.Type type)
+        {
+            if (type == null) return false;
+            return subTypeCache.ContainsKey(type);
+        }
+
+        /// <summary>检查指定类型的 System 是否已注册</summary>
+        public bool HasSystem<T>() where T : class, ISystem
+        {
+            return subTypeCache.ContainsKey(typeof(T));
+        }
+
         public List<ISystem> GetAllSystems()
         {
             return new List<ISystem>(systems);

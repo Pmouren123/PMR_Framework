@@ -64,8 +64,27 @@ namespace PMR
             initialized = true;
             PMR_ColorDebug.Success("PMR_Framework 同步初始化完成");
 
+            // 按配置自动创建内置 System
+            AutoCreate<PMR_AudioMgr>(setting.enableAudio);
+            AutoCreate<PMR_StorageMgr>(setting.enableStorage);
+            AutoCreate<PMR_NetMgr>(setting.enableServerNet);
+            AutoCreate<PMR_LocalNetMgr>(setting.enableLocalNet);
+            AutoCreate<PMR_NetworkSync>(setting.enableLocalNet);
+
             if (systemMgr != null)
                 StartCoroutine(systemMgr.AsyncInitSystems(this));
+        }
+
+        private void AutoCreate<T>(bool enabled) where T : Component, ISystem
+        {
+            if (!enabled || systemMgr == null) return;
+            if (systemMgr.HasSystem<T>()) return;
+
+            var go = new GameObject(typeof(T).Name);
+            go.transform.SetParent(transform);
+            var comp = go.AddComponent<T>();
+            comp.InitSystem();
+            PMR_ColorDebug.Info($"[PMR] 自动创建 {typeof(T).Name}");
         }
 
         private void Update()

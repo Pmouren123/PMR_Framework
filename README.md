@@ -4,29 +4,36 @@
 
 ```mermaid
 graph TB
-    A[PMR_Framework<br/>框架入口] --> B[Setting<br/>全局配置]
+    A[PMR_Framework] --> B[Setting 配置]
     A --> C[SystemMgr]
     A --> D[ModelMgr]
 
-    B -->|inventory| I[Inventory<br/>资源清单]
-    I -->|panelDatabase| PD[Panel Database]
-    I -->|audioConfig| AC[Audio Config]
+    B --> I[Inventory 资源清单]
+    I --> PD[Panel Database]
+    I --> AC[Audio Config]
 
-    C --> E[PMR_BaseSystem]
-    D --> F[PMR_BaseModel]
+    C --> E[BaseSystem<br/>Update/LateUpdate/FixedUpdate]
+    C -->|async init| AI[IAsyncInitSystem]
 
-    E --> G[UIMgr]
-    E --> H[AudioMgr]
-    E --> J[LocalNetMgr]
-    E --> K[NetMgr]
+    E --> UIMgr[UIKitMgr]
+    E --> Audio[AudioMgr]
+    E --> LocalNet[LocalNetMgr]
+    E --> Net[NetMgr]
+    E --> Storage[StorageMgr]
 
-    EV[PMR_Event<br/>事件通信] -.-> E
+    D --> F[BaseModel<br/>内建 Save/Load]
+
+    EV[PMR_Event<br/>零GC+异常保护] -.-> E
     EV -.-> F
+
+    Storage --> JSON[Json Provider]
+    Storage --> BIN[Binary Provider]
+    Storage --> PREFS[PlayerPrefs Provider]
 
     style A fill:#4a90d9,color:#fff
     style C fill:#d94a4a,color:#fff
     style D fill:#d94a4a,color:#fff
-    style EV fill:#e6a23c,color:#fff
+    style Storage fill:#67c23a,color:#fff
 ```
 
 ## 游戏示例：点击收集金币
@@ -46,37 +53,57 @@ sequenceDiagram
     UI->>GM: 读 model.Gold
     UI->>UI: goldText = "金币: 5"
 
+    Note over GM: 存档
+    GS->>GM: model.Save()
+    GM->>Storage: Save("GameModel", this)
+
     Note over GM: 满10金币触发升级
     GS->>EV: OnLevelUp.Invoke(level)
     EV->>UI: OnLevelUp(level)
     UI->>UI: levelText = "等级: 1"
 ```
 
+### 代码
+
 ```csharp
 // 事件中心
 public static class GameEvent
 {
-    public static readonly PMR_Event      OnCoinGet = new PMR_Event();
-    public static readonly PMR_Event<int> OnLevelUp = new PMR_Event<int>();
+    public static readonly PMR_Event      OnCoinGet = new();
+    public static readonly PMR_Event<int> OnLevelUp = new();
 }
 
-// 数据
-public class GameModel : PMR_BaseModel { public int Gold; }
+// 数据 (自动注册 + 内建 Save/Load)
+[System.Serializable]
+public class GameModel : PMR_BaseModel
+{
+    public int Gold;
+    public int Level;
+}
 
 // 逻辑
 public class GameSystem : PMR_BaseSystem
 {
     private GameModel model;
+
     protected override void OnInitSystem()
     {
-        model = PMR_Framework.GetOrCreateModel<GameModel>();
+        model = PMR_ModelMgr.Instance.GetOrCreateModel<GameModel>();
+        model.Load();  // 读档
     }
+
     public void OnClickCoin()
     {
         model.Gold++;
         GameEvent.OnCoinGet.Invoke();
+
         if (model.Gold % 10 == 0)
-            GameEvent.OnLevelUp.Invoke(model.Gold / 10);
+        {
+            model.Level++;
+            GameEvent.OnLevelUp.Invoke(model.Level);
+        }
+
+        model.Save();  // 存档
     }
 }
 
@@ -99,394 +126,766 @@ public class UISystem : PMR_BaseSystem
 
 ### PMR_Framework（框架入口）
 
-MonoSingleton，挂场景根节点。读取 Setting 配置，创建 SystemMgr / ModelMgr，驱动 Update 循环。
+MonoSingleton，挂场景根节点。读取 Setting 配置，初始化 SystemMgr / ModelMgr，驱动 Update / LateUpdate / FixedUpdate 循环，启动异步初始化，监听场景生命周期。
 
 | API | 说明 |
 |-----|------|
 | `PMR_Framework.GetSystem<T>()` | 获取 System |
-| `PMR_Framework.GetOrCreateModel<T>()` | 获取或创建 Model |
-| `PMR_Framework.GetModel<T>()` | 获取已注册 Model |
-| `PMR_Framework.TryGetModel<T>(out m)` | 安全获取 Model |
-| `PMR_Framework.Instance.Setting` | 访问当前配置 |
-| `PMR_Framework.Instance.Shutdown()` | 手动关闭框架 |
+| `PMR_ModelMgr.Instance` | 获取 ModelMgr |
+| `GetOrCreateModel<T>()` | 获取或创建 Model |
+| `GetModel<T>()` | 获取已注册 Model |
+| `Setting` | 访问当前配置 |
+| `LoadScene("name")` | 同步加载场景 (触发场景事件) |
+| `LoadSceneAsync("name")` | 异步加载场景 |
+| `UnloadScene("name")` | 卸载场景 |
+| `Shutdown()` | 关闭框架 |
 
-创建方式：右键 `GameObject/PMR_Framework/创建框架入口`。
+**场景生命周期**:
+
+| 事件 | 说明 |
+|------|------|
+| `OnBeforeSceneLoad` | 场景加载前 |
+| `OnAfterSceneLoad` | 场景加载完成 |
+| `OnBeforeSceneUnload` | 场景卸载前 |
+| `OnAfterSceneUnload` | 场景卸载后 |
+
+创建: 右键 `GameObject/PMR_Framework/创建框架入口`
 
 ---
 
 ### PMR_BaseSystem（System 基类）
 
-所有游戏逻辑模块的基类。继承 MonoBehaviour，Awake 时自动注册到 SystemMgr。
-
-```mermaid
-stateDiagram-v2
-    [*] --> Awake: 场景加载
-    Awake --> Register: 自动注册到SystemMgr
-    Register --> Uninitialized: 等待首次GetSystem
-    Uninitialized --> Initialized: InitSystem()
-    Initialized --> Running: Update()/手动调用
-    Running --> Disposed: DisposeSystem()
-    Disposed --> [*]: OnDestroy
-```
+所有游戏逻辑模块基类。继承 MonoBehaviour，Awake 自动注册到 SystemMgr。支持同步和异步初始化。
 
 | API | 说明 |
 |-----|------|
 | `Priority` | Inspector 可调，越小越先 Init |
-| `OnInitSystem()` | 重写做初始化逻辑 |
-| `OnDisposeSystem()` | 重写做清理 |
-| `Implement IUpdateSystem` | 获得每帧 OnSystemUpdate() 调用 |
+| `OnInitSystem()` | 同步初始化 |
+| `OnDisposeSystem()` | 清理 |
+| `IUpdateSystem` | 获得 OnSystemUpdate() |
+| `ILateUpdateSystem` | 获得 OnSystemLateUpdate() |
+| `IFixedUpdateSystem` | 获得 OnSystemFixedUpdate() |
+| `IAsyncInitSystem` | 获得异步初始化协程 + 进度回调 |
 
 ---
 
 ### PMR_BaseModel（Model 基类）
 
-纯 C# 数据类。构造函数中自动注册到 ModelMgr，内置 string-key 万用数据仓库。
-
-```mermaid
-stateDiagram-v2
-    [*] --> New: new GameModel()
-    New --> Register: 构造函数自动注册
-    Register --> Initialized: InitModel()
-    Initialized --> Active: 全局可访问
-    Active --> Disposed: DisposeModel()
-    Disposed --> [*]
-```
+纯 C# 数据类，构造时自动注册到 ModelMgr。支持内建数据仓库和内建存档。
 
 | API | 说明 |
 |-----|------|
-| `model.Set("key", value)` | 存任意类型数据 |
-| `model.Get<int>("key")` | 取指定类型数据 |
-| `model.TryGet("key", out val)` | 安全取值 |
-| `model.Has("key")` | 是否存在 |
-| `model.Remove("key")` | 删除 |
+| `Set("key", value)` | 存任意类型 |
+| `Get<T>("key")` | 取指定类型 |
+| `TryGet("key", out val)` | 安全取值 |
+| `Has("key")` | 是否存在 |
+| `Remove("key")` | 删除 |
+| `Save()` | 保存到存储 (默认 Binary) |
+| `Save(backend)` | 指定后端保存 |
+| `Load()` | 从存储加载 |
+| `Load(backend)` | 指定后端加载 |
+| `OnLoadComplete()` | 加载完成回调 |
+| `StorageKey` | 重写自定义存储键 |
+
+```csharp
+[System.Serializable]
+public class PlayerModel : PMR_BaseModel
+{
+    public string playerName;
+    public int level;
+    public int coins;
+    public List<int> skillIds;
+
+    protected override string StorageKey => $"Player_{playerName}";
+}
+
+// 使用
+var model = PMR_ModelMgr.Instance.GetOrCreateModel<PlayerModel>();
+model.level = 10;
+model.Save();                     // Binary -> Player_Xxx.bin
+model.Load();                     // 读档
+model.Save(StorageBackend.Json);  // JSON 后端
+```
 
 ---
 
 ### PMR_Event（事件系统）
 
-零 GC 事件，支持次数限制自动注销。
-
-```mermaid
-graph LR
-    A[声明: static readonly PMR_Event E = new] --> B[Register: 订阅]
-    B --> C[Invoke: 触发]
-    C --> D{命中次数限制?}
-    D -->|是| E[自动UnRegister]
-    D -->|否| B
-```
+零 GC 事件，异常保护（单个监听器崩溃不影响其他），次数限制自动注销。
 
 | API | 说明 |
 |-----|------|
 | `Register(listener)` | 订阅 |
-| `Register(listener, count)` | 订阅，触发 count 次后自动注销 |
-| `UnRegister(listener)` | 取消订阅 |
+| `Register(listener, count)` | 订阅 N 次后自动注销 |
+| `UnRegister(listener)` | 取消 |
 | `Invoke()` / `Invoke(T)` | 触发 |
-| `DebugAllActionName()` | 返回所有订阅者信息字符串 |
-| `Clear()` | 清空全部订阅，计数器归零 |
-| `SubscriberCount` | 当前订阅数 |
+| `DebugAllActionName()` | 列出所有订阅者 |
+| `Clear()` | 清空 |
+| `SubscriberCount` | 订阅数 |
 | `InvokeCount` | 历史触发次数 |
+
+声明: `public static readonly PMR_Event<int> OnXxx = new();`
 
 ---
 
-### PMR_UIMgr（UI 管理器）
+### PMR_UIKitMgr（UI 管理器）
 
-System 类型。从 Inventory 读 Panel Database，管理面板显示/隐藏/淡入淡出，自动创建 Canvas。
+System 类型。三层 Canvas (Normal=0 / Popup=100 / TopMost=200)，面板栈管理，模态遮罩，过渡动画，面板对象池。
 
 | API | 说明 |
 |-----|------|
-| `ShowPanel("id")` | 显示面板 |
-| `HidePanel("id")` | 隐藏面板 |
-| `ShowPanelWithFade("id", duration)` | 淡入显示 |
-| `HidePanelWithFade("id", duration)` | 淡出隐藏 |
-| `HideAllPanels()` | 隐藏全部面板 |
-| `IsPanelVisible("id")` | 面板是否可见 |
+| `OpenPanel("id", data, animate)` | 打开面板 |
+| `ClosePanel("id", animate)` | 关闭面板 |
+| `GetPanel<T>("id")` | 获取面板实例 |
+| `IsOpen("id")` | 是否打开 |
+| `ClearPanelPool()` | 清理面板池 |
+| `GetPoolCount("id")` | 查看池中数量 |
+
+**PMR_BasePanel 生命周期**: `OnInit` -> `OnOpen(userData)` -> `OnShow` -> `OnHide` -> `OnClose` -> `OnPoolReuse`
+
+**UIKit 脚本生成器**: `PMR_Framework/UIKit面板` — 拖入 Prefab 扫描 UGUI 组件，生成小驼峰命名的 partial 脚本。
 
 ---
 
 ### PMR_AudioMgr（音频管理器）
 
-System 类型，实现 IUpdateSystem。从 Inventory 获取 AudioConfig SO。SFX 通过 ComponentPool 回收，BGM 独立 AudioSource。支持音量控制、静音、淡入淡出切换。
+System 类型。SFX 组件池，BGM 独立 AudioSource，ID/名称双查找，淡入淡出，音量/静音。
 
 | API | 说明 |
 |-----|------|
-| `PlaySFX("clipId")` | 按 ID 播放 2D 音效 |
-| `PlaySFX(AudioClip clip)` | 直接播放 2D 音效 |
-| `PlaySFXAt("clipId", pos)` | 指定位置播放 3D 音效 |
-| `PlayBGM("clipId")` | 播放背景音乐 |
-| `PlayBGM(AudioClip clip)` | 直接播放 BGM |
-| `CrossFadeBGM("clipId", duration)` | 淡出旧 BGM + 淡入新 BGM |
-| `StopBGM(fadeDuration)` | 停止 BGM（支持淡出） |
-| `PauseBGM()` / `ResumeBGM()` | 暂停 / 恢复 |
-| `MasterVolume` / `SFXVolume` / `BGMVolume` | 音量属性 (0~1) |
-| `MuteAll` / `MuteSFX` / `MuteBGM` | 静音开关 |
+| `PlaySFX("clipId")` / `PlaySFX(clip)` | 播放音效 |
+| `PlaySFXAt("clipId", pos)` | 3D 音效 |
+| `PlayBGM("clipId")` / `PlayBGM(clip)` | 播放 BGM |
+| `CrossFadeBGM("clipId", duration)` | 淡出旧 + 淡入新 |
+| `StopBGM(fadeDuration)` | 停止 BGM |
+| `MasterVolume` / `SFXVolume` / `BGMVolume` | 音量 |
 
 ---
 
 ### PMR_LocalNetMgr（局域网联机）
 
-System 类型，实现 IUpdateSystem。支持 Host/Client 模式，通过 Setting 的 `transportMode` 切换 TCP/UDP 传输。内置心跳检测、握手分配 ClientId、断线检测。
-
-**类型化消息 API**:
-
-| API | 说明 |
-|-----|------|
-| `RegisterMsg<T>()` | 自动注册消息类型并分配 ID |
-| `On<T>(handler)` | 订阅类型化消息 |
-| `Off<T>(handler)` | 取消订阅 |
-| `Send<T>(msg)` | Client 向 Host 发送 |
-| `SendTo<T>(clientId, msg)` | Host 向指定客户端发送 |
-| `Broadcast<T>(msg)` | Host 广播所有客户端 |
-
-**连接 API**:
+System 类型。Host/Client 模式，TCP/UDP 传输，心跳检测，类型化消息。
 
 | API | 说明 |
 |-----|------|
 | `StartHost(port)` | 启动 Host |
 | `Connect(ip, port)` | 连接 Host |
-| `Disconnect()` | 断开连接 |
-| `OnClientConnected` / `OnClientDisconnected` | 客户端连接/断开事件 |
-| `OnLocalClientIdAssigned` | ClientId 分配回调 |
-| `LocalClientId` | 当前 ClientId |
+| `Disconnect()` | 断开 |
+| `RegisterMsg<T>()` | 注册消息类型 |
+| `On<T>(handler)` | 订阅消息 |
+| `Send<T>(msg)` | Client 发送 |
+| `SendTo<T>(clientId, msg)` | Host 指定发送 |
+| `Broadcast<T>(msg)` | Host 广播 |
 
 ---
 
 ### PMR_NetworkSync（网络同步）
 
-System 类型。管理 NetMonoBehaviour 对象的网络同步。Host 端收集所有同步对象的 SyncVar 变化并广播，Client 端接收并应用。
+System 类型。NetMonoBehaviour 对象同步，SyncVar，RPC，Interest 距离剔除，插值平滑。
 
 **组件**:
 
 | 类 | 说明 |
 |----|------|
-| `PMR_NetworkIdentity` | 网络对象身份，分配全局 NetId |
-| `PMR_NetMonoBehaviour` | 网络行为基类，提供 Local_Update/Remote_Update |
-| `PMR_NetAnimator` | 动画同步组件 |
-| `PMR_SyncVar<T>` | 自动同步的字段 |
-| `PMR_SyncList<T>` | 同步列表（增删改） |
-| `PMR_SyncDict<TKey, TValue>` | 同步字典 |
+| `PMR_NetworkIdentity` | 网络身份 |
+| `PMR_NetMonoBehaviour` | 网络行为基类 |
+| `PMR_NetAnimator` | 动画同步 |
+| `PMR_SyncVar<T>` | 自动同步字段 |
+| `PMR_SyncList<T>` | 同步列表 |
+| `PMR_SyncDict<K,V>` | 同步字典 |
 
-**RPC**:
+**RPC**: `[ServerRpc]` / `[ClientRpc]` / `[TargetRpc]`
 
-| 特性 | 说明 |
-|------|------|
-| `[ServerRpc]` | Client 调用，Host 执行 |
-| `[ClientRpc]` | Host 调用，所有 Client 执行 |
-| `[TargetRpc]` | Host 调用，指定 Client 执行 |
+**插值**: Inspector 配置 Linear (指数追向) / Spring (阻尼弹簧)，Remote 对象自动平滑。
 
 ---
 
 ### PMR_LanDiscovery（局域网发现）
 
-UDP 广播局域网发现，Host 响应 Discovery 请求，Client 可以扫描局域网内的 Host。
-
-| API | 说明 |
-|-----|------|
-| `StartDiscovery(port)` | 启动广播 |
-| `ScanForHosts(timeoutSeconds)` | 扫描局域网 Host |
-| `OnHostDiscovered` | 发现 Host 的事件回调 |
+UDP 广播。`StartDiscovery()` + `ScanForHosts()` + `OnHostDiscovered`。
 
 ---
 
 ### PMR_NetMgr（服务器联网）
 
-System 类型。封装 HTTP 请求（仿 Axios API）和 WebSocket 客户端，通过 Setting 的 `enableServerNet` 开关控制。
+System 类型。Axios 风格 HTTP + WebSocket，重试策略。
 
 | API | 说明 |
 |-----|------|
-| `Http.Get(url)` | GET 请求 |
-| `Http.Post(url)` | POST 请求 |
-| `Http.Put(url)` | PUT 请求 |
-| `Http.Delete(url)` | DELETE 请求 |
-| `SetBody(json, type)` | 设置请求体（支持 Json/二进制） |
-| `OnResponse` / `OnError` | 响应回调 |
-| `WebSocket.Connect(url)` | WebSocket 连接 |
-| `WebSocket.Send(data)` | 发送消息 |
-| `WebSocket.OnMessage` | 接收消息回调 |
+| `Http.Get(url)` / `.Post(url)` | HTTP 请求 |
+| `.SetRetry(3, 2f)` | 失败重试 3 次，间隔 2 秒 |
+| `.SetTimeout(10)` | 超时 10 秒 |
+| `.SetBody(json)` | JSON 请求体 |
+| `.SetBody(data, BodyType)` | 指定协议 |
+| `WebSocket.Connect(url)` | WS 连接 |
+| `WebSocket.Send(data)` | 发送 |
+
+---
+
+### PMR_StorageMgr（存储管理器）
+
+System 类型。三后端，按调用选型，Provider 缓存。
+
+| 后端 | 格式 | 用途 |
+|------|------|------|
+| `StorageBackend.Json` | 文本 .json | 调试/配置 |
+| `StorageBackend.PlayerPrefs` | K/V | 轻量设置 |
+| `StorageBackend.Binary` | 字节 .bin | 防篡改 |
+
+| API | 说明 |
+|-----|------|
+| `Save("key", data, backend)` | 保存 |
+| `Load("key", out data, backend)` | 读取 |
+| `LoadOrDefault("key", backend, default)` | 带默认值 |
+| `SwitchProvider(backend)` | 切换后端 |
+| `SetProvider(custom)` | 自定义后端 |
+
+```csharp
+var storage = PMR_Framework.GetSystem<PMR_StorageMgr>();
+
+// 存档用二进制，设置用 PlayerPrefs，调试用 JSON
+storage.Save("Player_001", data, StorageBackend.Binary);
+storage.Save("Volume", 0.8f, StorageBackend.PlayerPrefs);
+storage.Save("Debug", info, StorageBackend.Json);
+```
 
 ---
 
 ## 基础设施
 
-### PMR_ObjectPool / PMR_GameObjectPool / PMR_ComponentPool（对象池）
+### PMR_Interpolator（插值器）
 
-| 池类型 | 用途 |
-|--------|------|
-| `PMR_ObjectPool<T>` (where T : class, new()) | 纯 C# 对象池 |
-| `PMR_GameObjectPool` | GameObject 池 |
-| `PMR_ComponentPool<T>` (where T : Component) | Component 池，自动管理 GameObject |
-
----
-
-### PMR_BinarySerializer（二进制序列化）
-
-基于 Expression Tree 的零反射序列化器，支持 int、float、string、Vector3、Quaternion 等基础类型和自定义类型。
+Linear (指数追向) / Spring (临界阻尼弹簧)，可独立复用或挂 PMR_NetMonoBehaviour。
 
 | API | 说明 |
-|-----|------|
-| `PMR_BinaryWriter.Get()` | 获取二进制写入器（池化） |
-| `PMR_BinaryWriter.Return(writer)` | 归还写入器 |
-| `PMR_NetSerializer.Write(obj, writer)` | 序列化对象 |
-| `PMR_NetSerializer.Read(type, reader)` | 反序列化对象 |
-
----
-
-### Transport 层（网络传输）
-
-| 类型 | 说明 |
 |------|------|
-| `ITransport` | 传输接口 |
-| `TcpTransport` | TCP 传输实现 |
-| `UdpTransport` | UDP 传输实现（含可靠层：SRTT/RTO、分片、重传、ACK） |
+| `SetTransform(pos, rot)` | 设置目标 |
+| `Apply(transform, dt)` | 每帧应用 |
+| `Snap()` | 强制跳转 |
 
----
+### PMR_ObjectPool / PMR_GameObjectPool / PMR_ComponentPool
 
-### PMR_ColorDebug（彩色日志）
+C# 对象池 / GameObject 池 / Component 池。
 
-Utilities 层。使用 Unity Color 定义颜色，`[Conditional]` 确保非 Editor/Dev Build 零开销。
+### PMR_BinarySerializer
 
-| API | 说明 |
-|-----|------|
-| `Log(msg)` | 普通日志 |
-| `Log(msg, color)` | 自定义颜色日志 |
-| `Info(msg)` | 青色信息 |
-| `Success(msg)` | 绿色成功 |
-| `Warning(msg)` | 黄色警告 |
-| `Error(msg)` | 红色错误 |
-| `Fatal(msg)` | 红底白字严重错误 |
-| `Highlight(msg)` | 橙色加粗高亮 |
-| `Net(msg)` | 紫色网络日志 |
-| `UI(msg)` | 蓝色 UI 日志 |
-| `Audio(msg)` | 粉色音频日志 |
-
----
-
-### PMR_AopLogger（AOP 切面追踪）
-
-Utilities 层。搭配 `[LogCall]` / `[ProfileCall]` 标记使用，`[Conditional]` 零开销剥离。
+Expression Tree 零反射序列化，支持基础类型和自定义类型。
 
 | API | 说明 |
-|-----|------|
-| `TraceEntry(args)` | 方法入口日志 |
-| `TraceExit(returnValue)` | 方法出口日志 |
-| `TraceException(ex)` | 异常日志 |
-| `TraceProfileStart()` | 开始性能计时 |
-| `TraceProfileEnd()` | 结束计时并输出毫秒 |
+|------|------|
+| `PMR_BinaryWriter.Get()` | 获取写入器 (池化) |
+| `PMR_BinaryWriter.Return(writer)` | 归还 |
+| `PMR_NetSerializer.Write(obj, writer)` | 序列化 |
+| `PMR_NetSerializer.Read(type, reader)` | 反序列化 |
 
-```csharp
-[LogCall]
-public class MySystem
-{
-    public string DoWork(int id)
-    {
-        PMR_AopLogger.TraceEntry(args: new object[] { id });
-        var result = $"Result_{id}";
-        PMR_AopLogger.TraceExit(returnValue: result);
-        return result;
-    }
-}
-```
-输出：[PMR] MySystem.DoWork(id=5) [Entry] -> Result_5 [Exit]
+### Transport 层
+
+`ITransport` -> `TcpTransport` / `UdpTransport` (可靠层: SRTT/RTO, 分片, 重传, ACK)
 
 ---
 
-## PMR_Setting / PMR_Inventory（配置）
+## 调试工具
 
-```mermaid
-graph LR
-    S[PMR_Setting<br/>.asset] -->|enableModelMgr| MM[ModelMgr 开关]
-    S -->|enableSystemMgr| SM[SystemMgr 开关]
-    S -->|enableFrameworkEvents| FEC[框架事件开关]
-    S -->|enableServerNet| SNET[服务器联网开关]
-    S -->|enableLocalNet| LNET[局域网联机开关]
-    S -->|transportMode| TM[TCP / UDP]
-    S -->|enableAudio| AUD[音频模块开关]
-    S -->|inventory| I[PMR_Inventory<br/>.asset]
-    I -->|panelDatabase| PD[PMR_Panel<br/>面板数据库]
-    I -->|audioConfig| AC[PMR_AudioConfig<br/>音频配置]
-```
+### PMR_ColorDebug
 
-| 字段 | 类型 | 作用 |
-|------|------|------|
-| `enableModelMgr` | bool | 是否创建 ModelMgr |
-| `enableSystemMgr` | bool | 是否创建 SystemMgr |
-| `enableFrameworkEvents` | bool | System 注册/注销时广播事件 |
-| `enableServerNet` | bool | 启用 HTTP/WebSocket 模块 |
-| `enableLocalNet` | bool | 启用局域网 Host/Client 模块 |
-| `transportMode` | TransportMode | 传输协议 (Tcp/Udp) |
-| `enableAudio` | bool | 启用音频模块 |
-| `inventory` | PMR_Inventory | 资源仓库引用 |
+Unity Color 定义，`[Conditional]` 零开销剥离。
+
+| API | 说明 |
+|------|------|
+| `Info(msg)` | 青色 |
+| `Success(msg)` | 绿色 |
+| `Warning(msg)` | 黄色 |
+| `Error(msg)` | 红色 |
+| `Log(msg, color)` | 自定义颜色 |
+
+### PMR_AopLogger
+
+搭配 `[LogCall]` / `[ProfileCall]` 属性，追踪方法入口/出口/异常/耗时。
+
+---
+
+## PMR_Setting 配置
+
+| 字段 | 说明 |
+|------|------|
+| `enableModelMgr` | ModelMgr 开关 |
+| `enableSystemMgr` | SystemMgr 开关 |
+| `enableFrameworkEvents` | 框架事件 |
+| `enableServerNet` | HTTP/WS 开关 |
+| `enableLocalNet` | 局域网联机开关 |
+| `transportMode` | Tcp / Udp |
+| `enableAudio` | 音频开关 |
+| `enableStorage` | 存储开关 |
+| `storagePath` | 存储路径 (默认 persistentDataPath/PMR_Saves) |
+| `inventory` | PMR_Inventory 引用 |
 
 ---
 
 ## 编辑器面板
 
-| 菜单路径 | 功能 |
-|----------|------|
-| `PMR_Framework/系统面板` | 运行中查看已注册 System、Priority、初始化状态、定位 GameObject |
-| `PMR_Framework/事件统计面板` | 运行中查看各事件订阅数/触发次数，可开关统计、清零数据 |
-| `PMR_Framework/全局设置面板` | 折叠分组编辑 Setting SO 全部配置项 |
-| `PMR_Framework/UI配置面板` | 浏览编辑 PMR_Panel SO 中的所有面板条目、搜索过滤 |
-| `PMR_Framework/音频配置面板` | SFX / BGM 左右分栏浏览编辑音频配置条目、搜索过滤 |
+| 菜单 | 功能 |
+|------|------|
+| `系统面板` | 已注册 System / Priority / 状态 |
+| `事件统计面板` | 订阅数/触发次数 / 开关统计 |
+| `全局设置面板` | Setting 配置 |
+| `UI配置面板` | Panel Database 编辑 |
+| `音频配置面板` | Audio Config 编辑 |
+| `UIKit面板` | 脚本生成器 |
 
-**Asset 创建**:
-
-| 菜单路径 | 类型 |
-|----------|------|
-| `Assets/Create/PMR_Framework/Setting` | PMR_Setting |
-| `Assets/Create/PMR_Framework/Inventory` | PMR_Inventory |
-| `Assets/Create/PMR_Framework/Audio Config` | PMR_AudioConfig |
-| `Assets/Create/PMR_Framework/Panel Database` | PMR_Panel |
+**Asset 创建**: `Create/PMR_Framework/Setting | Inventory | Audio Config | Panel Database`
 
 ---
 
-## 程序集结构
+## 程序集
 
-| 程序集 | 路径 | 依赖 |
-|--------|------|------|
-| PMRFramework | `/` | - |
-| PMRFrameworkEditor | `/Editor` | PMRFramework |
-| PMRAudio | `/Tools/PMR_Audio/Runtime` | PMRFramework |
-| PMRLocalNet | `/Tools/PMR_LocalNet/Runtime` | PMRFramework |
-| PMRNet | `/Tools/PMR_Net/Runtime` | PMRFramework |
-| PMRUI | `/Tools/PMR_UI/Runtime` | PMRFramework |
-| PMRUIEditor | `/Tools/PMR_UI/Editor` | PMRFramework, PMRUI |
+| 程序集 | 路径 |
+|--------|------|
+| PMRFramework | `/` |
+| PMRFrameworkEditor | `/Editor` |
+| PMRAudio | `/Tools/PMR_Audio/Runtime` |
+| PMRLocalNet | `/Tools/PMR_LocalNet/Runtime` |
+| PMRNet | `/Tools/PMR_Net/Runtime` |
+| PMRUI | `/Tools/PMR_UI/Runtime` |
+| PMRUIEditor | `/Tools/PMR_UI/Editor` |
 
 ---
 
 ## 快速入手
 
-1. 右键 `GameObject/PMR_Framework/创建框架入口`
-2. 在 Inspector 拖入 `Configs/PMR_Setting.asset`（已自动创建）
-3. 创建自己的 System:
+### 1. 创建框架入口
+
+右键 `GameObject/PMR_Framework/创建框架入口`，Inspector 中拖入 Setting。
+
+### 2. 创建数据 Model
 
 ```csharp
-public class MyGameSystem : PMR_BaseSystem
+[System.Serializable]
+public class PlayerModel : PMR_BaseModel
 {
+    public string playerName;
+    public int level;
+    public int gold;
+    public List<string> inventory = new();
+}
+```
+
+### 3. 创建逻辑 System
+
+```csharp
+public class PlayerSystem : PMR_BaseSystem
+{
+    private PlayerModel model;
+
     protected override void OnInitSystem()
     {
-        var model = PMR_Framework.GetOrCreateModel<MyGameModel>();
-        model.Set("score", 0);
+        model = PMR_ModelMgr.Instance.GetOrCreateModel<PlayerModel>();
+        model.Load();  // 读档
+    }
+
+    public void GainGold(int amount)
+    {
+        model.gold += amount;
+        GameEvent.OnGoldChanged.Invoke(model.gold);
+        model.Save();  // 存档
+    }
+
+    public void LevelUp()
+    {
+        model.level++;
+        GameEvent.OnLevelUp.Invoke(model.level);
+        model.Save();
     }
 }
 ```
 
-4. 在任何地方获取 System:
+### 4. 创建事件
 
 ```csharp
-var sys = PMR_Framework.GetSystem<MyGameSystem>();
+public static class GameEvent
+{
+    public static readonly PMR_Event      OnEnemyDead  = new();
+    public static readonly PMR_Event<int> OnGoldChanged = new();
+    public static readonly PMR_Event<int> OnLevelUp     = new();
+}
 ```
 
-5. 事件通信:
+### 5. 创建 UI
 
 ```csharp
-public static class MyEvents
+public class UIHudSystem : PMR_BaseSystem
 {
-    public static readonly PMR_Event<int> OnScoreChanged = new();
+    protected override void OnInitSystem()
+    {
+        GameEvent.OnGoldChanged.Register(RefreshGold);
+        GameEvent.OnLevelUp.Register(RefreshLevel);
+    }
+
+    void RefreshGold(int gold) { /* goldText.text = gold.ToString(); */ }
+    void RefreshLevel(int lv)  { /* levelText.text = lv.ToString(); */ }
+}
+```
+
+### 6. 调用
+
+```csharp
+var player = PMR_Framework.GetSystem<PlayerSystem>();
+player.GainGold(100);
+player.LevelUp();
+```
+
+---
+
+## 完整案例
+
+### 案例一：2D 恶魔城存档
+
+```csharp
+// 数据
+[System.Serializable]
+public class SaveModel : PMR_BaseModel
+{
+    public string playerName;
+    public int hp;
+    public int maxHp;
+    public int atk;
+    public List<string> unlockedSkills = new();
+    public List<string> collectedRelics = new();
+    public Dictionary<string, bool> defeatedBosses = new();
+    public int mapCompletion;   // 0-100
+    public Vector3 lastCheckpoint;
+    public float playTime;
 }
 
-// 订阅
-MyEvents.OnScoreChanged.Register(score => { /* refresh UI */ });
+// 存档系统
+public class SaveSystem : PMR_BaseSystem
+{
+    private SaveModel model;
 
-// 触发
-MyEvents.OnScoreChanged.Invoke(newScore);
+    protected override void OnInitSystem()
+    {
+        model = PMR_ModelMgr.Instance.GetOrCreateModel<SaveModel>();
+    }
+
+    public void NewGame(string playerName)
+    {
+        model.playerName = playerName;
+        model.hp = 100;
+        model.maxHp = 100;
+        model.atk = 10;
+        model.lastCheckpoint = Vector3.zero;
+        model.Save();
+    }
+
+    public void SaveAtCheckpoint(Vector3 pos)
+    {
+        model.lastCheckpoint = pos;
+        model.Save(StorageBackend.Binary);
+    }
+
+    public void LoadGame()
+    {
+        model.Load(StorageBackend.Binary);
+        GameEvent.OnGameLoaded.Invoke();
+    }
+
+    public void UnlockSkill(string skillId)
+    {
+        if (model.unlockedSkills.Contains(skillId)) return;
+        model.unlockedSkills.Add(skillId);
+        GameEvent.OnSkillUnlocked.Invoke(skillId);
+        model.Save();
+    }
+
+    public void DefeatBoss(string bossId)
+    {
+        model.defeatedBosses[bossId] = true;
+        GameEvent.OnBossDefeated.Invoke(bossId);
+        model.Save();
+    }
+}
+```
+
+### 案例二：局域网联机坦克大战
+
+```csharp
+// Host 端
+public class TankHostSystem : PMR_BaseSystem
+{
+    private PMR_LocalNetMgr lan;
+    private PMR_NetworkSync sync;
+
+    protected override void OnInitSystem()
+    {
+        lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
+        sync = PMR_Framework.GetSystem<PMR_NetworkSync>();
+        lan.StartHost(7777);
+        Debug.Log("Host 已启动, 等待玩家加入...");
+    }
+}
+
+// 玩家对象
+public class TankPlayer : PMR_NetMonoBehaviour
+{
+    [PMR_SyncVar]
+    public int hp = 100;
+
+    [PMR_SyncVar]
+    public string playerName;
+
+    public float moveSpeed = 5f;
+
+    protected override void LocalUpdate()
+    {
+        float h = Input.GetAxis("Horizontal");
+        float v = Input.GetAxis("Vertical");
+        transform.Translate(new Vector3(h, 0, v) * moveSpeed * Time.deltaTime);
+    }
+
+    [ServerRpc]
+    public void TakeDamage(int damage)
+    {
+        hp -= damage;
+        if (hp <= 0)
+        {
+            InvokeClientRpc("OnDestroyed");
+        }
+    }
+
+    [ClientRpc]
+    public void OnDestroyed()
+    {
+        // 播放爆炸动画
+    }
+}
+
+// Client 加入
+public class TankClientSystem : PMR_BaseSystem
+{
+    protected override void OnInitSystem()
+    {
+        var lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
+        lan.Connect("192.168.1.100", 7777);
+    }
+}
+```
+
+### 案例三：RPG 背包 + 商店
+
+```csharp
+// 物品数据
+[System.Serializable]
+public class ItemData
+{
+    public string id;
+    public string name;
+    public int count;
+    public int price;
+}
+
+// 背包 Model
+[System.Serializable]
+public class InventoryModel : PMR_BaseModel
+{
+    public List<ItemData> items = new();
+    public int maxSlots = 20;
+}
+
+// 金币 Model
+[System.Serializable]
+public class GoldModel : PMR_BaseModel
+{
+    public int amount;
+}
+
+// 背包系统
+public class InventorySystem : PMR_BaseSystem
+{
+    private InventoryModel inventory;
+    private GoldModel gold;
+
+    protected override void OnInitSystem()
+    {
+        inventory = PMR_ModelMgr.Instance.GetOrCreateModel<InventoryModel>();
+        gold = PMR_ModelMgr.Instance.GetOrCreateModel<GoldModel>();
+        gold.Load();
+        inventory.Load();
+    }
+
+    public bool AddItem(ItemData item)
+    {
+        if (inventory.items.Count >= inventory.maxSlots) return false;
+
+        var exist = inventory.items.Find(i => i.id == item.id);
+        if (exist != null) { exist.count += item.count; }
+        else { inventory.items.Add(item); }
+
+        GameEvent.OnInventoryChanged.Invoke();
+        inventory.Save();
+        return true;
+    }
+
+    public bool BuyItem(ItemData item)
+    {
+        if (gold.amount < item.price) return false;
+        if (!AddItem(item)) return false;
+
+        gold.amount -= item.price;
+        GameEvent.OnGoldChanged.Invoke(gold.amount);
+        gold.Save();
+        return true;
+    }
+
+    public void SellItem(string itemId)
+    {
+        var item = inventory.items.Find(i => i.id == itemId);
+        if (item == null || item.count <= 0) return;
+
+        item.count--;
+        gold.amount += item.price;
+        if (item.count <= 0) inventory.items.Remove(item);
+
+        GameEvent.OnInventoryChanged.Invoke();
+        GameEvent.OnGoldChanged.Invoke(gold.amount);
+        inventory.Save();
+        gold.Save();
+    }
+}
+
+// UI 面板脚本 (UIKit 生成器自动生成字段)
+public partial class ShopPanel : PMR_BasePanel
+{
+    private InventorySystem inventorySys;
+
+    public override void OnInit()
+    {
+        inventorySys = PMR_Framework.GetSystem<InventorySystem>();
+        btnBuy.onClick.AddListener(OnBuyClick);
+        btnSell.onClick.AddListener(OnSellClick);
+    }
+
+    public override void OnOpen(object userData)
+    {
+        RefreshUI();
+    }
+
+    void OnBuyClick()
+    {
+        var selectedItem = GetSelectedItem();
+        if (selectedItem != null)
+            inventorySys.BuyItem(selectedItem);
+        RefreshUI();
+    }
+
+    void OnSellClick()
+    {
+        var selectedItem = GetSelectedItem();
+        if (selectedItem != null)
+            inventorySys.SellItem(selectedItem.id);
+        RefreshUI();
+    }
+
+    void RefreshUI()
+    {
+        var inventory = PMR_ModelMgr.Instance.GetModel<InventoryModel>();
+        var gold = PMR_ModelMgr.Instance.GetModel<GoldModel>();
+        txtGold.text = $"金币: {gold.amount}";
+        // ... 刷新物品列表
+    }
+
+    ItemData GetSelectedItem() { /* 返回当前选中项 */ return null; }
+}
+```
+
+### 案例四：异步初始化 (AssetBundle 加载)
+
+```csharp
+public class AssetSystem : PMR_BaseSystem, IAsyncInitSystem
+{
+    private AssetBundle charBundle;
+    private AssetBundle envBundle;
+
+    protected override void OnInitSystem()
+    {
+        Debug.Log("[AssetSystem] 同步部分就绪");
+    }
+
+    public IEnumerator OnAsyncInit(Action<float> onProgress)
+    {
+        onProgress?.Invoke(0f);
+
+        var req1 = AssetBundle.LoadFromFileAsync(
+            Path.Combine(Application.streamingAssetsPath, "characters"));
+        yield return req1;
+        charBundle = req1.assetBundle;
+
+        onProgress?.Invoke(0.5f);
+
+        var req2 = AssetBundle.LoadFromFileAsync(
+            Path.Combine(Application.streamingAssetsPath, "environments"));
+        yield return req2;
+        envBundle = req2.assetBundle;
+
+        onProgress?.Invoke(1f);
+        Debug.Log("[AssetSystem] AssetBundle 加载完成");
+
+        // 加载完成后通知其他系统
+        GameEvent.OnAssetsReady.Invoke();
+    }
+
+    public T LoadAsset<T>(string name) where T : Object
+    {
+        var asset = charBundle?.LoadAsset<T>(name);
+        if (asset != null) return asset;
+        return envBundle?.LoadAsset<T>(name);
+    }
+}
+```
+
+### 案例五：全局音量控制
+
+```csharp
+public class SettingsModel : PMR_BaseModel
+{
+    public float masterVolume = 1f;
+    public float sfxVolume = 1f;
+    public float bgmVolume = 1f;
+    public int resolutionIndex;
+    public bool fullscreen = true;
+}
+
+public class SettingsSystem : PMR_BaseSystem
+{
+    private SettingsModel model;
+    private PMR_AudioMgr audio;
+
+    protected override void OnInitSystem()
+    {
+        model = PMR_ModelMgr.Instance.GetOrCreateModel<SettingsModel>();
+        audio = PMR_Framework.GetSystem<PMR_AudioMgr>();
+        model.Load(StorageBackend.PlayerPrefs);
+        ApplySettings();
+    }
+
+    public void SetMasterVolume(float value)
+    {
+        model.masterVolume = value;
+        audio.MasterVolume = value;
+        model.Save(StorageBackend.PlayerPrefs);
+    }
+
+    public void SetSFXVolume(float value)
+    {
+        model.sfxVolume = value;
+        audio.SFXVolume = value;
+        model.Save(StorageBackend.PlayerPrefs);
+    }
+
+    void ApplySettings()
+    {
+        audio.MasterVolume = model.masterVolume;
+        audio.SFXVolume = model.sfxVolume;
+        audio.BGMVolume = model.bgmVolume;
+        Screen.fullScreen = model.fullscreen;
+    }
+}
 ```
