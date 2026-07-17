@@ -3,7 +3,7 @@ using UnityEngine;
 
 public class PMR_UIFrameWorkPanelViewer : EditorWindow
 {
-    private const string DefaultDatabasePath = "Assets/PMR_UIFrameWork/PMR_Panel.asset";
+    private const string DefaultDatabasePath = "Assets/PMR_Framework/Tools/PMR_UI/Resources/PMR_Panel.asset";
 
     private PMR_Panel database;
     private SerializedObject serializedDatabase;

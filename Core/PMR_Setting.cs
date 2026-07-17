@@ -12,6 +12,16 @@ namespace PMR
         [Header("框架事件")]
         public bool enableFrameworkEvents = true;
 
+        [Header("服务器模式 (HTTP/WebSocket)")]
+        public bool enableServerNet = false;
+
+        [Header("局域网联机 (Host/Client)")]
+        public bool enableLocalNet = false;
+        public TransportMode transportMode = TransportMode.Tcp;
+
+        [Header("音频")]
+        public bool enableAudio = true;
+
         [Header("资源库")]
         public PMR_Inventory inventory;
     }

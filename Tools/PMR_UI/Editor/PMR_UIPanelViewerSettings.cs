@@ -26,7 +26,7 @@ internal class PMR_UIPanelViewerSettings : ScriptableObject
 
     private static PMR_UIPanelViewerSettings LoadOrCreate()
     {
-        string path = PMR_UIEditorPaths.ToolRoot + "/PMR_UIPanelViewerSettings.asset";
+        string path = PMR_UIEditorPaths.ToolRoot + "/Resources/PMR_UIPanelViewerSettings.asset";
         var settings = UnityEditor.AssetDatabase.LoadAssetAtPath<PMR_UIPanelViewerSettings>(path);
         if (settings != null)
             return settings;

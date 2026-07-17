@@ -9,5 +9,8 @@ namespace PMR
         public PMR_Panel panelDatabase;
         public bool dontDestroyOnLoad = true;
         public bool createCanvasIfMissing = true;
+
+        [Header("音频模块")]
+        public PMR_AudioConfig audioConfig;
     }
 }

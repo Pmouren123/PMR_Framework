@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Serialization;
 
-[CreateAssetMenu(fileName = "PMR_Panel", menuName = "PMR_UI框架/面板工具/面板数据库")]
+[CreateAssetMenu(fileName = "PMR_Panel", menuName = "PMR_Framework/Panel Database")]
 public class PMR_Panel : ScriptableObject
 {
     [SerializeField] private List<PMR_PanelEntry> panels = new List<PMR_PanelEntry>();
