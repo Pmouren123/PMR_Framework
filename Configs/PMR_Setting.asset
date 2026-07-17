@@ -1,0 +1,18 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 564a5647f6ec3fe43af72a01c82d40ab, type: 3}
+  m_Name: PMR_Setting
+  m_EditorClassIdentifier: 
+  enableModelMgr: 1
+  enableSystemMgr: 1
+  enableFrameworkEvents: 1
+  inventory: {fileID: 11400000, guid: 0daa23f3b88e22849bc45d75783d6313, type: 2}

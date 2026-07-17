@@ -1,0 +1,8 @@
+internal static class PMR_UIEditorPaths
+{
+    public const string ToolRoot = "Assets/PMR_Framework/Tools/PMR_UI";
+    public const string DatabasePath = ToolRoot + "/PMR_Panel.asset";
+    public const string PrefabFolder = ToolRoot + "/PanelPrefabs";
+    public const string GameObjectMenuRoot = "GameObject/PMR_Framework/UIPanel工具";
+    public const string WindowMenuRoot = "PMR_Framework/UIPanel工具";
+}

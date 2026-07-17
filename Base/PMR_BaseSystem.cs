@@ -1,0 +1,51 @@
+using PMR;
+using PMR_System;
+using UnityEngine;
+
+public class PMR_BaseSystem : MonoBehaviour, ISystem
+{
+    [SerializeField] private int priority;
+
+    public int Priority => priority;
+
+    public bool IsInitialized { get; private set; }
+
+    public void RegisterSystem()
+    {
+        PMR_SystemMgr.Instance.RegisterSystem(this);
+        PMR_FrameworkEventCenter.RegisterSystem.Invoke(this);
+    }
+
+    public void UnRegisterSystem()
+    {
+        PMR_SystemMgr.Instance.UnRegisterSystem(this);
+        PMR_FrameworkEventCenter.UnregisterSystem.Invoke(this);
+    }
+
+    public void InitSystem()
+    {
+        if (IsInitialized) return;
+        OnInitSystem();
+        IsInitialized = true;
+    }
+
+    public void DisposeSystem()
+    {
+        if (!IsInitialized) return;
+        OnDisposeSystem();
+        IsInitialized = false;
+    }
+
+    protected virtual void OnInitSystem() { }
+    protected virtual void OnDisposeSystem() { }
+
+    protected virtual void Awake()
+    {
+        RegisterSystem();
+    }
+
+    protected virtual void OnDestroy()
+    {
+        UnRegisterSystem();
+    }
+}

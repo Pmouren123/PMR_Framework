@@ -1,0 +1,185 @@
+using System.Collections.Generic;
+using PMR_Base;
+using PMR_System;
+using UnityEngine;
+
+namespace PMR
+{
+    public class PMR_SystemMgr : PMR_Singleton<PMR_SystemMgr>, System.IDisposable
+    {
+        private readonly List<ISystem> systems = new List<ISystem>(16);
+
+        /// <summary>子类型查询缓存 (key: 查询Type, value: 命中的ISystem)</summary>
+        private readonly Dictionary<System.Type, ISystem> subTypeCache = new Dictionary<System.Type, ISystem>();
+
+        private bool isListening;
+        private bool eventsEnabled;
+
+        public IReadOnlyList<ISystem> Systems => systems;
+        public int Count => systems.Count;
+
+        public void Initialize(bool enableEvents = true)
+        {
+            if (isListening) return;
+
+            if (enableEvents)
+            {
+                PMR_FrameworkEventCenter.RegisterSystem.Register(OnExternalRegister);
+                PMR_FrameworkEventCenter.UnregisterSystem.Register(OnExternalUnRegister);
+            }
+
+            eventsEnabled = enableEvents;
+            isListening = true;
+            RegisterSceneSystems();
+        }
+
+        public void Dispose()
+        {
+            if (!isListening)
+            {
+                systems.Clear();
+                subTypeCache.Clear();
+                return;
+            }
+
+            if (eventsEnabled)
+            {
+                PMR_FrameworkEventCenter.RegisterSystem.UnRegister(OnExternalRegister);
+                PMR_FrameworkEventCenter.UnregisterSystem.UnRegister(OnExternalUnRegister);
+            }
+
+            isListening = false;
+
+            for (int i = systems.Count - 1; i >= 0; i--)
+            {
+                systems[i].DisposeSystem();
+            }
+
+            systems.Clear();
+            subTypeCache.Clear();
+        }
+
+        public void RegisterSystem(ISystem system)
+        {
+            if (system == null || systems.Contains(system)) return;
+
+            int insertIndex = BinarySearchInsertIndex(system.Priority);
+            systems.Insert(insertIndex, system);
+
+            subTypeCache.Clear();
+        }
+
+        public void UnRegisterSystem(ISystem system)
+        {
+            if (system == null) return;
+
+            if (systems.Remove(system))
+            {
+                system.DisposeSystem();
+                subTypeCache.Clear();
+            }
+        }
+
+        public bool TryGetSystem<T>(out T system) where T : class, ISystem
+        {
+            // 子类型缓存命中
+            System.Type queryType = typeof(T);
+            if (subTypeCache.TryGetValue(queryType, out ISystem cached))
+            {
+                if (cached is T typed)
+                {
+                    EnsureInitialized(typed);
+                    system = typed;
+                    return true;
+                }
+
+                subTypeCache.Remove(queryType);
+            }
+
+            // 遍历查找子类型
+            for (int i = 0; i < systems.Count; i++)
+            {
+                if (systems[i] is T target)
+                {
+                    EnsureInitialized(target);
+                    system = target;
+                    subTypeCache[queryType] = target;
+                    return true;
+                }
+            }
+
+            system = null;
+            return false;
+        }
+
+        public T GetSystem<T>() where T : class, ISystem
+        {
+            if (TryGetSystem(out T system)) return system;
+
+            Debug.LogWarning($"[PMR_SystemMgr] System '{typeof(T).Name}' 未注册.");
+            return null;
+        }
+
+        public List<ISystem> GetAllSystems()
+        {
+            return new List<ISystem>(systems);
+        }
+
+        public void RegisterSceneSystems()
+        {
+            PMR_BaseSystem[] sceneSystems = Object.FindObjectsOfType<PMR_BaseSystem>();
+            for (int i = 0; i < sceneSystems.Length; i++)
+            {
+                RegisterSystem(sceneSystems[i]);
+            }
+        }
+
+        public void UpdateSystems()
+        {
+            int count = systems.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (systems[i] is IUpdateSystem updatable)
+                    updatable.OnSystemUpdate();
+            }
+        }
+
+        private static void EnsureInitialized<T>(T system) where T : class, ISystem
+        {
+            if (!system.IsInitialized)
+            {
+                system.InitSystem();
+            }
+        }
+
+        private void OnExternalRegister(ISystem system)
+        {
+            RegisterSystem(system);
+        }
+
+        private void OnExternalUnRegister(ISystem system)
+        {
+            UnRegisterSystem(system);
+        }
+
+        private int BinarySearchInsertIndex(int priority)
+        {
+            int lo = 0;
+            int hi = systems.Count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (systems[mid].Priority <= priority)
+                {
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+
+            return lo;
+        }
+    }
+}

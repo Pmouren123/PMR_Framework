@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine.Events;
+
+namespace PMR
+{
+    public static class PMR_EventStats
+    {
+        public static bool Enabled = true;
+    }
+
+    public class PMR_Event
+    {
+        private readonly List<UnityAction> listeners = new List<UnityAction>();
+        private readonly Dictionary<UnityAction, int> countTracker = new Dictionary<UnityAction, int>();
+        private UnityAction[] invokeCache = Array.Empty<UnityAction>();
+
+        public int SubscriberCount => listeners.Count;
+        public int InvokeCount { get; private set; }
+
+        public void Register(UnityAction listener)
+        {
+            if (listener == null) return;
+            if (listeners.Contains(listener)) return;
+            listeners.Add(listener);
+            countTracker[listener] = -1;
+        }
+
+        /// <param name="triggerCount">触发次数，触发指定次数后自动注销</param>
+        public void Register(UnityAction listener, int triggerCount)
+        {
+            if (listener == null) return;
+            if (listeners.Contains(listener)) return;
+            listeners.Add(listener);
+            countTracker[listener] = Math.Max(1, triggerCount);
+        }
+
+        public void UnRegister(UnityAction listener)
+        {
+            if (listener == null) return;
+            listeners.Remove(listener);
+            countTracker.Remove(listener);
+        }
+
+        public void Invoke()
+        {
+            if (PMR_EventStats.Enabled) InvokeCount++;
+            int count = listeners.Count;
+            if (count == 0) return;
+
+            if (invokeCache.Length < count)
+                invokeCache = new UnityAction[count];
+            listeners.CopyTo(invokeCache);
+
+            List<UnityAction> toRemove = null;
+            for (int i = 0; i < count; i++)
+            {
+                var listener = invokeCache[i];
+                if (listener == null) continue;
+                listener.Invoke();
+
+                if (countTracker.TryGetValue(listener, out int remaining) && remaining > 0)
+                {
+                    remaining--;
+                    if (remaining <= 0)
+                    {
+                        toRemove ??= new List<UnityAction>();
+                        toRemove.Add(listener);
+                    }
+                    else
+                    {
+                        countTracker[listener] = remaining;
+                    }
+                }
+            }
+
+            if (toRemove != null)
+            {
+                for (int i = 0; i < toRemove.Count; i++)
+                {
+                    listeners.Remove(toRemove[i]);
+                    countTracker.Remove(toRemove[i]);
+                }
+            }
+        }
+
+        public string DebugAllActionName()
+        {
+            if (listeners.Count == 0) return "PMR_Event: 无订阅者";
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"PMR_Event: {SubscriberCount} 个订阅者, 已触发 {InvokeCount} 次");
+            for (int i = 0; i < listeners.Count; i++)
+            {
+                var d = (Delegate)listeners[i];
+                string methodName = d.Method.DeclaringType != null
+                    ? $"{d.Method.DeclaringType.Name}.{d.Method.Name}"
+                    : d.Method.Name;
+
+                int remaining = countTracker.TryGetValue(listeners[i], out int r) ? r : -1;
+                string countInfo = remaining > 0 ? $" (剩余触发次数: {remaining})" : "";
+
+                string targetInfo = d.Target != null ? $" [{d.Target}]" : " [静态]";
+                sb.AppendLine($"  [{i}] {methodName}{targetInfo}{countInfo}");
+            }
+
+            return sb.ToString().TrimEnd();
+        }
+
+        public void Clear()
+        {
+            listeners.Clear();
+            countTracker.Clear();
+            InvokeCount = 0;
+        }
+    }
+
+    public class PMR_Event<T>
+    {
+        private readonly List<UnityAction<T>> listeners = new List<UnityAction<T>>();
+        private readonly Dictionary<UnityAction<T>, int> countTracker = new Dictionary<UnityAction<T>, int>();
+        private UnityAction<T>[] invokeCache = Array.Empty<UnityAction<T>>();
+
+        public int SubscriberCount => listeners.Count;
+        public int InvokeCount { get; private set; }
+
+        public void Register(UnityAction<T> listener)
+        {
+            if (listener == null) return;
+            if (listeners.Contains(listener)) return;
+            listeners.Add(listener);
+            countTracker[listener] = -1;
+        }
+
+        /// <param name="triggerCount">触发次数，触发指定次数后自动注销</param>
+        public void Register(UnityAction<T> listener, int triggerCount)
+        {
+            if (listener == null) return;
+            if (listeners.Contains(listener)) return;
+            listeners.Add(listener);
+            countTracker[listener] = Math.Max(1, triggerCount);
+        }
+
+        public void UnRegister(UnityAction<T> listener)
+        {
+            if (listener == null) return;
+            listeners.Remove(listener);
+            countTracker.Remove(listener);
+        }
+
+        public void Invoke(T arg)
+        {
+            if (PMR_EventStats.Enabled) InvokeCount++;
+            int count = listeners.Count;
+            if (count == 0) return;
+
+            if (invokeCache.Length < count)
+                invokeCache = new UnityAction<T>[count];
+            listeners.CopyTo(invokeCache);
+
+            List<UnityAction<T>> toRemove = null;
+            for (int i = 0; i < count; i++)
+            {
+                var listener = invokeCache[i];
+                if (listener == null) continue;
+                listener.Invoke(arg);
+
+                if (countTracker.TryGetValue(listener, out int remaining) && remaining > 0)
+                {
+                    remaining--;
+                    if (remaining <= 0)
+                    {
+                        toRemove ??= new List<UnityAction<T>>();
+                        toRemove.Add(listener);
+                    }
+                    else
+                    {
+                        countTracker[listener] = remaining;
+                    }
+                }
+            }
+
+            if (toRemove != null)
+            {
+                for (int i = 0; i < toRemove.Count; i++)
+                {
+                    listeners.Remove(toRemove[i]);
+                    countTracker.Remove(toRemove[i]);
+                }
+            }
+        }
+
+        public string DebugAllActionName()
+        {
+            if (listeners.Count == 0) return $"PMR_Event<{typeof(T).Name}>: 无订阅者";
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"PMR_Event<{typeof(T).Name}>: {SubscriberCount} 个订阅者, 已触发 {InvokeCount} 次");
+            for (int i = 0; i < listeners.Count; i++)
+            {
+                var d = (Delegate)listeners[i];
+                string methodName = d.Method.DeclaringType != null
+                    ? $"{d.Method.DeclaringType.Name}.{d.Method.Name}"
+                    : d.Method.Name;
+
+                int remaining = countTracker.TryGetValue(listeners[i], out int r) ? r : -1;
+                string countInfo = remaining > 0 ? $" (剩余触发次数: {remaining})" : "";
+
+                string targetInfo = d.Target != null ? $" [{d.Target}]" : " [静态]";
+                sb.AppendLine($"  [{i}] {methodName}{targetInfo}{countInfo}");
+            }
+
+            return sb.ToString().TrimEnd();
+        }
+
+        public void Clear()
+        {
+            listeners.Clear();
+            countTracker.Clear();
+            InvokeCount = 0;
+        }
+    }
+}
