@@ -1,6 +1,7 @@
 using PMR_Base;
 using PMR_System;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace PMR
 {
@@ -16,9 +17,29 @@ namespace PMR
         public PMR_Setting Setting => setting;
         public bool IsInitialized => initialized;
 
+        #region 场景生命周期事件
+
+        /// <summary>场景加载前触发</summary>
+        public static event System.Action<Scene, LoadSceneMode> OnBeforeSceneLoad;
+
+        /// <summary>场景加载完成后触发</summary>
+        public static event System.Action<Scene, LoadSceneMode> OnAfterSceneLoad;
+
+        /// <summary>场景卸载前触发</summary>
+        public static event System.Action<Scene> OnBeforeSceneUnload;
+
+        /// <summary>场景卸载后触发</summary>
+        public static event System.Action<Scene> OnAfterSceneUnload;
+
+        #endregion
+
         protected override void Awake()
         {
             base.Awake();
+
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            SceneManager.sceneUnloaded += OnSceneUnloaded;
+
             if (setting == null)
             {
                 Debug.LogWarning("[PMR_Framework] 未配置 Setting，跳过初始化。");
@@ -41,13 +62,28 @@ namespace PMR
             }
 
             initialized = true;
-            PMR_ColorDebug.Success("PMR_Framework 启动完成");
+            PMR_ColorDebug.Success("PMR_Framework 同步初始化完成");
+
+            if (systemMgr != null)
+                StartCoroutine(systemMgr.AsyncInitSystems(this));
         }
 
         private void Update()
         {
             if (initialized && systemMgr != null)
                 systemMgr.UpdateSystems();
+        }
+
+        private void LateUpdate()
+        {
+            if (initialized && systemMgr != null)
+                systemMgr.LateUpdateSystems();
+        }
+
+        private void FixedUpdate()
+        {
+            if (initialized && systemMgr != null)
+                systemMgr.FixedUpdateSystems();
         }
 
         public void Shutdown()
@@ -107,7 +143,50 @@ namespace PMR
         protected override void OnDestroy()
         {
             Shutdown();
+
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneUnloaded -= OnSceneUnloaded;
+
             base.OnDestroy();
         }
+
+        #region Scene Events
+
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            OnAfterSceneLoad?.Invoke(scene, mode);
+        }
+
+        private void OnSceneUnloaded(Scene scene)
+        {
+            OnAfterSceneUnload?.Invoke(scene);
+        }
+
+        /// <summary>异步加载场景 (自动触发 OnBeforeSceneLoad/OnAfterSceneLoad)</summary>
+        public static void LoadSceneAsync(string sceneName, LoadSceneMode mode = LoadSceneMode.Single)
+        {
+            OnBeforeSceneLoad?.Invoke(default, mode);
+            SceneManager.LoadSceneAsync(sceneName, mode);
+        }
+
+        /// <summary>同步加载场景</summary>
+        public static void LoadScene(string sceneName, LoadSceneMode mode = LoadSceneMode.Single)
+        {
+            OnBeforeSceneLoad?.Invoke(default, mode);
+            SceneManager.LoadScene(sceneName, mode);
+        }
+
+        /// <summary>卸载场景</summary>
+        public static void UnloadScene(string sceneName)
+        {
+            var scene = SceneManager.GetSceneByName(sceneName);
+            if (scene.isLoaded)
+            {
+                OnBeforeSceneUnload?.Invoke(scene);
+                SceneManager.UnloadSceneAsync(sceneName);
+            }
+        }
+
+        #endregion
     }
 }

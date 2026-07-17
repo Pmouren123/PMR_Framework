@@ -54,48 +54,71 @@ namespace PMR
         private IEnumerator ExecuteHttpRequest(PMR_HttpRequest request)
         {
             pendingHttpCount++;
+            int attempt = 0;
 
-            var req = request.Method.ToUpper() switch
+            while (true)
             {
-                "GET" => UnityWebRequest.Get(request.BuildUrl()),
-                "DELETE" => UnityWebRequest.Delete(request.BuildUrl()),
-                _ => new UnityWebRequest(request.BuildUrl(), request.Method.ToUpper())
-            };
+                attempt++;
+                var req = request.Method.ToUpper() switch
+                {
+                    "GET" => UnityWebRequest.Get(request.BuildUrl()),
+                    "DELETE" => UnityWebRequest.Delete(request.BuildUrl()),
+                    _ => new UnityWebRequest(request.BuildUrl(), request.Method.ToUpper())
+                };
 
-            // Body
-            if (request.BodyData != null && request.Method != "GET" && request.Method != "DELETE")
-            {
-                req.uploadHandler = new UploadHandlerRaw(request.BodyData);
-                req.downloadHandler = new DownloadHandlerBuffer();
+                if (request.BodyData != null && request.Method != "GET" && request.Method != "DELETE")
+                {
+                    req.uploadHandler = new UploadHandlerRaw(request.BodyData);
+                    req.downloadHandler = new DownloadHandlerBuffer();
+                }
+                else if (request.Method != "GET")
+                {
+                    req.downloadHandler = new DownloadHandlerBuffer();
+                }
+
+                foreach (var kv in request.Headers)
+                    req.SetRequestHeader(kv.Key, kv.Value);
+
+                req.timeout = request.TimeoutSeconds;
+
+                yield return req.SendWebRequest();
+
+                bool isSuccess = req.result == UnityWebRequest.Result.Success;
+                bool canRetry = attempt <= request.MaxRetries;
+
+                // 判断是否需要重试: 网络错误始终重试, HTTP 错误按配置
+                bool shouldRetry = canRetry;
+                if (shouldRetry && isSuccess) shouldRetry = false; // 成功不重试
+                if (shouldRetry && !isSuccess && !request.RetryOnHttpError && req.responseCode > 0)
+                    shouldRetry = false; // HTTP 状态码错误但未开启 retryOnHttpError
+
+                if (shouldRetry)
+                {
+                    Debug.Log($"[PMR_Net] {request.Method} {request.Url} 失败, 第 {attempt}/{request.MaxRetries + 1} 次重试...");
+                    try { req.Dispose(); } catch { }
+                    yield return new WaitForSeconds(request.RetryDelay);
+                    continue;
+                }
+
+                var response = new PMR_HttpResponse
+                {
+                    Url = request.Url,
+                    StatusCode = (int)req.responseCode,
+                    IsSuccess = isSuccess,
+                    Body = req.downloadHandler?.text,
+                    RawData = req.downloadHandler?.data,
+                    Error = req.error,
+                    RetryCount = attempt - 1
+                };
+
+                if (response.IsSuccess) request.OnThen?.Invoke(response);
+                else request.OnCatch?.Invoke(response);
+
+                try { req.Dispose(); } catch { }
+                break;
             }
-            else if (request.Method != "GET")
-            {
-                req.downloadHandler = new DownloadHandlerBuffer();
-            }
 
-            // Headers
-            foreach (var kv in request.Headers)
-                req.SetRequestHeader(kv.Key, kv.Value);
-
-            req.timeout = request.TimeoutSeconds;
-
-            yield return req.SendWebRequest();
             pendingHttpCount--;
-
-            var response = new PMR_HttpResponse
-            {
-                Url = request.Url,
-                StatusCode = (int)req.responseCode,
-                IsSuccess = req.result == UnityWebRequest.Result.Success,
-                Body = req.downloadHandler?.text,
-                RawData = req.downloadHandler?.data,
-                Error = req.error
-            };
-
-            if (response.IsSuccess) request.OnThen?.Invoke(response);
-            else request.OnCatch?.Invoke(response);
-
-            try { req.Dispose(); } catch { }
         }
 
         #endregion
@@ -180,6 +203,9 @@ namespace PMR
         internal readonly Dictionary<string, string> Params = new Dictionary<string, string>();
         internal byte[] BodyData;
         internal int TimeoutSeconds = 10;
+        internal int MaxRetries;
+        internal float RetryDelay = 1f;
+        internal bool RetryOnHttpError;
         internal Action<PMR_HttpResponse> OnThen;
         internal Action<PMR_HttpResponse> OnCatch;
 
@@ -241,6 +267,18 @@ namespace PMR
         public PMR_HttpRequest SetTimeout(int seconds)
         {
             TimeoutSeconds = Math.Max(1, seconds);
+            return this;
+        }
+
+        /// <summary>设置失败重试</summary>
+        /// <param name="maxRetries">最大重试次数</param>
+        /// <param name="delaySeconds">重试间隔(秒)</param>
+        /// <param name="retryOnHttpError">HTTP 4xx/5xx 也触发重试</param>
+        public PMR_HttpRequest SetRetry(int maxRetries, float delaySeconds = 1f, bool retryOnHttpError = false)
+        {
+            MaxRetries = Math.Max(0, maxRetries);
+            RetryDelay = Math.Max(0.1f, delaySeconds);
+            RetryOnHttpError = retryOnHttpError;
             return this;
         }
 

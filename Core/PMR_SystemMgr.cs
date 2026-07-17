@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using PMR_Base;
 using PMR_System;
@@ -8,8 +9,6 @@ namespace PMR
     public class PMR_SystemMgr : PMR_Singleton<PMR_SystemMgr>, System.IDisposable
     {
         private readonly List<ISystem> systems = new List<ISystem>(16);
-
-        /// <summary>子类型查询缓存 (key: 查询Type, value: 命中的ISystem)</summary>
         private readonly Dictionary<System.Type, ISystem> subTypeCache = new Dictionary<System.Type, ISystem>();
 
         private bool isListening;
@@ -17,6 +16,12 @@ namespace PMR
 
         public IReadOnlyList<ISystem> Systems => systems;
         public int Count => systems.Count;
+
+        /// <summary>是否有系统正在异步初始化</summary>
+        public bool IsAsyncInitializing { get; private set; }
+
+        /// <summary>异步初始化进度 (0~1)</summary>
+        public float AsyncInitProgress { get; private set; }
 
         public void Initialize(bool enableEvents = true)
         {
@@ -134,6 +139,39 @@ namespace PMR
             }
         }
 
+        /// <summary>异步初始化所有实现 IAsyncInitSystem 的系统 (协程)</summary>
+        public IEnumerator AsyncInitSystems(MonoBehaviour host)
+        {
+            IsAsyncInitializing = true;
+            AsyncInitProgress = 0f;
+
+            var asyncList = new List<IAsyncInitSystem>();
+            for (int i = 0; i < systems.Count; i++)
+            {
+                if (systems[i] is IAsyncInitSystem asyncSys)
+                    asyncList.Add(asyncSys);
+            }
+
+            if (asyncList.Count == 0)
+            {
+                IsAsyncInitializing = false;
+                AsyncInitProgress = 1f;
+                yield break;
+            }
+
+            for (int i = 0; i < asyncList.Count; i++)
+            {
+                float baseProgress = (float)i / asyncList.Count;
+                yield return host.StartCoroutine(asyncList[i].OnAsyncInit(progress =>
+                {
+                    AsyncInitProgress = baseProgress + progress / asyncList.Count;
+                }));
+            }
+
+            IsAsyncInitializing = false;
+            AsyncInitProgress = 1f;
+        }
+
         public void UpdateSystems()
         {
             int count = systems.Count;
@@ -141,6 +179,26 @@ namespace PMR
             {
                 if (systems[i] is IUpdateSystem updatable)
                     updatable.OnSystemUpdate();
+            }
+        }
+
+        public void LateUpdateSystems()
+        {
+            int count = systems.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (systems[i] is ILateUpdateSystem updatable)
+                    updatable.OnSystemLateUpdate();
+            }
+        }
+
+        public void FixedUpdateSystems()
+        {
+            int count = systems.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (systems[i] is IFixedUpdateSystem updatable)
+                    updatable.OnSystemFixedUpdate();
             }
         }
 

@@ -14,6 +14,9 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
     [SerializeField] private float positionThreshold = 0.01f;
     [SerializeField] private float rotationThreshold = 0.5f;
 
+    [Header("插值 (仅 Remote 对象生效)")]
+    [SerializeField] private PMR_Interpolator interpolator = new PMR_Interpolator();
+
     private PMR_NetworkIdentity identity;
     private float syncTimer;
     private Vector3 lastPos;
@@ -422,10 +425,19 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
     private void Update()
     {
         if (!networkReady) return;
+
         if (IsLocalPlayer)
+        {
             LocalUpdate();
+        }
         else
+        {
+            // 插值平滑 (每帧)
+            if (interpolator != null && interpolator.Mode != InterpolationMode.None)
+                interpolator.Apply(transform, Time.deltaTime);
+
             RemoteUpdate();
+        }
     }
 
     #region 内部接口 (由 PMR_NetworkSync 调用)
@@ -488,7 +500,16 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
     {
         var pos = new Vector3(data.posX, data.posY, data.posZ);
         var rot = new Quaternion(data.rotX, data.rotY, data.rotZ, data.rotW);
-        transform.SetPositionAndRotation(pos, rot);
+
+        if (interpolator != null && interpolator.Mode != InterpolationMode.None && !IsLocalPlayer)
+        {
+            interpolator.SetTransform(pos, rot);
+        }
+        else
+        {
+            transform.SetPositionAndRotation(pos, rot);
+        }
+
         lastPos = pos;
         lastRot = rot;
     }

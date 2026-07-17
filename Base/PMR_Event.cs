@@ -58,7 +58,15 @@ namespace PMR
             {
                 var listener = invokeCache[i];
                 if (listener == null) continue;
-                listener.Invoke();
+
+                try
+                {
+                    listener.Invoke();
+                }
+                catch (System.Exception ex)
+                {
+                    UnityEngine.Debug.LogError($"[PMR_Event] 监听器抛出异常, 已跳过:{listener.Target}.{listener.Method.Name}\n{ex}");
+                }
 
                 if (countTracker.TryGetValue(listener, out int remaining) && remaining > 0)
                 {
@@ -164,7 +172,15 @@ namespace PMR
             {
                 var listener = invokeCache[i];
                 if (listener == null) continue;
-                listener.Invoke(arg);
+
+                try
+                {
+                    listener.Invoke(arg);
+                }
+                catch (System.Exception ex)
+                {
+                    UnityEngine.Debug.LogError($"[PMR_Event<{typeof(T).Name}>] 监听器抛出异常, 已跳过:{listener.Target}.{listener.Method.Name}\n{ex}");
+                }
 
                 if (countTracker.TryGetValue(listener, out int remaining) && remaining > 0)
                 {

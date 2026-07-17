@@ -12,6 +12,9 @@ public class PMR_UIKitMgr : PMR_BaseSystem
     [Header("过渡动画")]
     [SerializeField] private float defaultFadeDuration = 0.25f;
 
+    [Header("对象池")]
+    [SerializeField] private int panelPoolMaxSize = 5;
+
     private PMR_Panel panelDatabase;
 
     // Canvas 分层: 每个层级一个 Canvas
@@ -26,6 +29,9 @@ public class PMR_UIKitMgr : PMR_BaseSystem
     // 运行时实例
     private readonly Dictionary<string, PMR_BasePanel> activePanels = new Dictionary<string, PMR_BasePanel>();
     private readonly Dictionary<PMR_PanelLayer, Stack<PMR_BasePanel>> panelStack = new Dictionary<PMR_PanelLayer, Stack<PMR_BasePanel>>();
+
+    // 面板对象池: panelId -> 空闲实例队列
+    private readonly Dictionary<string, Queue<PMR_BasePanel>> panelPool = new Dictionary<string, Queue<PMR_BasePanel>>();
 
     public PMR_Panel PanelDatabase => panelDatabase;
     public int RegisteredCount => registeredPanels.Count;
@@ -56,6 +62,7 @@ public class PMR_UIKitMgr : PMR_BaseSystem
     protected override void OnDisposeSystem()
     {
         CloseAllPanels();
+        ClearPanelPool();
         registeredPanels.Clear();
         nameToId.Clear();
     }
@@ -152,18 +159,29 @@ public class PMR_UIKitMgr : PMR_BaseSystem
             return exist;
         }
 
-        var go = Instantiate(entry.Prefab, GetLayerCanvas(entry.Layer).transform, false);
-        var panel = go.GetComponent<PMR_BasePanel>();
-        if (panel == null)
+        // 尝试从对象池获取
+        PMR_BasePanel panel = GetFromPool(panelId);
+        if (panel != null)
         {
-            Destroy(go);
-            Debug.LogError($"[PMR_UIKit] 预制体 '{panelId}' 缺少 PMR_BasePanel 组件。");
-            return null;
+            panel.transform.SetParent(GetLayerCanvas(entry.Layer).transform, false);
+            panel.OnPoolReuse();
+            panel.InternalOpen(userData);
+        }
+        else
+        {
+            var go = Instantiate(entry.Prefab, GetLayerCanvas(entry.Layer).transform, false);
+            panel = go.GetComponent<PMR_BasePanel>();
+            if (panel == null)
+            {
+                Destroy(go);
+                Debug.LogError($"[PMR_UIKit] 预制体 '{panelId}' 缺少 PMR_BasePanel 组件。");
+                return null;
+            }
+            panel.SetPanelId(panelId);
+            panel.OnInit();
+            panel.InternalOpen(userData);
         }
 
-        panel.SetPanelId(panelId);
-        panel.OnInit();
-        panel.InternalOpen(userData);
         activePanels[panelId] = panel;
         panelStack[panel.Layer].Push(panel);
         HandleModal(panel, open: true);
@@ -245,7 +263,7 @@ public class PMR_UIKitMgr : PMR_BaseSystem
         }
         else
         {
-            Destroy(panel.gameObject);
+            ReturnToPool(panelId, panel);
         }
     }
 
@@ -261,6 +279,62 @@ public class PMR_UIKitMgr : PMR_BaseSystem
         }
         for (int i = toClose.Count - 1; i >= 0; i--)
             DoClose(toClose[i]);
+    }
+
+    #endregion
+
+    #region Object Pool
+
+    private PMR_BasePanel GetFromPool(string panelId)
+    {
+        if (!panelPool.TryGetValue(panelId, out var queue) || queue.Count == 0)
+            return null;
+
+        var panel = queue.Dequeue();
+        panel.gameObject.SetActive(true);
+        return panel;
+    }
+
+    private void ReturnToPool(string panelId, PMR_BasePanel panel)
+    {
+        if (panel == null) return;
+
+        panel.gameObject.SetActive(false);
+
+        if (!panelPool.TryGetValue(panelId, out var queue))
+        {
+            queue = new Queue<PMR_BasePanel>(panelPoolMaxSize);
+            panelPool[panelId] = queue;
+        }
+
+        if (queue.Count < panelPoolMaxSize)
+        {
+            queue.Enqueue(panel);
+        }
+        else
+        {
+            Destroy(panel.gameObject);
+        }
+    }
+
+    /// <summary>清理面板对象池</summary>
+    public void ClearPanelPool()
+    {
+        foreach (var kv in panelPool)
+        {
+            while (kv.Value.Count > 0)
+            {
+                var panel = kv.Value.Dequeue();
+                if (panel != null) Destroy(panel.gameObject);
+            }
+        }
+        panelPool.Clear();
+    }
+
+    /// <summary>获取指定面板的对象池数量</summary>
+    public int GetPoolCount(string panelId)
+    {
+        return panelPool.TryGetValue(panelId, out var q) ? q.Count : 0;
     }
 
     #endregion

@@ -52,6 +52,9 @@ namespace PMR
         /// <summary>关闭(销毁)时调用</summary>
         public virtual void OnClose() { }
 
+        /// <summary>从对象池取出复用时调用, 重置面板状态</summary>
+        public virtual void OnPoolReuse() { }
+
         /// <summary>内部打开流程</summary>
         internal void InternalOpen(object userData)
         {

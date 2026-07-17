@@ -27,6 +27,7 @@ namespace PMR
         public string Body;
         public byte[] RawData;
         public string Error;
+        public int RetryCount;
         public object UserState;
 
         public override string ToString()
