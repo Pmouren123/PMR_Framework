@@ -41,6 +41,7 @@ namespace PMR
             }
 
             initialized = true;
+            PMR_ColorDebug.Success("PMR_Framework 启动完成");
         }
 
         private void Update()
