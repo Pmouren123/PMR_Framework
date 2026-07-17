@@ -35,8 +35,9 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
     /// <summary>当前是否 Client</summary>
     public bool IsClient => PMR_NetworkSync.IsClient;
 
-    /// <summary>是否由本地玩家控制</summary>
-    public bool IsLocalPlayer => PMR_NetworkSync.LocalClientId >= 0 && OwnerClientId == PMR_NetworkSync.LocalClientId;
+    /// <summary>是否由本地玩家控制 (Host自己的对象也视为Local)</summary>
+    public bool IsLocalPlayer => (PMR_NetworkSync.IsServer && OwnerClientId == -1)
+        || (PMR_NetworkSync.LocalClientId >= 0 && OwnerClientId == PMR_NetworkSync.LocalClientId);
 
     #region RPC
 
@@ -416,15 +417,44 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
     /// <summary>网络对象销毁前回调</summary>
     protected virtual void OnNetworkDespawn() { }
 
+    /// <summary>本地玩家控制的 Awake (网络就绪后调用一次)</summary>
+    protected virtual void LocalAwake() { }
+
+    /// <summary>非本地玩家的 Awake (网络就绪后调用一次)</summary>
+    protected virtual void RemoteAwake() { }
+
+    /// <summary>本地玩家控制的 Start (首帧 Update 前调用一次)</summary>
+    protected virtual void LocalStart() { }
+
+    /// <summary>非本地玩家的 Start (首帧 Update 前调用一次)</summary>
+    protected virtual void RemoteStart() { }
+
     /// <summary>本地玩家控制的 Update (IsLocalPlayer=true 时每帧调用)</summary>
     protected virtual void LocalUpdate() { }
 
     /// <summary>非本地玩家的 Update (IsLocalPlayer=false 时每帧调用)</summary>
     protected virtual void RemoteUpdate() { }
 
+    /// <summary>本地玩家控制的 FixedUpdate (IsLocalPlayer=true 时调用)</summary>
+    protected virtual void LocalFixedUpdate() { }
+
+    /// <summary>非本地玩家的 FixedUpdate (IsLocalPlayer=false 时调用)</summary>
+    protected virtual void RemoteFixedUpdate() { }
+
+    private bool startCalled;
+
     private void Update()
     {
         if (!networkReady) return;
+
+        if (!startCalled)
+        {
+            startCalled = true;
+            if (IsLocalPlayer)
+                LocalStart();
+            else
+                RemoteStart();
+        }
 
         if (IsLocalPlayer)
         {
@@ -440,6 +470,16 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
         }
     }
 
+    private void FixedUpdate()
+    {
+        if (!networkReady) return;
+
+        if (IsLocalPlayer)
+            LocalFixedUpdate();
+        else
+            RemoteFixedUpdate();
+    }
+
     #region 内部接口 (由 PMR_NetworkSync 调用)
 
     internal void InternalInit(uint netId, int ownerId, string prefabKey)
@@ -449,6 +489,11 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
         PMR_NetworkSync.RegisterNetBehaviour(netId, this);
         networkReady = true;
         OnNetworkSpawn();
+
+        if (IsLocalPlayer)
+            LocalAwake();
+        else
+            RemoteAwake();
     }
 
     internal void InternalDespawn()

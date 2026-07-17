@@ -21,16 +21,37 @@ public struct TransformSyncData
     public float rotX, rotY, rotZ, rotW;
 }
 
+/// <summary>网络预制体注册表 (Host直接引用, Client通过key查找)</summary>
+public static class PMR_NetworkPrefabs
+{
+    private static readonly Dictionary<string, GameObject> prefabs = new Dictionary<string, GameObject>();
+
+    public static void Register(string key, GameObject prefab)
+    {
+        if (prefab != null)
+            prefabs[key] = prefab;
+    }
+
+    public static GameObject Get(string key)
+    {
+        prefabs.TryGetValue(key, out var p);
+        return p;
+    }
+
+    public static void Clear()
+    {
+        prefabs.Clear();
+    }
+}
+
 /// <summary>网络同步管理器, 负责 GameObject 生成/销毁 + Transform/SyncVar/Interest 管理</summary>
 public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
 {
-    [Header("预制体路径")]
-    [SerializeField] private string prefabResourcesPath = "NetworkPrefabs";
-
     [Header("自动生成玩家")]
-    [Tooltip("客户端连入时自动生成的预制体名称(留空不自动生成)")]
-    [SerializeField] private string playerPrefabName;
-    [SerializeField] private Vector3 defaultSpawnPos = Vector3.zero;
+    [Tooltip("客户端连入时自动生成, 设为null则不自动生成")]
+    public GameObject playerPrefab;
+    public GameObject playerCameraPrefab;
+    public bool cameraAsChild = true;
 
     [Header("Interest 管理 (距离剔除)")]
     [SerializeField] private InterestMode interestMode = InterestMode.None;
@@ -107,6 +128,20 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
             return;
         }
 
+        // 从 PMR_Setting 读取玩家预制体引用
+        var setting = PMR_Framework.Instance.Setting;
+        if (setting != null)
+        {
+            playerPrefab = setting.playerPrefab;
+            playerCameraPrefab = setting.playerCameraPrefab;
+            cameraAsChild = setting.cameraAsChild;
+            if (playerPrefab != null)
+            {
+                PMR_NetworkPrefabs.Register(playerPrefab.name, playerPrefab);
+                RegisterPrefab(playerPrefab);
+            }
+        }
+
         lan.RegisterMsg<SpawnMsg>(10);
         lan.RegisterMsg<DespawnMsg>(11);
         lan.RegisterMsg<TransformBatchMsg>(12);
@@ -172,6 +207,7 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         spawnedObjects.Clear();
         clientPlayerMap.Clear();
         prefabCache.Clear();
+        PMR_NetworkPrefabs.Clear();
         observerPositions.Clear();
         clientVisibleObjects.Clear();
         activeClientIds.Clear();
@@ -182,11 +218,29 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         LocalClientId = -1;
     }
 
+    #region 预制体注册
+
+    /// <summary>注册网络预制体 (无需 Resources.Load)</summary>
+    public void RegisterPrefab(GameObject prefab)
+    {
+        if (prefab == null) return;
+        prefabCache[prefab.name] = prefab;
+        PMR_NetworkPrefabs.Register(prefab.name, prefab);
+    }
+
+    #endregion
+
     #region 生成 / 销毁
 
-    public T Spawn<T>(string prefabName, Vector3 position, Quaternion rotation) where T : PMR_NetMonoBehaviour
+    /// <summary>用 GameObject 引用生成网络对象 (Host端)</summary>
+    public T SpawnFromPrefab<T>(GameObject prefab, Vector3 position, Quaternion rotation) where T : PMR_NetMonoBehaviour
     {
-        return SpawnInternal<T>(prefabName, position, rotation, -1);
+        return SpawnInternal<T>(prefab, position, rotation, -1);
+    }
+
+    public T Spawn<T>(string prefabKey, Vector3 position, Quaternion rotation) where T : PMR_NetMonoBehaviour
+    {
+        return SpawnInternal<T>(prefabKey, position, rotation, -1);
     }
 
     /// <summary>通过 netId 查找网络对象</summary>
@@ -196,14 +250,13 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         return b;
     }
 
-    private T SpawnInternal<T>(string prefabName, Vector3 position, Quaternion rotation, int ownerId) where T : PMR_NetMonoBehaviour
+    /// <summary>用 GameObject 直接引用生成</summary>
+    private T SpawnInternal<T>(GameObject prefab, Vector3 position, Quaternion rotation, int ownerId) where T : PMR_NetMonoBehaviour
     {
         if (!IsServer || lan == null || lan.CurrentRole != PMR_LocalNetMgr.Role.Host) return null;
-
-        var prefab = LoadPrefab(prefabName);
         if (prefab == null)
         {
-            Debug.LogError($"[PMR_NetworkSync] 预制体 '{prefabName}' 未找到.");
+            Debug.LogError("[PMR_NetworkSync] 预制体为 null.");
             return null;
         }
 
@@ -211,21 +264,60 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         var behaviour = go.GetComponent<T>();
         if (behaviour == null)
         {
-            Debug.LogError($"[PMR_NetworkSync] 预制体 '{prefabName}' 上未找到 {typeof(T).Name}.");
+            Debug.LogError($"[PMR_NetworkSync] 预制体 '{prefab.name}' 上未找到 {typeof(T).Name}.");
             Destroy(go);
             return null;
         }
 
+        string prefabKey = prefab.name;
         uint netId = nextNetId++;
-        behaviour.InternalInit(netId, ownerId, prefabName);
+        behaviour.InternalInit(netId, ownerId, prefabKey);
         spawnedObjects[netId] = behaviour;
 
         if (ownerId >= 0)
             clientPlayerMap[ownerId] = netId;
 
+        BroadcastSpawn(netId, prefabKey, position, rotation, ownerId, behaviour);
+        return behaviour;
+    }
+
+    /// <summary>用 key 查找生成 (兼容旧API, 从注册表/Resources查找)</summary>
+    private T SpawnInternal<T>(string prefabKey, Vector3 position, Quaternion rotation, int ownerId) where T : PMR_NetMonoBehaviour
+    {
+        if (!IsServer || lan == null || lan.CurrentRole != PMR_LocalNetMgr.Role.Host) return null;
+
+        var prefab = GetPrefab(prefabKey);
+        if (prefab == null)
+        {
+            Debug.LogError($"[PMR_NetworkSync] 预制体 '{prefabKey}' 未找到.");
+            return null;
+        }
+
+        var go = Instantiate(prefab, position, rotation);
+        var behaviour = go.GetComponent<T>();
+        if (behaviour == null)
+        {
+            Debug.LogError($"[PMR_NetworkSync] 预制体 '{prefabKey}' 上未找到 {typeof(T).Name}.");
+            Destroy(go);
+            return null;
+        }
+
+        uint netId = nextNetId++;
+        behaviour.InternalInit(netId, ownerId, prefabKey);
+        spawnedObjects[netId] = behaviour;
+
+        if (ownerId >= 0)
+            clientPlayerMap[ownerId] = netId;
+
+        BroadcastSpawn(netId, prefabKey, position, rotation, ownerId, behaviour);
+        return behaviour;
+    }
+
+    private void BroadcastSpawn(uint netId, string key, Vector3 position, Quaternion rotation, int ownerId, PMR_NetMonoBehaviour behaviour)
+    {
         var msg = new SpawnMsg
         {
-            nid = netId, key = prefabName,
+            nid = netId, key = key,
             px = position.x, py = position.y, pz = position.z,
             rx = rotation.x, ry = rotation.y, rz = rotation.z, rw = rotation.w,
             oid = ownerId
@@ -249,8 +341,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
                 }
             }
         }
-
-        return behaviour;
     }
 
     public void Despawn(uint netId)
@@ -265,7 +355,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
             var identity = behaviour.GetComponent<PMR_NetworkIdentity>();
             if (identity != null && identity.sceneId > 0)
             {
-                // 场景对象不销毁
                 behaviour.gameObject.SetActive(false);
             }
             else
@@ -313,7 +402,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
 
     private void SyncTransforms()
     {
-        // 收集变化的 Transform
         var batch = new List<TransformSyncData>();
         foreach (var kv in spawnedObjects)
         {
@@ -339,7 +427,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         }
         else
         {
-            // 每个客户端发送自己可见的子集
             foreach (var clientId in activeClientIds)
             {
                 var visible = FilterVisible(clientId, batch);
@@ -414,7 +501,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
 
         if (msg.sid > 0)
         {
-            // 场景对象: 查找已存在的对象
             var identities = FindObjectsOfType<PMR_NetworkIdentity>();
             PMR_NetworkIdentity match = null;
             foreach (var id in identities)
@@ -441,8 +527,8 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         }
         else
         {
-            // 动态生成对象
-            var prefab = LoadPrefab(msg.key);
+            // 优先从静态注册表查找, 其次 Resources.Load
+            var prefab = GetPrefab(msg.key);
             if (prefab == null)
             {
                 Debug.LogError($"[PMR_NetworkSync] Client 预制体 '{msg.key}' 未找到.");
@@ -471,7 +557,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
             var identity = behaviour.GetComponent<PMR_NetworkIdentity>();
             if (identity != null && identity.sceneId > 0)
             {
-                // 场景对象不销毁, 禁用即可
                 behaviour.InternalDespawn();
                 behaviour.gameObject.SetActive(false);
             }
@@ -502,7 +587,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
     {
         if (interestMode == InterestMode.None) return;
 
-        // 自动从客户端拥有的对象检测观察位置
         foreach (var kv in spawnedObjects)
         {
             var b = kv.Value;
@@ -541,14 +625,12 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
                     newVisible.Add(kv.Key);
             }
 
-            // 新进入范围 → Spawn
             foreach (var netId in newVisible)
             {
                 if (!visibleSet.Contains(netId))
                     SendSpawnToClient(clientId, netId);
             }
 
-            // 离开范围 → Despawn
             var left = new List<uint>();
             foreach (var netId in visibleSet)
             {
@@ -649,7 +731,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         activeClientIds.Add(clientId);
         clientVisibleObjects[clientId] = new HashSet<uint>();
 
-        // 同步已有对象给新客户端 (Interest 模式下按距离过滤)
         foreach (var kv in spawnedObjects)
         {
             var behaviour = kv.Value;
@@ -673,7 +754,6 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
             }
         }
 
-        // SyncVar 初始值
         var syncVarObjects = new List<SyncVarObj>();
         foreach (var kv in spawnedObjects)
         {
@@ -689,12 +769,13 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         if (syncVarObjects.Count > 0)
             lan.SendTo(clientId, new SyncVarBatchMsg { objects = syncVarObjects.ToArray() });
 
-        // 自动生成玩家
-        if (!string.IsNullOrEmpty(playerPrefabName))
+        // 自动生成玩家 (使用直接引用 + PlayerSpawn 出生点)
+        if (playerPrefab != null)
         {
-            var player = SpawnInternal<PMR_NetMonoBehaviour>(playerPrefabName, defaultSpawnPos, Quaternion.identity, clientId);
+            var spawnPos = GetSpawnPosition();
+            var player = SpawnInternal<PMR_NetMonoBehaviour>(playerPrefab, spawnPos, Quaternion.identity, clientId);
             if (player != null)
-                Debug.Log($"[PMR_NetworkSync] 自动生成玩家 #{clientId}: {playerPrefabName}");
+                Debug.Log($"[PMR_NetworkSync] 玩家 #{clientId} 生成于 {spawnPos}");
         }
     }
 
@@ -714,17 +795,24 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
 
     #endregion
 
-    #region 预制体加载
+    #region 预制体获取
 
-    private GameObject LoadPrefab(string prefabName)
+    /// <summary>获取预制体: 先查注册表, 后查 Resources/NetworkPrefabs/</summary>
+    private GameObject GetPrefab(string key)
     {
-        if (prefabCache.TryGetValue(prefabName, out var cached) && cached != null)
+        // 1. 静态注册表 (来自 PMR_Setting 直接引用)
+        var p = PMR_NetworkPrefabs.Get(key);
+        if (p != null) return p;
+
+        // 2. 本地缓存
+        if (prefabCache.TryGetValue(key, out var cached) && cached != null)
             return cached;
 
-        var path = $"{prefabResourcesPath}/{prefabName}";
+        // 3. Resources 回退
+        var path = $"NetworkPrefabs/{key}";
         var prefab = Resources.Load<GameObject>(path);
         if (prefab != null)
-            prefabCache[prefabName] = prefab;
+            prefabCache[key] = prefab;
 
         return prefab;
     }
@@ -733,11 +821,42 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
 
     #region 角色切换
 
+    private int nextSpawnIndex;
+
+    /// <summary>从场景中获取出生点位置 (循环分配)</summary>
+    private Vector3 GetSpawnPosition()
+    {
+        var spawns = FindObjectsOfType<MonoBehaviour>(true);
+        var points = new List<IPlayerSpawnPoint>();
+        foreach (var mb in spawns)
+        {
+            if (mb is IPlayerSpawnPoint sp)
+                points.Add(sp);
+        }
+
+        if (points.Count == 0)
+        {
+            Debug.LogWarning("[PMR_NetworkSync] 场景中无 PlayerSpawn, 使用 Vector3.zero 出生");
+            return Vector3.zero;
+        }
+        var pos = points[nextSpawnIndex % points.Count].Position;
+        nextSpawnIndex++;
+        return pos;
+    }
+
     public void SetAsHost()
     {
         IsServer = true;
         IsClient = false;
         LocalClientId = -1;
+
+        if (playerPrefab != null)
+        {
+            var spawnPos = GetSpawnPosition();
+            var player = SpawnInternal<PMR_NetMonoBehaviour>(playerPrefab, spawnPos, Quaternion.identity, -1);
+            if (player != null)
+                Debug.Log($"[PMR_NetworkSync] Host 玩家生成于 {spawnPos}");
+        }
     }
 
     public void SetAsClient(int localId)

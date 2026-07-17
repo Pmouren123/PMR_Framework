@@ -18,6 +18,12 @@ namespace PMR
         [Header("局域网联机 (Host/Client)")]
         public bool enableLocalNet = false;
         public TransportMode transportMode = TransportMode.Tcp;
+        [Tooltip("玩家预制体 (拖入即可)")]
+        public GameObject playerPrefab;
+        [Tooltip("玩家摄像机预制体 (可选, 不填则使用Player子对象上的Camera)")]
+        public GameObject playerCameraPrefab;
+        [Tooltip("摄像机是否为玩家子对象")]
+        public bool cameraAsChild = true;
 
         [Header("音频")]
         public bool enableAudio = true;
