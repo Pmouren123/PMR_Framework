@@ -7,6 +7,7 @@ using UnityEngine;
 
 public class PMR_EventRegister : EditorWindow
 {
+    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
     private Vector2 scrollPosition;
     private List<EventFieldInfo> eventInfos = new List<EventFieldInfo>();
     private string searchFilter = string.Empty;
@@ -59,7 +60,7 @@ public class PMR_EventRegister : EditorWindow
             Refresh();
         }
 
-        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
+        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
 
         var groups = new Dictionary<string, List<EventFieldInfo>>();
         for (int i = 0; i < eventInfos.Count; i++)
@@ -146,7 +147,7 @@ public class PMR_EventRegister : EditorWindow
     {
         EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
-        EditorGUILayout.LabelField(centerName, EditorStyles.boldLabel);
+        EditorGUILayout.LabelField($"<color=#FF9800>{centerName}</color>", TitleStyle);
 
         EditorGUI.indentLevel++;
         for (int i = 0; i < infos.Count; i++)
@@ -158,7 +159,7 @@ public class PMR_EventRegister : EditorWindow
             EditorGUILayout.LabelField(info.FieldName, GUILayout.MinWidth(120f));
 
             string typeLabel = info.IsGeneric ? $"<{info.GenericTypeName}>" : "";
-            EditorGUILayout.LabelField(typeLabel, EditorStyles.miniLabel, GUILayout.Width(80f));
+            EditorGUILayout.LabelField(typeLabel, EditorStyles.label, GUILayout.Width(80f));
 
             if (Application.isPlaying && info.EventInstance != null)
             {
@@ -171,7 +172,7 @@ public class PMR_EventRegister : EditorWindow
             }
             else
             {
-                EditorGUILayout.LabelField("(已清零)", EditorStyles.miniLabel);
+                EditorGUILayout.LabelField("(已清零)", EditorStyles.label);
             }
 
             EditorGUILayout.EndHorizontal();

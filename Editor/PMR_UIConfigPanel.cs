@@ -3,6 +3,7 @@ using UnityEngine;
 
 public class PMR_UIConfigPanel : EditorWindow
 {
+    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
     private PMR_Panel database;
     private SerializedObject serializedDatabase;
     private Vector2 scrollPosition;
@@ -45,11 +46,10 @@ public class PMR_UIConfigPanel : EditorWindow
         serializedDatabase.Update();
         var panels = serializedDatabase.FindProperty("panels");
 
-        EditorGUILayout.Space(4f);
         DrawSearchBar();
-        EditorGUILayout.LabelField($"已注册面板: {panels.arraySize}", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField($"<color=#00BCD4>已注册面板: {panels.arraySize}</color>", TitleStyle);
 
-        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
+        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
 
         for (int i = 0; i < panels.arraySize; i++)
         {
@@ -81,9 +81,7 @@ public class PMR_UIConfigPanel : EditorWindow
         EditorGUI.BeginChangeCheck();
         database = (PMR_Panel)EditorGUILayout.ObjectField(database, typeof(PMR_Panel), false);
         if (EditorGUI.EndChangeCheck())
-        {
             serializedDatabase = database != null ? new SerializedObject(database) : null;
-        }
 
         GUILayout.FlexibleSpace();
 

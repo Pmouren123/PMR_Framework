@@ -4,6 +4,7 @@ using UnityEngine;
 
 public class PMR_AudioConfigPanel : EditorWindow
 {
+    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
     private PMR_AudioConfig config;
     private SerializedObject serializedConfig;
     private Vector2 sfxScroll, bgmScroll;
@@ -45,11 +46,14 @@ public class PMR_AudioConfigPanel : EditorWindow
 
         serializedConfig.Update();
 
-        EditorGUILayout.Space(4f);
         DrawSearchBar();
+
+        // 左右分栏: SFX | BGM
+        EditorGUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
         DrawSection("音效 (SFX)", "sfxClips", ref sfxScroll);
-        EditorGUILayout.Space(8f);
+        GUILayout.Space(4f);
         DrawSection("背景音乐 (BGM)", "bgmClips", ref bgmScroll);
+        EditorGUILayout.EndHorizontal();
 
         serializedConfig.ApplyModifiedProperties();
     }
@@ -60,9 +64,7 @@ public class PMR_AudioConfigPanel : EditorWindow
         EditorGUI.BeginChangeCheck();
         config = (PMR_AudioConfig)EditorGUILayout.ObjectField(config, typeof(PMR_AudioConfig), false);
         if (EditorGUI.EndChangeCheck())
-        {
             serializedConfig = config != null ? new SerializedObject(config) : null;
-        }
 
         GUILayout.FlexibleSpace();
 
@@ -92,8 +94,10 @@ public class PMR_AudioConfigPanel : EditorWindow
         var prop = serializedConfig.FindProperty(propertyName);
         if (prop == null) return;
 
-        EditorGUILayout.LabelField($"{title} ({prop.arraySize})", EditorStyles.boldLabel);
-        scroll = EditorGUILayout.BeginScrollView(scroll, GUILayout.MaxHeight(300f));
+        EditorGUILayout.BeginVertical(GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+        EditorGUILayout.LabelField($"<color=#E91E63>{title} ({prop.arraySize})</color>", TitleStyle);
+
+        scroll = EditorGUILayout.BeginScrollView(scroll, GUILayout.ExpandHeight(true));
 
         for (int i = prop.arraySize - 1; i >= 0; i--)
         {
@@ -118,5 +122,6 @@ public class PMR_AudioConfigPanel : EditorWindow
         }
 
         EditorGUILayout.EndScrollView();
+        EditorGUILayout.EndVertical();
     }
 }

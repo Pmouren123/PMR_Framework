@@ -6,6 +6,7 @@ using UnityEngine;
 
 public class PMR_SystemRegister : EditorWindow
 {
+    private static readonly GUIStyle TitleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true };
     private Vector2 scrollPosition;
     private string searchFilter = "";
     private List<ISystem> cachedSystems = new List<ISystem>();
@@ -47,9 +48,9 @@ public class PMR_SystemRegister : EditorWindow
             return;
         }
 
-        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
+        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
 
-        EditorGUILayout.LabelField($"已注册 System: {cachedSystems.Count}", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField($"<color=#2196F3>已注册 System: {cachedSystems.Count}</color>", TitleStyle);
         EditorGUILayout.Space(4f);
 
         for (int i = 0; i < cachedSystems.Count; i++)
@@ -103,11 +104,11 @@ public class PMR_SystemRegister : EditorWindow
         EditorGUILayout.LabelField($"{initIcon} {typeName}", EditorStyles.boldLabel);
 
         // Priority
-        EditorGUILayout.LabelField($"Prio: {sys.Priority}", EditorStyles.miniLabel, GUILayout.Width(60f));
+        EditorGUILayout.LabelField($"Prio: {sys.Priority}", EditorStyles.label, GUILayout.Width(60f));
 
         // 状态
         string statusLabel = sys.IsInitialized ? "已初始化" : "未初始化";
-        EditorGUILayout.LabelField(statusLabel, EditorStyles.miniLabel, GUILayout.Width(60f));
+        EditorGUILayout.LabelField(statusLabel, EditorStyles.label, GUILayout.Width(60f));
 
         GUILayout.FlexibleSpace();
 
@@ -122,7 +123,7 @@ public class PMR_SystemRegister : EditorWindow
         }
         else
         {
-            EditorGUILayout.LabelField("非Mono", EditorStyles.miniLabel, GUILayout.Width(50f));
+            EditorGUILayout.LabelField("非Mono", EditorStyles.label, GUILayout.Width(50f));
         }
 
         EditorGUILayout.EndHorizontal();
@@ -132,7 +133,7 @@ public class PMR_SystemRegister : EditorWindow
         {
             bool isDontDestroy = mb2.gameObject.scene.name == "DontDestroyOnLoad";
             string sceneInfo = isDontDestroy ? "DontDestroyOnLoad" : mb2.gameObject.scene.name;
-            EditorGUILayout.LabelField($"  Scene: {sceneInfo}  |  Active: {mb2.gameObject.activeInHierarchy}", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField($"  Scene: {sceneInfo}  |  Active: {mb2.gameObject.activeInHierarchy}", EditorStyles.label);
         }
 
         EditorGUILayout.EndVertical();

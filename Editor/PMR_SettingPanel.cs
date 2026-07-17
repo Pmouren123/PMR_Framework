@@ -4,9 +4,20 @@ using UnityEngine;
 
 public class PMR_SettingPanel : EditorWindow
 {
+    private static readonly GUIStyle FoldTitleStyle = new GUIStyle(EditorStyles.foldout)
+    {
+        richText = true,
+        fontStyle = FontStyle.Bold
+    };
+
     private PMR_Setting setting;
     private SerializedObject serializedSetting;
     private Vector2 scrollPosition;
+    private bool foldCore = true;
+    private bool foldNet = true;
+    private bool foldLocalNet = true;
+    private bool foldAudio = true;
+    private bool foldInventory = true;
 
     [MenuItem("PMR_Framework/全局设置面板")]
     public static void Open()
@@ -44,32 +55,47 @@ public class PMR_SettingPanel : EditorWindow
 
         serializedSetting.Update();
 
-        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
+        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
 
-        DrawSection("核心模块");
-        DrawProperty("enableModelMgr", "启用 ModelMgr");
-        DrawProperty("enableSystemMgr", "启用 SystemMgr");
+        DrawFoldBegin(ref foldCore, "<color=#4CAF50>核心模块 / 事件</color>");
+        if (foldCore)
+        {
+            DrawProperty("enableModelMgr", "启用 ModelMgr");
+            DrawProperty("enableSystemMgr", "启用 SystemMgr");
+            DrawProperty("enableFrameworkEvents", "启用框架事件");
+        }
+        DrawFoldEnd(foldCore);
 
-        EditorGUILayout.Space(8f);
-        DrawSection("框架事件");
-        DrawProperty("enableFrameworkEvents", "启用框架事件");
+        EditorGUILayout.Space(4f);
 
-        EditorGUILayout.Space(8f);
-        DrawSection("服务器模式 (HTTP/WebSocket)");
-        DrawProperty("enableServerNet", "启用服务器联网");
+        DrawFoldBegin(ref foldNet, "<color=#9C27B0>服务器模式 (HTTP/WebSocket)</color>");
+        if (foldNet)
+            DrawProperty("enableServerNet", "启用服务器联网");
+        DrawFoldEnd(foldNet);
 
-        EditorGUILayout.Space(8f);
-        DrawSection("局域网联机 (Host/Client)");
-        DrawProperty("enableLocalNet", "启用局域网联机");
-        DrawProperty("transportMode", "传输模式");
+        EditorGUILayout.Space(4f);
 
-        EditorGUILayout.Space(8f);
-        DrawSection("音频");
-        DrawProperty("enableAudio", "启用音频模块");
+        DrawFoldBegin(ref foldLocalNet, "<color=#FF9800>局域网联机 (Host/Client)</color>");
+        if (foldLocalNet)
+        {
+            DrawProperty("enableLocalNet", "启用局域网联机");
+            DrawProperty("transportMode", "传输模式");
+        }
+        DrawFoldEnd(foldLocalNet);
 
-        EditorGUILayout.Space(8f);
-        DrawSection("资源库");
-        DrawProperty("inventory", "Inventory");
+        EditorGUILayout.Space(4f);
+
+        DrawFoldBegin(ref foldAudio, "<color=#E91E63>音频</color>");
+        if (foldAudio)
+            DrawProperty("enableAudio", "启用音频模块");
+        DrawFoldEnd(foldAudio);
+
+        EditorGUILayout.Space(4f);
+
+        DrawFoldBegin(ref foldInventory, "<color=#607D8B>资源库</color>");
+        if (foldInventory)
+            DrawProperty("inventory", "Inventory");
+        DrawFoldEnd(foldInventory);
 
         EditorGUILayout.EndScrollView();
         serializedSetting.ApplyModifiedProperties();
@@ -82,9 +108,7 @@ public class PMR_SettingPanel : EditorWindow
         EditorGUI.BeginChangeCheck();
         setting = (PMR_Setting)EditorGUILayout.ObjectField(setting, typeof(PMR_Setting), false);
         if (EditorGUI.EndChangeCheck())
-        {
             serializedSetting = setting != null ? new SerializedObject(setting) : null;
-        }
 
         GUILayout.FlexibleSpace();
 
@@ -95,16 +119,22 @@ public class PMR_SettingPanel : EditorWindow
         }
 
         if (GUILayout.Button("刷新", EditorStyles.toolbarButton, GUILayout.Width(60f)))
-        {
             LoadSetting();
-        }
 
         EditorGUILayout.EndHorizontal();
     }
 
-    private void DrawSection(string title)
+    private void DrawFoldBegin(ref bool fold, string title)
     {
-        EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
+        fold = EditorGUILayout.Foldout(fold, title, true, FoldTitleStyle);
+        if (fold)
+            EditorGUI.indentLevel++;
+    }
+
+    private void DrawFoldEnd(bool fold)
+    {
+        if (fold)
+            EditorGUI.indentLevel--;
     }
 
     private void DrawProperty(string propName, string label)
