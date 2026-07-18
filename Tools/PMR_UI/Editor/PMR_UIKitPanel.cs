@@ -126,9 +126,10 @@ public class PMR_UIKitPanel : EditorWindow
                 string typeName = comp.GetType().Name;
                 if (!ComponentMap.TryGetValue(typeName, out string fullType)) continue;
 
+                string fieldName = ToCamelCase(t.gameObject.name) + "_" + ToCamelCase(typeName);
                 rawList.Add(new ComponentInfo
                 {
-                    generatedFieldName = ToCamelCase(t.gameObject.name),
+                    generatedFieldName = fieldName,
                     componentType = fullType,
                     gameObjectPath = GetGameObjectPath(t, targetPrefab),
                 });
