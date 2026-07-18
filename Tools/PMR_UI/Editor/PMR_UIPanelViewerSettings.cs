@@ -31,6 +31,14 @@ internal class PMR_UIPanelViewerSettings : ScriptableObject
         if (settings != null)
             return settings;
 
+        // 确保父目录存在
+        string dir = System.IO.Path.GetDirectoryName(path);
+        if (!System.IO.Directory.Exists(dir))
+        {
+            System.IO.Directory.CreateDirectory(dir);
+            UnityEditor.AssetDatabase.Refresh();
+        }
+
         settings = CreateInstance<PMR_UIPanelViewerSettings>();
         UnityEditor.AssetDatabase.CreateAsset(settings, path);
         UnityEditor.AssetDatabase.SaveAssets();
