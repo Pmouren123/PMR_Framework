@@ -416,7 +416,11 @@ public class PMR_UIMgr : PMR_BaseSystem
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
 
+#if UNITY_2023_1_OR_NEWER
+        if (!ActiveSceneHasEventSystem() && FindAnyObjectByType<EventSystem>() == null)
+#else
         if (!ActiveSceneHasEventSystem() && FindObjectOfType<EventSystem>() == null)
+#endif
         {
             GameObject eventSystem = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
             MoveToActiveScene(eventSystem);

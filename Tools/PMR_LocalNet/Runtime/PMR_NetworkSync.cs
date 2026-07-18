@@ -73,6 +73,8 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
     private uint nextNetId = 1;
     private float syncTimer;
     private const float SyncInterval = 0.1f;
+    private float predictionTimer;
+    private const float PredictionInterval = 0.05f;
     private bool initialized;
 
     public static bool IsServer { get; private set; }
@@ -117,6 +119,13 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         public SyncVarFieldData[] fields;
     }
 
+    [Serializable] private class ClientTransformSyncMsg
+    {
+        public uint netId;
+        public float posX, posY, posZ;
+        public float rotX, rotY, rotZ, rotW;
+    }
+
     #endregion
 
     protected override void OnInitSystem()
@@ -146,11 +155,13 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         lan.RegisterMsg<DespawnMsg>(11);
         lan.RegisterMsg<TransformBatchMsg>(12);
         lan.RegisterMsg<SyncVarBatchMsg>(13);
+        lan.RegisterMsg<ClientTransformSyncMsg>(14);
 
         lan.On<SpawnMsg>(OnSpawnMsg);
         lan.On<DespawnMsg>(OnDespawnMsg);
         lan.On<TransformBatchMsg>(OnTransformBatch);
         lan.On<SyncVarBatchMsg>(OnSyncVarBatch);
+        lan.On<ClientTransformSyncMsg>(OnClientTransformSync);
 
         lan.OnClientConnected += OnRemoteConnected;
         lan.OnClientDisconnected += OnRemoteDisconnected;
@@ -161,7 +172,11 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
 
     private void RegisterSceneObjects()
     {
+#if UNITY_2023_2_OR_NEWER
+        var allIdentities = FindObjectsByType<PMR_NetworkIdentity>();
+#else
         var allIdentities = FindObjectsOfType<PMR_NetworkIdentity>();
+#endif
         foreach (var identity in allIdentities)
         {
             if (identity.sceneId == 0) continue;
@@ -185,15 +200,23 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
     public void OnSystemUpdate()
     {
         if (!initialized) return;
-        if (lan == null || lan.CurrentRole != PMR_LocalNetMgr.Role.Host) return;
+        if (lan == null) return;
 
-        syncTimer += Time.deltaTime;
-        if (syncTimer < SyncInterval) return;
-        syncTimer = 0f;
-
-        UpdateObserverPositions();
-        SyncTransforms();
-        SyncSyncVars();
+        if (lan.CurrentRole == PMR_LocalNetMgr.Role.Host)
+        {
+            syncTimer += Time.deltaTime;
+            if (syncTimer >= SyncInterval)
+            {
+                syncTimer = 0f;
+                UpdateObserverPositions();
+                SyncTransforms();
+                SyncSyncVars();
+            }
+        }
+        else if (IsClient)
+        {
+            SyncPredictedTransforms();
+        }
     }
 
     protected override void OnDisposeSystem()
@@ -489,6 +512,41 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         }
     }
 
+    private void SyncPredictedTransforms()
+    {
+        predictionTimer += Time.deltaTime;
+        if (predictionTimer < PredictionInterval) return;
+        predictionTimer = 0f;
+
+        foreach (var kv in spawnedObjects)
+        {
+            var b = kv.Value;
+            if (b == null || !b.IsLocalPlayer) continue;
+
+            var t = b.transform;
+            lan.Send(new ClientTransformSyncMsg
+            {
+                netId = b.NetId,
+                posX = t.position.x, posY = t.position.y, posZ = t.position.z,
+                rotX = t.rotation.x, rotY = t.rotation.y, rotZ = t.rotation.z, rotW = t.rotation.w
+            });
+        }
+    }
+
+    private void OnClientTransformSync(int clientId, ClientTransformSyncMsg msg)
+    {
+        if (!IsServer || lan.CurrentRole != PMR_LocalNetMgr.Role.Host) return;
+
+        if (spawnedObjects.TryGetValue(msg.netId, out var behaviour) && behaviour != null)
+        {
+            if (behaviour.OwnerClientId != clientId) return;
+
+            var pos = new Vector3(msg.posX, msg.posY, msg.posZ);
+            var rot = new Quaternion(msg.rotX, msg.rotY, msg.rotZ, msg.rotW);
+            behaviour.transform.SetPositionAndRotation(pos, rot);
+        }
+    }
+
     #endregion
 
     #region 消息处理
@@ -501,7 +559,11 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
 
         if (msg.sid > 0)
         {
+#if UNITY_2023_2_OR_NEWER
+            var identities = FindObjectsByType<PMR_NetworkIdentity>();
+#else
             var identities = FindObjectsOfType<PMR_NetworkIdentity>();
+#endif
             PMR_NetworkIdentity match = null;
             foreach (var id in identities)
             {
@@ -826,7 +888,11 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
     /// <summary>从场景中获取出生点位置 (循环分配)</summary>
     private Vector3 GetSpawnPosition()
     {
+#if UNITY_2023_2_OR_NEWER
+        var spawns = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include);
+#else
         var spawns = FindObjectsOfType<MonoBehaviour>(true);
+#endif
         var points = new List<IPlayerSpawnPoint>();
         foreach (var mb in spawns)
         {

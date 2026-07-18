@@ -145,7 +145,11 @@ namespace PMR
 
         public void RegisterSceneSystems()
         {
+#if UNITY_2023_2_OR_NEWER
+            PMR_BaseSystem[] sceneSystems = Object.FindObjectsByType<PMR_BaseSystem>();
+#else
             PMR_BaseSystem[] sceneSystems = Object.FindObjectsOfType<PMR_BaseSystem>();
+#endif
             for (int i = 0; i < sceneSystems.Length; i++)
             {
                 RegisterSystem(sceneSystems[i]);
