@@ -16,7 +16,7 @@ MonoBehaviour:
   enableSystemMgr: 1
   enableFrameworkEvents: 1
   enableServerNet: 0
-  enableLocalNet: 0
+  enableLocalNet: 1
   transportMode: 0
   playerPrefab: {fileID: 7491566474705431954, guid: 74f06260cb2d8fa4ebb804b1b38015cd, type: 3}
   playerCameraPrefab: {fileID: 7598456454869021318, guid: 858545f33d279e146b5132cc8628ff59, type: 3}
