@@ -35,6 +35,9 @@ namespace PMR.Editor
         private string soFileName = "";
         private string soMenuName = "Excel";
 
+        // 扫描缓存 (Domain Reload 后恢复)
+        private static string ScanCachePath => Path.Combine(Application.temporaryCachePath, "pmr_excel_scan.json");
+
         // UI样式
         private GUIStyle headerStyle;
         private bool stylesBuilt;
@@ -52,6 +55,7 @@ namespace PMR.Editor
             excelPath = _lastExcelPath ?? "";
             if (!string.IsNullOrEmpty(excelPath) && File.Exists(excelPath))
                 LoadSheetNames();
+            LoadScanCache();
         }
 
         // 纹理缓存 (避免每帧创建新纹理)
@@ -587,6 +591,8 @@ namespace PMR.Editor
 
                 Debug.Log($"[PMR_Excel] 扫描完成: {typeName} | {paramNames.Count}字段 | {dataRows.Count}行");
 
+                SaveScanCache();
+
                 // 自动滚动到结果区域
                 scrollPos = new Vector2(0, float.MaxValue);
             }
@@ -840,6 +846,56 @@ namespace PMR.Editor
                 _texCache[color] = t;
             }
             return t;
+        }
+
+        [Serializable]
+        private class ScanCacheData
+        {
+            public string typeName;
+            public string[] paramNames;
+            public string[] paramTypes;
+            public string[] dataRows;  // 每行用 \t 分隔各列
+            public string soFileName;
+            public string soMenuName;
+        }
+
+        private void SaveScanCache()
+        {
+            try
+            {
+                var cache = new ScanCacheData
+                {
+                    typeName = typeName,
+                    paramNames = paramNames.ToArray(),
+                    paramTypes = paramTypes.ToArray(),
+                    dataRows = dataRows.Select(r => string.Join("\t", r)).ToArray(),
+                    soFileName = soFileName,
+                    soMenuName = soMenuName
+                };
+                string json = JsonUtility.ToJson(cache);
+                File.WriteAllText(ScanCachePath, json);
+            }
+            catch { }
+        }
+
+        private void LoadScanCache()
+        {
+            try
+            {
+                if (!File.Exists(ScanCachePath)) return;
+                string json = File.ReadAllText(ScanCachePath);
+                var cache = JsonUtility.FromJson<ScanCacheData>(json);
+                if (cache == null) return;
+
+                typeName = cache.typeName ?? "";
+                paramNames = (cache.paramNames ?? new string[0]).ToList();
+                paramTypes = (cache.paramTypes ?? new string[0]).ToList();
+                dataRows = (cache.dataRows ?? new string[0])
+                    .Select(r => r.Split('\t').ToList()).ToList();
+                soFileName = cache.soFileName ?? "";
+                soMenuName = cache.soMenuName ?? "Excel";
+            }
+            catch { File.Delete(ScanCachePath); }
         }
         #endregion
     }
