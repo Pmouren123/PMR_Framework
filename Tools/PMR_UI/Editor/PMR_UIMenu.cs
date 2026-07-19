@@ -5,7 +5,7 @@ using UnityEngine;
 
 public static class PMR_UIMenu
 {
-    private const string PanelIdPrefix = "Panel_";
+    private const string PanelIdPrefix = "";
 
     [MenuItem(PMR_UIEditorPaths.GameObjectMenuRoot + "/注册面板", false, -100)]
     private static void RegisterPanel(MenuCommand command)
@@ -206,7 +206,7 @@ public static class PMR_UIMenu
 
         EnsureFolder(PMR_UIEditorPaths.PrefabFolder);
         string path = AssetDatabase.GenerateUniqueAssetPath($"{PMR_UIEditorPaths.PrefabFolder}/{SanitizeFileName(target.name)}.prefab");
-        GameObject prefab = PrefabUtility.SaveAsPrefabAsset(target, path);
+        GameObject prefab = PrefabUtility.SaveAsPrefabAssetAndConnect(target, path, InteractionMode.UserAction);
         if (prefab != null)
         {
             createdPrefabPath = path;
