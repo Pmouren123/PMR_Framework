@@ -9,9 +9,6 @@ using UnityEngine.UI;
 /// <summary>UIKit 管理器: 多层级面板管理、模态遮罩、过渡动画</summary>
 public class PMR_UIKitMgr : PMR_BaseSystem
 {
-    [Header("过渡动画")]
-    [SerializeField] private float defaultFadeDuration = 0.25f;
-
     [Header("对象池")]
     [SerializeField] private int panelPoolMaxSize = 5;
 
@@ -187,7 +184,12 @@ public class PMR_UIKitMgr : PMR_BaseSystem
         HandleModal(panel, open: true);
 
         if (animate)
-            StartCoroutine(FadeIn(panel, defaultFadeDuration));
+        {
+            var uiPanel = panel.GetComponent<PMR_UIPanel>();
+            float dur = uiPanel != null && uiPanel.EnableFade ? uiPanel.FadeInDuration : 0.25f;
+            AnimationCurve curve = uiPanel != null ? uiPanel.FadeInCurve : null;
+            StartCoroutine(FadeIn(panel, dur, curve));
+        }
 
         return panel;
     }
@@ -200,7 +202,10 @@ public class PMR_UIKitMgr : PMR_BaseSystem
 
         if (animate)
         {
-            StartCoroutine(FadeOutAndClose(panel));
+            var uiPanel = panel.GetComponent<PMR_UIPanel>();
+            float dur = uiPanel != null && uiPanel.EnableFade ? uiPanel.FadeOutDuration : 0.25f;
+            AnimationCurve curve = uiPanel != null ? uiPanel.FadeOutCurve : null;
+            StartCoroutine(FadeOutAndClose(panel, dur, curve));
         }
         else
         {
@@ -370,7 +375,7 @@ public class PMR_UIKitMgr : PMR_BaseSystem
 
     #region Transition
 
-    private IEnumerator FadeIn(PMR_BasePanel panel, float duration)
+    private IEnumerator FadeIn(PMR_BasePanel panel, float duration, AnimationCurve curve)
     {
         var cg = panel.CanvasGroup;
         cg.alpha = 0f;
@@ -378,23 +383,27 @@ public class PMR_UIKitMgr : PMR_BaseSystem
         while (elapsed < duration)
         {
             elapsed += Time.unscaledDeltaTime;
-            cg.alpha = Mathf.Lerp(0f, 1f, elapsed / duration);
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float t = curve != null && curve.keys.Length > 0 ? curve.Evaluate(progress) : progress;
+            cg.alpha = Mathf.Lerp(0f, 1f, t);
             yield return null;
         }
         cg.alpha = 1f;
     }
 
-    private IEnumerator FadeOutAndClose(PMR_BasePanel panel)
+    private IEnumerator FadeOutAndClose(PMR_BasePanel panel, float duration, AnimationCurve curve)
     {
         var cg = panel.CanvasGroup;
         cg.interactable = false;
         cg.blocksRaycasts = false;
         float startAlpha = cg.alpha;
         float elapsed = 0f;
-        while (elapsed < defaultFadeDuration)
+        while (elapsed < duration)
         {
             elapsed += Time.unscaledDeltaTime;
-            cg.alpha = Mathf.Lerp(startAlpha, 0f, elapsed / defaultFadeDuration);
+            float progress = Mathf.Clamp01(elapsed / duration);
+            float t = curve != null && curve.keys.Length > 0 ? curve.Evaluate(progress) : progress;
+            cg.alpha = Mathf.Lerp(startAlpha, 0f, t);
             yield return null;
         }
         DoClose(panel);

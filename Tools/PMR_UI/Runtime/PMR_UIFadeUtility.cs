@@ -16,6 +16,11 @@ public static class PMR_UIFadeUtility
 
     public static IEnumerator Fade(CanvasGroup canvasGroup, float targetAlpha, float duration)
     {
+        return Fade(canvasGroup, targetAlpha, duration, null);
+    }
+
+    public static IEnumerator Fade(CanvasGroup canvasGroup, float targetAlpha, float duration, AnimationCurve curve)
+    {
         if (canvasGroup == null)
         {
             yield break;
@@ -40,7 +45,8 @@ public static class PMR_UIFadeUtility
 
             elapsed += Time.unscaledDeltaTime;
             float progress = Mathf.Clamp01(elapsed / duration);
-            canvasGroup.alpha = Mathf.Lerp(startAlpha, targetAlpha, progress);
+            float t = curve != null && curve.keys.Length > 0 ? curve.Evaluate(progress) : progress;
+            canvasGroup.alpha = Mathf.Lerp(startAlpha, targetAlpha, t);
             yield return null;
         }
 

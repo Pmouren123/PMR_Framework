@@ -48,7 +48,6 @@ public class PMR_UIMgr : PMR_BaseSystem
 
     protected override void OnDisposeSystem()
     {
-        // 停止所有淡入淡出
         foreach (var kv in fadeRoutines)
         {
             if (kv.Value != null)
@@ -57,7 +56,12 @@ public class PMR_UIMgr : PMR_BaseSystem
         fadeRoutines.Clear();
         fadeTokens.Clear();
 
-        HideAllPanels();
+        // 直接销毁面板实例, 不触发淡出动画
+        foreach (var kv in activePanels)
+        {
+            if (kv.Value != null)
+                Destroy(kv.Value);
+        }
         activePanels.Clear();
         registeredPanels.Clear();
         registeredPanelNames.Clear();
@@ -109,53 +113,25 @@ public class PMR_UIMgr : PMR_BaseSystem
             return false;
         }
 
-        CanvasGroup canvasGroup = instance.GetComponent<CanvasGroup>();
-        if (canvasGroup != null)
+        PMR_UIPanel uiPanel = instance.GetComponent<PMR_UIPanel>();
+        if (uiPanel != null && uiPanel.EnableFade)
         {
-            PMR_UIFadeUtility.SetVisible(canvasGroup);
+            CanvasGroup canvasGroup = PMR_UIFadeUtility.GetOrAddCanvasGroup(instance);
+            PMR_UIFadeUtility.SetHidden(canvasGroup);
+            StartFade(panelId, canvasGroup, 1f, uiPanel.FadeInDuration, uiPanel.FadeInCurve,
+                () => PMR_UIFadeUtility.SetVisible(canvasGroup));
+        }
+        else
+        {
+            CanvasGroup canvasGroup = instance.GetComponent<CanvasGroup>();
+            if (canvasGroup != null)
+                PMR_UIFadeUtility.SetVisible(canvasGroup);
         }
 
         return true;
     }
 
     public bool HidePanel(string panelName)
-    {
-        if (!TryResolvePanel(panelName, out string panelId, out _))
-        {
-            return false;
-        }
-
-        StopFade(panelId);
-        return HidePanelInternal(panelId);
-    }
-
-    public bool ShowPanelWithFade(string panelName, float duration = 0.25f)
-    {
-        if (!TryResolvePanel(panelName, out string panelId, out _))
-        {
-            Debug.LogWarning($"[PMR_UIMgr] 淡入显示失败：面板 '{panelName}' 未注册。");
-            return false;
-        }
-
-        bool wasVisible = IsPanelVisible(panelId);
-        StopFade(panelId);
-
-        if (!ShowPanelInternal(panelId, out GameObject instance, out _))
-        {
-            return false;
-        }
-
-        CanvasGroup canvasGroup = PMR_UIFadeUtility.GetOrAddCanvasGroup(instance);
-        if (!wasVisible)
-        {
-            PMR_UIFadeUtility.SetHidden(canvasGroup);
-        }
-
-        StartFade(panelId, canvasGroup, 1f, duration, () => PMR_UIFadeUtility.SetVisible(canvasGroup));
-        return true;
-    }
-
-    public bool HidePanelWithFade(string panelName, float duration = 0.25f)
     {
         if (!TryResolvePanel(panelName, out string panelId, out _))
         {
@@ -169,21 +145,39 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         StopFade(panelId);
 
-        CanvasGroup canvasGroup = PMR_UIFadeUtility.GetOrAddCanvasGroup(instance);
-        canvasGroup.interactable = false;
-        canvasGroup.blocksRaycasts = false;
+        PMR_UIPanel uiPanel = instance.GetComponent<PMR_UIPanel>();
+        if (uiPanel != null && uiPanel.EnableFade)
+        {
+            CanvasGroup canvasGroup = PMR_UIFadeUtility.GetOrAddCanvasGroup(instance);
+            canvasGroup.interactable = false;
+            canvasGroup.blocksRaycasts = false;
 
-        StartFade(panelId, canvasGroup, 0f, duration, () =>
+            // 检查 KeepInstanceOnHide
+            bool keepInstance = registeredPanels.TryGetValue(panelId, out PMR_PanelEntry entry) && entry.KeepInstanceOnHide;
+
+            StartFade(panelId, canvasGroup, 0f, uiPanel.FadeOutDuration, uiPanel.FadeOutCurve, () =>
+            {
+                HidePanelInternal(panelId);
+                if (keepInstance && canvasGroup != null)
+                    PMR_UIFadeUtility.SetVisible(canvasGroup);
+            });
+        }
+        else
         {
             HidePanelInternal(panelId);
-
-            if (registeredPanels.TryGetValue(panelId, out PMR_PanelEntry panel) && panel.KeepInstanceOnHide && canvasGroup != null)
-            {
-                PMR_UIFadeUtility.SetVisible(canvasGroup);
-            }
-        });
+        }
 
         return true;
+    }
+
+    public bool ShowPanelWithFade(string panelName)
+    {
+        return ShowPanel(panelName);
+    }
+
+    public bool HidePanelWithFade(string panelName)
+    {
+        return HidePanel(panelName);
     }
 
     #region Internal
@@ -251,15 +245,15 @@ public class PMR_UIMgr : PMR_BaseSystem
         return true;
     }
 
-    private void StartFade(string panelId, CanvasGroup canvasGroup, float targetAlpha, float duration, Action onComplete)
+    private void StartFade(string panelId, CanvasGroup canvasGroup, float targetAlpha, float duration, AnimationCurve curve, Action onComplete)
     {
         int token = NextFadeToken(panelId);
-        fadeRoutines[panelId] = StartCoroutine(RunFade(panelId, token, canvasGroup, targetAlpha, duration, onComplete));
+        fadeRoutines[panelId] = StartCoroutine(RunFade(panelId, token, canvasGroup, targetAlpha, duration, curve, onComplete));
     }
 
-    private IEnumerator RunFade(string panelId, int token, CanvasGroup canvasGroup, float targetAlpha, float duration, Action onComplete)
+    private IEnumerator RunFade(string panelId, int token, CanvasGroup canvasGroup, float targetAlpha, float duration, AnimationCurve curve, Action onComplete)
     {
-        yield return PMR_UIFadeUtility.Fade(canvasGroup, targetAlpha, duration);
+        yield return PMR_UIFadeUtility.Fade(canvasGroup, targetAlpha, duration, curve);
 
         if (!fadeTokens.TryGetValue(panelId, out int currentToken) || currentToken != token)
         {
