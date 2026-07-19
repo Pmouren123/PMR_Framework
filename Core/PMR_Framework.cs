@@ -66,6 +66,7 @@ namespace PMR
 
             // 按配置自动创建内置 System
             AutoCreate<PMR_AudioMgr>(setting.enableAudio);
+            AutoCreate<PMR_UIMgr>(setting.enableUI);
             AutoCreate<PMR_StorageMgr>(setting.enableStorage);
             AutoCreate<PMR_NetMgr>(setting.enableServerNet);
             AutoCreate<PMR_LocalNetMgr>(setting.enableLocalNet);

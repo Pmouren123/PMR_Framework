@@ -28,6 +28,9 @@ namespace PMR
         [Header("音频")]
         public bool enableAudio = true;
 
+        [Header("UI")]
+        public bool enableUI = true;
+
         [Header("存储")]
         public bool enableStorage = true;
         [Tooltip("JSON/Binary 文件存储路径 (默认 Application.persistentDataPath/PMR_Saves)")]

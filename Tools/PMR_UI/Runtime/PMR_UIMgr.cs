@@ -43,9 +43,6 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         panelDatabase = inv.panelDatabase;
 
-        if (inv.dontDestroyOnLoad)
-            DontDestroyOnLoad(gameObject);
-
         RebuildRegistry();
     }
 
