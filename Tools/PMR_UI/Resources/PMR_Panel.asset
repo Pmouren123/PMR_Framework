@@ -12,4 +12,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6607bb44f7342634ebfa5d64f1cd8a81, type: 3}
   m_Name: PMR_Panel
   m_EditorClassIdentifier: 
-  panels: []
+  panels:
+  - panelId: Panel_1
+    panelName: StartPanel
+    prefab: {fileID: 1062185232312516399, guid: cfb689fde2fc3574d8cc5480b3bd1121, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0

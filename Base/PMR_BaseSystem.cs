@@ -41,6 +41,7 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     protected virtual void Awake()
     {
+        DontDestroyOnLoad(gameObject);
         RegisterSystem();
     }
 
