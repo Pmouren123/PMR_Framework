@@ -99,7 +99,7 @@ public class PMR_UIMgr : PMR_BaseSystem
         return TryResolvePanel(panelName, out _, out panel);
     }
 
-    public bool ShowPanel(string panelName)
+    public bool ShowPanel(string panelName, Action onComplete = null)
     {
         if (!TryResolvePanel(panelName, out string panelId, out _))
         {
@@ -118,20 +118,24 @@ public class PMR_UIMgr : PMR_BaseSystem
         {
             CanvasGroup canvasGroup = PMR_UIFadeUtility.GetOrAddCanvasGroup(instance);
             PMR_UIFadeUtility.SetHidden(canvasGroup);
-            StartFade(panelId, canvasGroup, 1f, uiPanel.FadeInDuration, uiPanel.FadeInCurve,
-                () => PMR_UIFadeUtility.SetVisible(canvasGroup));
+            StartFade(panelId, canvasGroup, 1f, uiPanel.FadeInDuration, uiPanel.FadeInCurve, () =>
+            {
+                PMR_UIFadeUtility.SetVisible(canvasGroup);
+                onComplete?.Invoke();
+            });
         }
         else
         {
             CanvasGroup canvasGroup = instance.GetComponent<CanvasGroup>();
             if (canvasGroup != null)
                 PMR_UIFadeUtility.SetVisible(canvasGroup);
+            onComplete?.Invoke();
         }
 
         return true;
     }
 
-    public bool HidePanel(string panelName)
+    public bool HidePanel(string panelName, Action onComplete = null)
     {
         if (!TryResolvePanel(panelName, out string panelId, out _))
         {
@@ -140,7 +144,10 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         if (!activePanels.TryGetValue(panelId, out GameObject instance) || instance == null)
         {
-            return false;
+            // 回退: 查找场景中已有的 PMR_UIPanel 实例
+            instance = FindScenePanelInstance(panelId);
+            if (instance == null)
+                return false;
         }
 
         StopFade(panelId);
@@ -152,7 +159,6 @@ public class PMR_UIMgr : PMR_BaseSystem
             canvasGroup.interactable = false;
             canvasGroup.blocksRaycasts = false;
 
-            // 检查 KeepInstanceOnHide
             bool keepInstance = registeredPanels.TryGetValue(panelId, out PMR_PanelEntry entry) && entry.KeepInstanceOnHide;
 
             StartFade(panelId, canvasGroup, 0f, uiPanel.FadeOutDuration, uiPanel.FadeOutCurve, () =>
@@ -160,24 +166,26 @@ public class PMR_UIMgr : PMR_BaseSystem
                 HidePanelInternal(panelId);
                 if (keepInstance && canvasGroup != null)
                     PMR_UIFadeUtility.SetVisible(canvasGroup);
+                onComplete?.Invoke();
             });
         }
         else
         {
             HidePanelInternal(panelId);
+            onComplete?.Invoke();
         }
 
         return true;
     }
 
-    public bool ShowPanelWithFade(string panelName)
+    public bool ShowPanelWithFade(string panelName, Action onComplete = null)
     {
-        return ShowPanel(panelName);
+        return ShowPanel(panelName, onComplete);
     }
 
-    public bool HidePanelWithFade(string panelName)
+    public bool HidePanelWithFade(string panelName, Action onComplete = null)
     {
-        return HidePanel(panelName);
+        return HidePanel(panelName, onComplete);
     }
 
     #region Internal
@@ -315,6 +323,18 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         activePanels.TryGetValue(panelId, out GameObject instance);
         return instance;
+    }
+
+    /// <summary>在场景中查找匹配 panelId 的 PMR_UIPanel 实例</summary>
+    private GameObject FindScenePanelInstance(string panelId)
+    {
+        var allPanels = FindObjectsByType<PMR_UIPanel>();
+        for (int i = 0; i < allPanels.Length; i++)
+        {
+            if (allPanels[i] != null && string.Equals(allPanels[i].PanelId, panelId, StringComparison.Ordinal))
+                return allPanels[i].gameObject;
+        }
+        return null;
     }
 
     #endregion
