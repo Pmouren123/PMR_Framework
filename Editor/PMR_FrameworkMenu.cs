@@ -10,7 +10,11 @@ public static class PMR_FrameworkMenu
     [MenuItem(MenuRoot + "创建框架入口", false, -200)]
     private static void CreateFrameworkEntrance()
     {
+#if UNITY_2023_1_OR_NEWER
+        PMR_Framework existing = Object.FindAnyObjectByType<PMR_Framework>();
+#else
         PMR_Framework existing = Object.FindObjectOfType<PMR_Framework>();
+#endif
         if (existing != null)
         {
             Selection.activeGameObject = existing.gameObject;

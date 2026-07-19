@@ -579,14 +579,60 @@ Unity Color 定义, `[Conditional]` 编译期零开销剥离。
 
 ## 编辑器面板
 
-| 菜单           | 功能                            |
-| -------------- | ------------------------------- |
-| `系统面板`     | 已注册 System / Priority / 状态 |
-| `事件统计面板` | 订阅数/触发次数 / 开关统计      |
-| `全局设置面板` | PMR_Setting 配置修改            |
-| `UI配置面板`   | Panel Database 编辑             |
-| `音频配置面板` | Audio Config 编辑               |
-| `UIKit面板`    | UI 脚本代码生成器               |
+| 菜单               | 功能                            |
+| ------------------ | ------------------------------- |
+| `CLI 命令行`       | AI 交互入口 (场景搭建/查询/配置) |
+| `系统面板`         | 已注册 System / Priority / 状态 |
+| `事件统计面板`     | 订阅数/触发次数 / 开关统计      |
+| `全局设置面板`     | PMR_Setting 配置修改            |
+| `UI配置面板`       | Panel Database 编辑             |
+| `音频配置面板`     | Audio Config 编辑               |
+| `UIKit面板`        | UI 脚本代码生成器               |
+| `Excel导表工具`    | Excel → ScriptableObject / Json |
+| `UI/已注册面板`    | 可视化 Panel 管理 (搜索/预览)   |
+| `GameObject/PMR_UI`| 注册面板 / 查看已注册面板       |
+
+### PMR CLI
+
+`PMR_Framework > CLI 命令行` 是 AI 与框架交互的首选入口。支持编译检查、框架查询、配置修改、场景层级树查看、场景搭建、Console 日志等。
+
+详见 [Editor/PMR_CLI/README.md](Editor/PMR_CLI/README.md)
+
+**核心命令**: `cl`(编译日志) `fw`(框架状态) `sys`/`mdl`/`pnl`(查询) `cfg`(配置) `scn`(场景树) `new`/`cube`/`del`/`mv`/`setpos`/`setrot`/`setscale`/`addcomp`/`setprop`/`save`(搭建)
+
+**外部面板扩展**: `PMR_CLIWindow.RegisterCommand("cmd", "说明", args => { ... })`
+
+### Excel导表工具
+
+`PMR_Framework > Excel导表工具` 将 Excel (.xlsx) 转换为 ScriptableObject 或 JSON。
+
+| 功能         | 说明                               |
+| ------------ | ---------------------------------- |
+| 扫描 Sheet   | 自动识别字段名/类型, 数据预览      |
+| 代码生成     | 生成 C# 数据类 + Editor 导入脚本   |
+| SO 导出      | 导出为 `ScriptableObject` 资源     |
+| JSON 导出    | 导出为 `.json` 文本文件            |
+| 持久化路径   | 记住上次的 Excel / Script / SO / Json 目录 |
+
+**Excel 格式示例**:
+
+```
+$Class      | MonsterData  |              |       |       |
+$type-name  | id           | name         | hp    | attack| desc          |
+$type       | int          | string       | int   | float | string        |
+1           | 史莱姆       | 100          | 12.5  | 新手村的怪物  |
+2           | 哥布林       | 200          | 25.0  | 会掉落金币    |
+```
+
+第一列为标记列: `$Class` 指定类名, `$type-name` 指定字段名, `$type` 指定类型, `##` 开头的行跳过。数据行第一列为行标识(不导入)。
+
+### PMR_UI 编辑器工具
+
+| 路径                           | 功能                                        |
+| ------------------------------ | ------------------------------------------- |
+| `PMR_Framework/UI/已注册面板`  | 可视化 Panel 预览 (Prefab/Layer/Modal)      |
+| `GameObject/PMR_UI/注册面板`   | 选中 Prefab 快速注册到 Panel Database       |
+| `GameObject/PMR_UI/查看已注册面板` | 快捷打开面板查看器                       |
 
 **Asset 创建**: `Create/PMR_Framework/Setting | Inventory | Audio Config | Panel Database`
 

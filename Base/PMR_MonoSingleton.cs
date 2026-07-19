@@ -17,7 +17,11 @@ namespace PMR_Base
             {
                 if (_instance == null)
                 {
+#if UNITY_2023_1_OR_NEWER
+                    _instance = FindAnyObjectByType<T>();
+#else
                     _instance = FindObjectOfType<T>();
+#endif
                     if (_instance == null)
                     {
                         GameObject go = new GameObject(typeof(T).Name + "_Singleton");

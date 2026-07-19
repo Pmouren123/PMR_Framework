@@ -17,11 +17,20 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
     [Header("插值 (仅 Remote 对象生效)")]
     [SerializeField] private PMR_Interpolator interpolator = new PMR_Interpolator();
 
+    [Header("客户端预测")]
+    [Tooltip("开启后本地玩家移动立即生效, 并发送到 Host")]
+    [SerializeField] private bool enablePrediction = true;
+    [Tooltip("与服务器位置偏差大于此值则直接跳转, 小于则平滑调和")]
+    [SerializeField] private float reconcileSnapThreshold = 0.5f;
+    [Tooltip("调和速度 (值越大越快逼近服务器位置)")]
+    [SerializeField] private float reconcileSpeed = 8f;
+
     private PMR_NetworkIdentity identity;
     private float syncTimer;
     private Vector3 lastPos;
     private Quaternion lastRot;
     private bool networkReady;
+    private bool hasPredictedState;
 
     /// <summary>全局唯一网络ID</summary>
     public uint NetId => identity != null ? identity.NetId : 0;
@@ -546,7 +555,11 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
         var pos = new Vector3(data.posX, data.posY, data.posZ);
         var rot = new Quaternion(data.rotX, data.rotY, data.rotZ, data.rotW);
 
-        if (interpolator != null && interpolator.Mode != InterpolationMode.None && !IsLocalPlayer)
+        if (IsLocalPlayer && enablePrediction)
+        {
+            ReconciliePredictedState(pos, rot);
+        }
+        else if (interpolator != null && interpolator.Mode != InterpolationMode.None && !IsLocalPlayer)
         {
             interpolator.SetTransform(pos, rot);
         }
@@ -557,6 +570,31 @@ public abstract class PMR_NetMonoBehaviour : MonoBehaviour
 
         lastPos = pos;
         lastRot = rot;
+    }
+
+    /// <summary>客户端预测调和: 比较本地预测位置与服务器权威位置</summary>
+    private void ReconciliePredictedState(Vector3 serverPos, Quaternion serverRot)
+    {
+        if (!hasPredictedState)
+        {
+            transform.SetPositionAndRotation(serverPos, serverRot);
+            hasPredictedState = true;
+            return;
+        }
+
+        Vector3 currentPos = transform.position;
+        float error = Vector3.Distance(currentPos, serverPos);
+
+        if (error > reconcileSnapThreshold)
+        {
+            transform.SetPositionAndRotation(serverPos, serverRot);
+        }
+        else if (error > 0.01f)
+        {
+            float t = 1f - Mathf.Exp(-reconcileSpeed * Time.deltaTime);
+            transform.position = Vector3.Lerp(currentPos, serverPos, t);
+            transform.rotation = Quaternion.Slerp(transform.rotation, serverRot, t);
+        }
     }
 
     #endregion
