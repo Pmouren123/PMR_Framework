@@ -81,8 +81,8 @@ namespace PMR
             if (systemMgr.HasSystem<T>()) return;
 
             var go = new GameObject(typeof(T).Name);
-            go.transform.SetParent(transform);
             var comp = go.AddComponent<T>();
+            go.transform.SetParent(transform);
             comp.InitSystem();
             PMR_ColorDebug.Info($"[PMR] 自动创建 {typeof(T).Name}");
         }
