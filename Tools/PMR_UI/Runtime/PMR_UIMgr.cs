@@ -240,9 +240,11 @@ public class PMR_UIMgr : PMR_BaseSystem
             return false;
         }
 
+        instance.SetActive(false);
+
         if (registeredPanels.TryGetValue(panelId, out PMR_PanelEntry panel) && panel.KeepInstanceOnHide)
         {
-            instance.SetActive(false);
+            // 保持实例，仅隐藏
         }
         else
         {

@@ -13,9 +13,16 @@ MonoBehaviour:
   m_Name: PMR_Panel
   m_EditorClassIdentifier: 
   panels:
-  - panelId: Panel_1
+  - panelId: 1
     panelName: StartPanel
-    prefab: {fileID: 1062185232312516399, guid: cfb689fde2fc3574d8cc5480b3bd1121, type: 3}
+    prefab: {fileID: 623174316045367011, guid: 3d947918b5497d34a9bce46328340a52, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+  - panelId: 2
+    panelName: SettingsPanel
+    prefab: {fileID: 1192715270831618099, guid: 7dcc6b9087c5263418d69be1d514506a, type: 3}
     keepInstanceOnHide: 1
     siblingIndex: -1
     layer: 0

@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 03e91af7d26dcb1429c08ab9c385fe39, type: 3}
   m_Name: PMR_Inventory
   m_EditorClassIdentifier: 
-  panelDatabase: {fileID: 11400000, guid: 76baf64a7be8aeb4d88d56a9d1e032a0, type: 2}
+  panelDatabase: {fileID: 11400000, guid: c42f7fe9d27841d0a747a733e58d4e21, type: 2}
   dontDestroyOnLoad: 1
   createCanvasIfMissing: 1
-  audioConfig: {fileID: 0}
+  audioConfig: {fileID: 11400000, guid: bb07dde233041694f84429b5f8e29ba3, type: 2}
