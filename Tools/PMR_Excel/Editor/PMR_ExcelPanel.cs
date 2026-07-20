@@ -339,7 +339,7 @@ namespace PMR.Editor
             sb.AppendLine("using UnityEngine;");
             sb.AppendLine();
             sb.AppendLine($"[Serializable]");
-            sb.AppendLine($"public class {typeName}Item");
+            sb.AppendLine($"public class {typeName}");
             sb.AppendLine("{");
             for (int i = 0; i < paramNames.Count; i++)
             {
@@ -353,7 +353,8 @@ namespace PMR.Editor
             sb.AppendLine($"[CreateAssetMenu(fileName = \"{fname}\", menuName = \"{mname}/{fname}\")]");
             sb.AppendLine($"public class {typeName}SO : ScriptableObject");
             sb.AppendLine("{");
-            sb.AppendLine($"    public List<{typeName}Item> items = new List<{typeName}Item>();");
+            string previewListName = char.ToLowerInvariant(typeName[0]) + typeName.Substring(1) + "s";
+            sb.AppendLine($"    public List<{typeName}> {previewListName} = new List<{typeName}>();");
             sb.AppendLine("}");
             sb.AppendLine();
             sb.AppendLine($"// ---- 数据行: {dataRows.Count} ----");
@@ -791,10 +792,11 @@ namespace PMR.Editor
         }
         private void FillSOData(ScriptableObject so, Type soType)
         {
-            var itemsField = soType.GetField("items");
+            string listFieldName = char.ToLowerInvariant(typeName[0]) + typeName.Substring(1) + "s";
+            var itemsField = soType.GetField(listFieldName);
             if (itemsField == null)
             {
-                Debug.LogError($"[PMR_Excel] SO类型 {soType.Name} 缺少 items 字段");
+                Debug.LogError($"[PMR_Excel] SO类型 {soType.Name} 缺少 {listFieldName} 字段");
                 return;
             }
 
@@ -864,7 +866,7 @@ namespace PMR.Editor
             sb.AppendLine("using UnityEngine;");
             sb.AppendLine();
             sb.AppendLine($"[Serializable]");
-            sb.AppendLine($"public class {name}Item");
+            sb.AppendLine($"public class {name}");
             sb.AppendLine("{");
             for (int i = 0; i < paramNames.Count; i++)
             {
@@ -876,7 +878,8 @@ namespace PMR.Editor
             sb.AppendLine($"[CreateAssetMenu(fileName = \"{fileName}\", menuName = \"{menuName}/{fileName}\")]");
             sb.AppendLine($"public class {name}SO : ScriptableObject");
             sb.AppendLine("{");
-            sb.AppendLine($"    public List<{name}Item> items = new List<{name}Item>();");
+            string listFieldName = char.ToLowerInvariant(name[0]) + name.Substring(1) + "s";
+            sb.AppendLine($"    public List<{name}> {listFieldName} = new List<{name}>();");
             sb.AppendLine("}");
 
             string path = $"{dir}/{name}SO.cs";
