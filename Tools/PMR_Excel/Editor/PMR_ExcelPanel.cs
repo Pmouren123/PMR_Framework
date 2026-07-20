@@ -351,7 +351,7 @@ namespace PMR.Editor
             string fname = string.IsNullOrEmpty(soFileName) ? typeName : soFileName;
             string mname = string.IsNullOrEmpty(soMenuName) ? "Excel" : soMenuName;
             sb.AppendLine($"[CreateAssetMenu(fileName = \"{fname}\", menuName = \"{mname}/{fname}\")]");
-            sb.AppendLine($"public class {typeName} : ScriptableObject");
+            sb.AppendLine($"public class {typeName}SO : ScriptableObject");
             sb.AppendLine("{");
             sb.AppendLine($"    public List<{typeName}Item> items = new List<{typeName}Item>();");
             sb.AppendLine("}");
@@ -618,7 +618,7 @@ namespace PMR.Editor
 
                 // 自动填充SO/JSON文件名
                 if (string.IsNullOrEmpty(soFileName))
-                    soFileName = typeName;
+                    soFileName = typeName + "SO";
                 if (string.IsNullOrEmpty(jsonFileName))
                     jsonFileName = typeName;
                 if (string.IsNullOrEmpty(soMenuName) || soMenuName == "Excel")
@@ -688,14 +688,15 @@ namespace PMR.Editor
             try
             {
                 SaveOutputPaths();
+                string soTypeName = typeName + "SO";
                 var type = AppDomain.CurrentDomain.GetAssemblies()
                     .SelectMany(a => a.GetTypes())
-                    .FirstOrDefault(t => t.Name == typeName && typeof(ScriptableObject).IsAssignableFrom(t));
+                    .FirstOrDefault(t => t.Name == soTypeName && typeof(ScriptableObject).IsAssignableFrom(t));
 
                 if (type == null)
                 {
                     EditorUtility.DisplayDialog("提示",
-                        $"未找到类型 {typeName}\n请先生成 C# 类并等待编译完成。", "确定");
+                        $"未找到类型 {soTypeName}\n请先生成 C# 类并等待编译完成。", "确定");
                     return;
                 }
 
@@ -864,7 +865,7 @@ namespace PMR.Editor
             sb.AppendLine("}");
             sb.AppendLine();
             sb.AppendLine($"[CreateAssetMenu(fileName = \"{fileName}\", menuName = \"{menuName}/{fileName}\")]");
-            sb.AppendLine($"public class {name} : ScriptableObject");
+            sb.AppendLine($"public class {name}SO : ScriptableObject");
             sb.AppendLine("{");
             sb.AppendLine($"    public List<{name}Item> items = new List<{name}Item>();");
             sb.AppendLine("}");
