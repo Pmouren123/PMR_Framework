@@ -148,6 +148,8 @@ public class PMR_UIMgr : PMR_BaseSystem
             instance = FindScenePanelInstance(panelId);
             if (instance == null)
                 return false;
+            // 将场景中的实例注册到 activePanels, 确保后续 HidePanelInternal 能找到
+            activePanels[panelId] = instance;
         }
 
         StopFade(panelId);
@@ -164,8 +166,12 @@ public class PMR_UIMgr : PMR_BaseSystem
             StartFade(panelId, canvasGroup, 0f, uiPanel.FadeOutDuration, uiPanel.FadeOutCurve, () =>
             {
                 HidePanelInternal(panelId);
+                // 仅对保留实例恢复交互, 不重置 alpha(已 inactive, 下次 ShowPanel 会处理)
                 if (keepInstance && canvasGroup != null)
-                    PMR_UIFadeUtility.SetVisible(canvasGroup);
+                {
+                    canvasGroup.interactable = true;
+                    canvasGroup.blocksRaycasts = true;
+                }
                 onComplete?.Invoke();
             });
         }
