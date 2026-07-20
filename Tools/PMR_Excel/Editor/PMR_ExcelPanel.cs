@@ -479,7 +479,7 @@ namespace PMR.Editor
 
             string jsonNamePreview = !string.IsNullOrEmpty(jsonFileName) ? jsonFileName : typeName;
             EditorGUILayout.HelpBox(
-                $"C#:  {_lastScriptDir}/{typeName}.cs\n" +
+                $"C#:  {_lastScriptDir}/{typeName}SO.cs\n" +
                 $"SO:  {_lastSODir}/{(string.IsNullOrEmpty(soFileName) ? typeName : soFileName)}.asset\n" +
                 $"JSON:{_lastJsonDir}/{jsonNamePreview}.json", MessageType.Info);
 
@@ -510,7 +510,7 @@ namespace PMR.Editor
                 DoGenerateScript();
 
             // 按钮2: 生成SO
-            bool hasScript = Directory.Exists(_lastScriptDir);
+            bool hasScript = CanResolveSOType();
             GUI.enabled = hasScript;
 
             var btnGreen = new GUIStyle(GUI.skin.button)
@@ -654,13 +654,22 @@ namespace PMR.Editor
             EditorPrefs.SetString(PrefJsonDir, _lastJsonDir);
         }
 
+        private bool CanResolveSOType()
+        {
+            if (string.IsNullOrEmpty(typeName)) return false;
+            string soTypeName = typeName + "SO";
+            return AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(a => a.GetTypes())
+                .Any(t => t.Name == soTypeName && typeof(ScriptableObject).IsAssignableFrom(t));
+        }
+
         private void DoGenerateScript()
         {
             try
             {
                 SaveOutputPaths();
 
-                string scriptPath = $"{_lastScriptDir}/{typeName}.cs";
+                string scriptPath = $"{_lastScriptDir}/{typeName}SO.cs";
                 if (File.Exists(scriptPath))
                 {
                     if (!EditorUtility.DisplayDialog("覆盖确认",
@@ -870,7 +879,7 @@ namespace PMR.Editor
             sb.AppendLine($"    public List<{name}Item> items = new List<{name}Item>();");
             sb.AppendLine("}");
 
-            string path = $"{dir}/{name}.cs";
+            string path = $"{dir}/{name}SO.cs";
             File.WriteAllText(path, sb.ToString());
             return path;
         }
