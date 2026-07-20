@@ -9,11 +9,17 @@ namespace PMR.Editor
 {
     public class PMR_ExcelPanel : EditorWindow
     {
-        // ===== 持久化 =====
+        // ===== 持久化 (EditorPrefs 防 Domain Reload 丢失) =====
         private static string _lastExcelPath;
-        private static string _lastScriptDir = "Assets/Resources/ExcelData/Scripts";
-        private static string _lastSODir = "Assets/Resources/ExcelData/SO";
-        private static string _lastJsonDir = "Assets/Resources/ExcelData/Json";
+        private static string _lastScriptDir;
+        private static string _lastSODir;
+        private static string _lastJsonDir;
+        private const string PrefScriptDir = "PMR_Excel_ScriptDir";
+        private const string PrefSODir = "PMR_Excel_SODir";
+        private const string PrefJsonDir = "PMR_Excel_JsonDir";
+        private const string DefScriptDir = "Assets/Resources/ExcelData/Scripts";
+        private const string DefSODir = "Assets/Resources/ExcelData/SO";
+        private const string DefJsonDir = "Assets/Resources/ExcelData/Json";
 
         private string excelPath = "";
         private string[] sheetNames;
@@ -34,6 +40,7 @@ namespace PMR.Editor
         // SO 配置
         private string soFileName = "";
         private string soMenuName = "Excel";
+        private string jsonFileName = "";
 
         // 扫描缓存 (Domain Reload 后恢复)
         private static string ScanCachePath => Path.Combine(Application.temporaryCachePath, "pmr_excel_scan.json");
@@ -55,6 +62,12 @@ namespace PMR.Editor
             excelPath = _lastExcelPath ?? "";
             if (!string.IsNullOrEmpty(excelPath) && File.Exists(excelPath))
                 LoadSheetNames();
+
+            // 从 EditorPrefs 恢复输出路径 (Domain Reload 后不丢失)
+            _lastScriptDir = EditorPrefs.GetString(PrefScriptDir, DefScriptDir);
+            _lastSODir = EditorPrefs.GetString(PrefSODir, DefSODir);
+            _lastJsonDir = EditorPrefs.GetString(PrefJsonDir, DefJsonDir);
+
             LoadScanCache();
         }
 
@@ -64,6 +77,10 @@ namespace PMR.Editor
         private void OnDisable()
         {
             _lastExcelPath = excelPath;
+            // 持久化输出路径到 EditorPrefs, 防止 Domain Reload 后还原默认值
+            EditorPrefs.SetString(PrefScriptDir, _lastScriptDir);
+            EditorPrefs.SetString(PrefSODir, _lastSODir);
+            EditorPrefs.SetString(PrefJsonDir, _lastJsonDir);
             // 清理纹理缓存
             foreach (var t in _texCache.Values)
                 DestroyImmediate(t);
@@ -424,11 +441,17 @@ namespace PMR.Editor
             // SO 配置
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField("SO 文件", GUILayout.Width(52));
-            soFileName = EditorGUILayout.TextField(soFileName, GUILayout.Width(200));
+            soFileName = EditorGUILayout.TextField(soFileName, GUILayout.Width(150));
             EditorGUILayout.LabelField("菜单", GUILayout.Width(32));
-            soMenuName = EditorGUILayout.TextField(soMenuName, GUILayout.Width(200));
+            soMenuName = EditorGUILayout.TextField(soMenuName, GUILayout.Width(150));
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.Space(2);
+
+            // JSON 文件名
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("JSON文件", GUILayout.Width(52));
+            jsonFileName = EditorGUILayout.TextField(jsonFileName);
+            EditorGUILayout.EndHorizontal();
 
             // C# 脚本输出目录
             EditorGUILayout.BeginHorizontal();
@@ -454,10 +477,20 @@ namespace PMR.Editor
                 _lastJsonDir = BrowseFolder("选择 JSON 输出目录", _lastJsonDir);
             EditorGUILayout.EndHorizontal();
 
+            string jsonNamePreview = !string.IsNullOrEmpty(jsonFileName) ? jsonFileName : typeName;
             EditorGUILayout.HelpBox(
                 $"C#:  {_lastScriptDir}/{typeName}.cs\n" +
                 $"SO:  {_lastSODir}/{(string.IsNullOrEmpty(soFileName) ? typeName : soFileName)}.asset\n" +
-                $"JSON:{_lastJsonDir}/{typeName}.json", MessageType.Info);
+                $"JSON:{_lastJsonDir}/{jsonNamePreview}.json", MessageType.Info);
+
+            // 确认路径按钮
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("确定路径", GUILayout.Height(24), GUILayout.Width(80)))
+            {
+                SaveOutputPaths();
+                EditorUtility.DisplayDialog("已确认", "输出路径已保存。", "确定");
+            }
+            EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space(6);
             EditorGUILayout.BeginHorizontal();
@@ -583,9 +616,11 @@ namespace PMR.Editor
                 if (string.IsNullOrEmpty(typeName))
                     typeName = sheetNames[selectedSheetIndex] + "Data";
 
-                // 自动填充SO文件名和菜单名
+                // 自动填充SO/JSON文件名
                 if (string.IsNullOrEmpty(soFileName))
                     soFileName = typeName;
+                if (string.IsNullOrEmpty(jsonFileName))
+                    jsonFileName = typeName;
                 if (string.IsNullOrEmpty(soMenuName) || soMenuName == "Excel")
                     soMenuName = "Excel";
 
@@ -612,18 +647,35 @@ namespace PMR.Editor
             return selected.StartsWith(dataPath) ? "Assets" + selected.Substring(dataPath.Length) : fallback;
         }
 
+        private void SaveOutputPaths()
+        {
+            EditorPrefs.SetString(PrefScriptDir, _lastScriptDir);
+            EditorPrefs.SetString(PrefSODir, _lastSODir);
+            EditorPrefs.SetString(PrefJsonDir, _lastJsonDir);
+        }
+
         private void DoGenerateScript()
         {
             try
             {
+                SaveOutputPaths();
+
+                string scriptPath = $"{_lastScriptDir}/{typeName}.cs";
+                if (File.Exists(scriptPath))
+                {
+                    if (!EditorUtility.DisplayDialog("覆盖确认",
+                        $"文件已存在:\n{scriptPath}\n\n是否覆盖?", "覆盖", "取消"))
+                        return;
+                }
+
                 if (!Directory.Exists(_lastScriptDir))
                     Directory.CreateDirectory(_lastScriptDir);
 
-                string scriptPath = GenerateDataClass(_lastScriptDir, typeName);
+                string generatedPath = GenerateDataClass(_lastScriptDir, typeName);
                 AssetDatabase.Refresh();
 
                 EditorUtility.DisplayDialog("完成",
-                    $"C# 类已生成\n{scriptPath}\n\n等待编译完成后即可生成 SO 资产。", "确定");
+                    $"C# 类已生成\n{generatedPath}\n\n等待编译完成后即可生成 SO 资产。", "确定");
             }
             catch (Exception e)
             {
@@ -635,6 +687,7 @@ namespace PMR.Editor
         {
             try
             {
+                SaveOutputPaths();
                 var type = AppDomain.CurrentDomain.GetAssemblies()
                     .SelectMany(a => a.GetTypes())
                     .FirstOrDefault(t => t.Name == typeName && typeof(ScriptableObject).IsAssignableFrom(t));
@@ -677,10 +730,12 @@ namespace PMR.Editor
         {
             try
             {
+                SaveOutputPaths();
                 if (!Directory.Exists(_lastJsonDir))
                     Directory.CreateDirectory(_lastJsonDir);
 
-                string jsonPath = $"{_lastJsonDir}/{typeName}.json";
+                string jsonName = !string.IsNullOrEmpty(jsonFileName) ? jsonFileName : typeName;
+                string jsonPath = $"{_lastJsonDir}/{jsonName}.json";
                 string json = GenerateJsonString();
                 File.WriteAllText(jsonPath, json);
                 AssetDatabase.Refresh();
@@ -857,6 +912,7 @@ namespace PMR.Editor
             public string[] dataRows;  // 每行用 \t 分隔各列
             public string soFileName;
             public string soMenuName;
+            public string jsonFileName;
         }
 
         private void SaveScanCache()
@@ -870,7 +926,8 @@ namespace PMR.Editor
                     paramTypes = paramTypes.ToArray(),
                     dataRows = dataRows.Select(r => string.Join("\t", r)).ToArray(),
                     soFileName = soFileName,
-                    soMenuName = soMenuName
+                    soMenuName = soMenuName,
+                    jsonFileName = jsonFileName
                 };
                 string json = JsonUtility.ToJson(cache);
                 File.WriteAllText(ScanCachePath, json);
@@ -894,6 +951,7 @@ namespace PMR.Editor
                     .Select(r => r.Split('\t').ToList()).ToList();
                 soFileName = cache.soFileName ?? "";
                 soMenuName = cache.soMenuName ?? "Excel";
+                jsonFileName = cache.jsonFileName ?? "";
             }
             catch { File.Delete(ScanCachePath); }
         }
