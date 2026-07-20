@@ -9,8 +9,8 @@ public class PMR_UIPanel : MonoBehaviour
     [SerializeField] private bool enableFade = true;
     [Tooltip("淡入时长(秒)")] [SerializeField] private float fadeInDuration = 0.25f;
     [Tooltip("淡出时长(秒)")] [SerializeField] private float fadeOutDuration = 0.25f;
-    [Tooltip("淡入曲线(可选, 为空则线性)")] [SerializeField] private AnimationCurve fadeInCurve;
-    [Tooltip("淡出曲线(可选, 为空则线性)")] [SerializeField] private AnimationCurve fadeOutCurve;
+    [Tooltip("淡入曲线")] [SerializeField] private AnimationCurve fadeInCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+    [Tooltip("淡出曲线")] [SerializeField] private AnimationCurve fadeOutCurve = AnimationCurve.EaseInOut(0f, 1f, 1f, 0f);
 
     public string PanelId
     {
