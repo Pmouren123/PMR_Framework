@@ -296,6 +296,16 @@ System 类型, 替代旧版 `PMR_UIMgr`。三层 Canvas (Normal=0 / Popup=100 / 
 
 **UIKit 脚本生成器**: `PMR_Framework/UIKit面板` — 拖入 Prefab, 自动扫描 UGUI 组件, 生成小驼峰命名的 partial 脚本。
 
+**PMR_UIPanel 淡入淡出**: 每个面板预制体上的 `PMR_UIPanel` 组件可独立配置淡入淡出参数。
+
+| 参数              | 类型             | 默认值               |
+| ----------------- | ---------------- | -------------------- |
+| `EnableFade`      | `bool`           | `true`               |
+| `FadeInDuration`  | `float`          | `0.25`               |
+| `FadeOutDuration` | `float`          | `0.25`               |
+| `FadeInCurve`     | `AnimationCurve` | `EaseInOut(0,0,1,1)` |
+| `FadeOutCurve`    | `AnimationCurve` | `EaseInOut(0,1,1,0)` |
+
 ---
 
 ### PMR_AudioMgr（音频管理器）
@@ -579,18 +589,18 @@ Unity Color 定义, `[Conditional]` 编译期零开销剥离。
 
 ## 编辑器面板
 
-| 菜单               | 功能                            |
-| ------------------ | ------------------------------- |
-| `CLI 命令行`       | AI 交互入口 (场景搭建/查询/配置) |
-| `系统面板`         | 已注册 System / Priority / 状态 |
-| `事件统计面板`     | 订阅数/触发次数 / 开关统计      |
-| `全局设置面板`     | PMR_Setting 配置修改            |
-| `UI配置面板`       | Panel Database 编辑             |
-| `音频配置面板`     | Audio Config 编辑               |
-| `UIKit面板`        | UI 脚本代码生成器               |
-| `Excel导表工具`    | Excel → ScriptableObject / Json |
-| `UI/已注册面板`    | 可视化 Panel 管理 (搜索/预览)   |
-| `GameObject/PMR_UI`| 注册面板 / 查看已注册面板       |
+| 菜单                | 功能                             |
+| ------------------- | -------------------------------- |
+| `CLI 命令行`        | AI 交互入口 (场景搭建/查询/配置) |
+| `系统面板`          | 已注册 System / Priority / 状态  |
+| `事件统计面板`      | 订阅数/触发次数 / 开关统计       |
+| `全局设置面板`      | PMR_Setting 配置修改             |
+| `UI配置面板`        | Panel Database 编辑              |
+| `音频配置面板`      | Audio Config 编辑                |
+| `UIKit面板`         | UI 脚本代码生成器                |
+| `Excel导表工具`     | Excel → ScriptableObject / Json  |
+| `UI/已注册面板`     | 可视化 Panel 管理 (搜索/预览)    |
+| `GameObject/PMR_UI` | 注册面板 / 查看已注册面板        |
 
 ### PMR CLI
 
@@ -606,13 +616,25 @@ Unity Color 定义, `[Conditional]` 编译期零开销剥离。
 
 `PMR_Framework > Excel导表工具` 将 Excel (.xlsx) 转换为 ScriptableObject 或 JSON。
 
-| 功能         | 说明                               |
-| ------------ | ---------------------------------- |
-| 扫描 Sheet   | 自动识别字段名/类型, 数据预览      |
-| 代码生成     | 生成 C# 数据类 + Editor 导入脚本   |
-| SO 导出      | 导出为 `ScriptableObject` 资源     |
-| JSON 导出    | 导出为 `.json` 文本文件            |
-| 持久化路径   | 记住上次的 Excel / Script / SO / Json 目录 |
+| 功能       | 说明                                                    |
+| ---------- | ------------------------------------------------------- |
+| 扫描 Sheet | 自动识别字段名/类型, 数据预览                           |
+| 代码生成   | 生成 C# 数据类 + SO 类, 文件名为 `{name}SO.cs`          |
+| SO 导出    | 导出为 `ScriptableObject` 资源, 默认名 `{name}SO.asset` |
+| JSON 导出  | 导出为 `.json` 文本文件, 默认名扫描后自动填充为类名     |
+| 持久化路径 | EditorPrefs 持久化 Excel/Script/SO/Json 目录, 按钮确认  |
+| 覆盖检测   | 生成 C# 前若文件已存在则弹出确认对话框                  |
+| 编译检测   | 生成 SO 按钮通过反射检测 SO 类型是否已编译可用          |
+
+**命名规则**:
+
+| 生成项      | 命名                | 示例                |
+| ----------- | ------------------- | ------------------- |
+| 数据类      | `{name}`            | `LevelData`         |
+| SO 类       | `{name}SO`          | `LevelDataSO`       |
+| SO 列表字段 | `{lowerCamelName}s` | `levelDatas`        |
+| C# 文件名   | `{name}SO.cs`       | `LevelDataSO.cs`    |
+| SO 资产文件 | `{name}SO.asset`    | `LevelDataSO.asset` |
 
 **Excel 格式示例**:
 
@@ -628,11 +650,11 @@ $type       | int          | string       | int   | float | string        |
 
 ### PMR_UI 编辑器工具
 
-| 路径                           | 功能                                        |
-| ------------------------------ | ------------------------------------------- |
-| `PMR_Framework/UI/已注册面板`  | 可视化 Panel 预览 (Prefab/Layer/Modal)      |
-| `GameObject/PMR_UI/注册面板`   | 选中 Prefab 快速注册到 Panel Database       |
-| `GameObject/PMR_UI/查看已注册面板` | 快捷打开面板查看器                       |
+| 路径                               | 功能                                   |
+| ---------------------------------- | -------------------------------------- |
+| `PMR_Framework/UI/已注册面板`      | 可视化 Panel 预览 (Prefab/Layer/Modal) |
+| `GameObject/PMR_UI/注册面板`       | 选中 Prefab 快速注册到 Panel Database  |
+| `GameObject/PMR_UI/查看已注册面板` | 快捷打开面板查看器                     |
 
 **Asset 创建**: `Create/PMR_Framework/Setting | Inventory | Audio Config | Panel Database`
 

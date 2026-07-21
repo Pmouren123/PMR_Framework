@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using UnityEngine;
 using UnityEngine.Events;
 
 namespace PMR
@@ -15,6 +16,7 @@ namespace PMR
         private readonly List<UnityAction> listeners = new List<UnityAction>();
         private readonly Dictionary<UnityAction, int> countTracker = new Dictionary<UnityAction, int>();
         private UnityAction[] invokeCache = Array.Empty<UnityAction>();
+        private readonly List<UnityAction> deadListeners = new List<UnityAction>();
 
         public int SubscriberCount => listeners.Count;
         public int InvokeCount { get; private set; }
@@ -43,6 +45,11 @@ namespace PMR
             countTracker.Remove(listener);
         }
 
+        private static bool IsTargetDead(Delegate listener)
+        {
+            return listener.Target is UnityEngine.Object unityObj && unityObj == null;
+        }
+
         public void Invoke()
         {
             if (PMR_EventStats.Enabled) InvokeCount++;
@@ -53,11 +60,18 @@ namespace PMR
                 invokeCache = new UnityAction[count];
             listeners.CopyTo(invokeCache);
 
-            List<UnityAction> toRemove = null;
+            deadListeners.Clear();
             for (int i = 0; i < count; i++)
             {
                 var listener = invokeCache[i];
                 if (listener == null) continue;
+
+                // 目标对象已销毁, 自动清理
+                if (IsTargetDead(listener))
+                {
+                    deadListeners.Add(listener);
+                    continue;
+                }
 
                 try
                 {
@@ -72,25 +86,24 @@ namespace PMR
                 {
                     remaining--;
                     if (remaining <= 0)
-                    {
-                        toRemove ??= new List<UnityAction>();
-                        toRemove.Add(listener);
-                    }
+                        deadListeners.Add(listener);
                     else
-                    {
                         countTracker[listener] = remaining;
-                    }
                 }
             }
 
-            if (toRemove != null)
+            CleanupDead();
+        }
+
+        private void CleanupDead()
+        {
+            if (deadListeners.Count == 0) return;
+            for (int i = 0; i < deadListeners.Count; i++)
             {
-                for (int i = 0; i < toRemove.Count; i++)
-                {
-                    listeners.Remove(toRemove[i]);
-                    countTracker.Remove(toRemove[i]);
-                }
+                listeners.Remove(deadListeners[i]);
+                countTracker.Remove(deadListeners[i]);
             }
+            deadListeners.Clear();
         }
 
         public string DebugAllActionName()
@@ -129,6 +142,7 @@ namespace PMR
         private readonly List<UnityAction<T>> listeners = new List<UnityAction<T>>();
         private readonly Dictionary<UnityAction<T>, int> countTracker = new Dictionary<UnityAction<T>, int>();
         private UnityAction<T>[] invokeCache = Array.Empty<UnityAction<T>>();
+        private readonly List<UnityAction<T>> deadListeners = new List<UnityAction<T>>();
 
         public int SubscriberCount => listeners.Count;
         public int InvokeCount { get; private set; }
@@ -157,6 +171,11 @@ namespace PMR
             countTracker.Remove(listener);
         }
 
+        private static bool IsTargetDead(Delegate listener)
+        {
+            return listener.Target is UnityEngine.Object unityObj && unityObj == null;
+        }
+
         public void Invoke(T arg)
         {
             if (PMR_EventStats.Enabled) InvokeCount++;
@@ -167,11 +186,18 @@ namespace PMR
                 invokeCache = new UnityAction<T>[count];
             listeners.CopyTo(invokeCache);
 
-            List<UnityAction<T>> toRemove = null;
+            deadListeners.Clear();
             for (int i = 0; i < count; i++)
             {
                 var listener = invokeCache[i];
                 if (listener == null) continue;
+
+                // 目标对象已销毁, 自动清理
+                if (IsTargetDead(listener))
+                {
+                    deadListeners.Add(listener);
+                    continue;
+                }
 
                 try
                 {
@@ -186,25 +212,24 @@ namespace PMR
                 {
                     remaining--;
                     if (remaining <= 0)
-                    {
-                        toRemove ??= new List<UnityAction<T>>();
-                        toRemove.Add(listener);
-                    }
+                        deadListeners.Add(listener);
                     else
-                    {
                         countTracker[listener] = remaining;
-                    }
                 }
             }
 
-            if (toRemove != null)
+            CleanupDead();
+        }
+
+        private void CleanupDead()
+        {
+            if (deadListeners.Count == 0) return;
+            for (int i = 0; i < deadListeners.Count; i++)
             {
-                for (int i = 0; i < toRemove.Count; i++)
-                {
-                    listeners.Remove(toRemove[i]);
-                    countTracker.Remove(toRemove[i]);
-                }
+                listeners.Remove(deadListeners[i]);
+                countTracker.Remove(deadListeners[i]);
             }
+            deadListeners.Clear();
         }
 
         public string DebugAllActionName()
