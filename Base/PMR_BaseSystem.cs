@@ -22,9 +22,11 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
         PMR_FrameworkEventCenter.UnregisterSystem.Invoke(this);
     }
 
-    public void InitSystem()
+    public void InitSystem(bool dontDestroyOnLoad = true)
     {
         if (IsInitialized) return;
+        if (dontDestroyOnLoad && transform.parent == null)
+            DontDestroyOnLoad(gameObject);
         OnInitSystem();
         IsInitialized = true;
     }
@@ -41,7 +43,6 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     protected virtual void Awake()
     {
-        DontDestroyOnLoad(gameObject);
         RegisterSystem();
     }
 

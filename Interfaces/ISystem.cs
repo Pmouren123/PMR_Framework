@@ -6,7 +6,7 @@ namespace PMR_System
         bool IsInitialized { get; }
         void RegisterSystem();
         void UnRegisterSystem();
-        void InitSystem();
+        void InitSystem(bool dontDestroyOnLoad = true);
         void DisposeSystem();
     }
 }
