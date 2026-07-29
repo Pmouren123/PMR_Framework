@@ -12,5 +12,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cde8a8669c7b51b48b20d244ec16d5db, type: 3}
   m_Name: PMR_AudioConfig
   m_EditorClassIdentifier: 
-  sfxClips: []
+  sfxClips:
+  - clipId: 
+    clip: {fileID: 0}
+    defaultVolume: 0
+    defaultPitch: 0
   bgmClips: []

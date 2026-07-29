@@ -27,3 +27,10 @@ MonoBehaviour:
     siblingIndex: -1
     layer: 0
     isModal: 0
+  - panelId: 3
+    panelName: ShoppingPanel
+    prefab: {fileID: 1031604863964626832, guid: 6f2da89a3afcbd640adccf3386685ede, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
