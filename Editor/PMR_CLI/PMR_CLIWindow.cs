@@ -19,21 +19,31 @@ namespace PMR_CLI
     public class PMR_CLIWindow : EditorWindow
     {
         private const string Version = "1.0";
-        private const int MaxLogChars = 50000;
-        private const int MaxConsoleEntries = 200;
+    private const int MaxLogChars = 50000;
+    private const int MaxConsoleEntries = 200;
 
-        private string inputText = "";
-        private string outputText = "";
-        private Vector2 outputScroll;
-        private bool scrollToEnd;
+    private string inputText = "";
+    private string outputText = "";
+    private Vector2 outputScroll;
+    private bool scrollToEnd;
 
-        private readonly List<string> history = new List<string>();
-        private int historyPos = -1;
+    private readonly List<string> history = new List<string>();
+    private int historyPos = -1;
 
-        private readonly Dictionary<string, CommandHandler> commands = new Dictionary<string, CommandHandler>();
-        private GUIStyle outputStyle;
+    private readonly Dictionary<string, CommandHandler> commands = new Dictionary<string, CommandHandler>();
 
-        private readonly List<ConsoleEntry> consoleBuffer = new List<ConsoleEntry>();
+    private readonly List<ConsoleEntry> consoleBuffer = new List<ConsoleEntry>();
+
+    // 美化样式
+    private GUIStyle _terminalStyle;
+    private GUIStyle _inputStyle;
+    private GUIStyle _promptStyle;
+    private GUIStyle _headerStyle;
+    private GUIStyle _quickBtnStyle;
+    private GUIStyle _statusStyle;
+    private int _errCount;
+    private int _warnCount;
+    private int _logCount;
 
         private struct ConsoleEntry
         {
@@ -115,15 +125,19 @@ namespace PMR_CLI
 
         private void OnGUI()
         {
-            // ---- 输出区域 ----
-            GUILayout.Space(2);
-            outputScroll = EditorGUILayout.BeginScrollView(outputScroll, GUILayout.ExpandHeight(true));
+            InitStyles();
 
-            if (outputStyle == null)
-                outputStyle = new GUIStyle(EditorStyles.textArea) { richText = true, wordWrap = true };
-            EditorGUILayout.TextArea(outputText, outputStyle, GUILayout.ExpandHeight(true));
+            // === Header ===
+            DrawHeader();
 
-            EditorGUILayout.EndScrollView();
+            // === 快捷按钮 ===
+            DrawQuickBar();
+
+            // === 输出区域 ===
+            DrawTerminal();
+
+            // === 输入区域 ===
+            DrawInputBar();
 
             if (scrollToEnd)
             {
@@ -131,20 +145,6 @@ namespace PMR_CLI
                 scrollToEnd = false;
                 Repaint();
             }
-
-            // ---- 输入区域 ----
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField(">", GUILayout.Width(14));
-
-            GUI.SetNextControlName("CLI_InputField");
-            inputText = EditorGUILayout.TextField(inputText, GUILayout.ExpandWidth(true));
-
-            if (GUILayout.Button("Run", GUILayout.Width(40)))
-            {
-                Execute(inputText);
-            }
-
-            EditorGUILayout.EndHorizontal();
 
             // 自动聚焦
             if (Event.current.type == EventType.Layout)
@@ -172,6 +172,133 @@ namespace PMR_CLI
                         break;
                 }
             }
+        }
+
+        private void InitStyles()
+        {
+            if (_terminalStyle != null) return;
+
+            _terminalStyle = new GUIStyle(EditorStyles.textArea)
+            {
+                richText = true,
+                wordWrap = true,
+                font = Font.CreateDynamicFontFromOSFont("Consolas", 13),
+                normal = { textColor = new Color(0.82f, 0.88f, 0.82f) }
+            };
+
+            _inputStyle = new GUIStyle(EditorStyles.textField)
+            {
+                font = Font.CreateDynamicFontFromOSFont("Consolas", 13),
+                normal = { textColor = new Color(0.9f, 0.9f, 0.7f) },
+                focused = { textColor = Color.white }
+            };
+
+            _promptStyle = new GUIStyle(EditorStyles.label)
+            {
+                font = Font.CreateDynamicFontFromOSFont("Consolas", 13),
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = new Color(0.3f, 0.85f, 0.3f) },
+                fixedWidth = 24
+            };
+
+            _headerStyle = new GUIStyle(EditorStyles.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = new Color(0.7f, 0.7f, 0.7f) },
+                alignment = TextAnchor.MiddleLeft
+            };
+
+            _quickBtnStyle = new GUIStyle(EditorStyles.miniButton)
+            {
+                fontSize = 10,
+                font = Font.CreateDynamicFontFromOSFont("Consolas", 10),
+                fixedHeight = 20,
+                margin = new RectOffset(1, 1, 0, 0)
+            };
+
+            _statusStyle = new GUIStyle(EditorStyles.miniLabel)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.MiddleRight,
+                richText = true
+            };
+        }
+
+        private void DrawHeader()
+        {
+            var headerRect = EditorGUILayout.GetControlRect(false, 22);
+            EditorGUI.DrawRect(headerRect, new Color(0.14f, 0.14f, 0.14f));
+
+            var titleRect = new Rect(headerRect.x + 8, headerRect.y + 2, 100, 18);
+            EditorGUI.LabelField(titleRect, "PMR CLI", new GUIStyle(_headerStyle) { fontSize = 12 });
+
+            var verRect = new Rect(headerRect.x + 80, headerRect.y + 4, 60, 16);
+            EditorGUI.LabelField(verRect, $"v{Version}", new GUIStyle(_statusStyle) { normal = { textColor = new Color(0.4f, 0.7f, 0.4f) } });
+
+            var rightRect = new Rect(headerRect.x + headerRect.width - 260, headerRect.y + 3, 252, 18);
+            string statusText = $"<color=#FF6666>E:{_errCount}</color>  <color=#FFBB33>W:{_warnCount}</color>  <color=#AAAAAA>L:{_logCount}</color>";
+            EditorGUI.LabelField(rightRect, statusText, _statusStyle);
+        }
+
+        private void DrawQuickBar()
+        {
+            var barRect = EditorGUILayout.GetControlRect(false, 22);
+            EditorGUI.DrawRect(barRect, new Color(0.18f, 0.18f, 0.18f));
+
+            float btnW = 48;
+            float x = barRect.x + 4;
+            float y = barRect.y + 1;
+
+            if (GUI.Button(new Rect(x, y, btnW, 20), "help", _quickBtnStyle)) Execute("help");
+            x += btnW + 2;
+            if (GUI.Button(new Rect(x, y, btnW, 20), "fw", _quickBtnStyle)) Execute("fw");
+            x += btnW + 2;
+            if (GUI.Button(new Rect(x, y, btnW, 20), "sys", _quickBtnStyle)) Execute("systems");
+            x += btnW + 2;
+            if (GUI.Button(new Rect(x, y, btnW, 20), "scene", _quickBtnStyle)) Execute("scene");
+            x += btnW + 2;
+            if (GUI.Button(new Rect(x, y, btnW, 20), "log", _quickBtnStyle)) Execute("console");
+            x += btnW + 2;
+            if (GUI.Button(new Rect(x, y, btnW, 20), "log err", _quickBtnStyle)) Execute("console error");
+            x += btnW + 2;
+            if (GUI.Button(new Rect(x, y, btnW + 14, 20), "complog", _quickBtnStyle)) Execute("complog error");
+            x += btnW + 16;
+            if (GUI.Button(new Rect(x, y, btnW - 6, 20), "clear", _quickBtnStyle)) Execute("clear");
+        }
+
+        private void DrawTerminal()
+        {
+            var bgRect = EditorGUILayout.GetControlRect(false, GUILayout.ExpandHeight(true));
+            bgRect = new Rect(bgRect.x, bgRect.y - 2, bgRect.width, bgRect.height + 2);
+            EditorGUI.DrawRect(bgRect, new Color(0.08f, 0.10f, 0.08f));
+
+            var scrollRect = new Rect(bgRect.x + 4, bgRect.y + 4, bgRect.width - 8, bgRect.height - 8);
+            outputScroll = GUI.BeginScrollView(scrollRect, outputScroll, 
+                new Rect(0, 0, scrollRect.width - 16, _terminalStyle.CalcHeight(new GUIContent(outputText), scrollRect.width - 16)));
+
+            GUI.Label(new Rect(0, 0, scrollRect.width - 16, _terminalStyle.CalcHeight(new GUIContent(outputText), scrollRect.width - 16)),
+                outputText, _terminalStyle);
+
+            GUI.EndScrollView();
+        }
+
+        private void DrawInputBar()
+        {
+            var barRect = EditorGUILayout.GetControlRect(false, 24);
+            EditorGUI.DrawRect(barRect, new Color(0.12f, 0.12f, 0.12f));
+
+            var promptRect = new Rect(barRect.x + 6, barRect.y + 4, 18, 18);
+            EditorGUI.LabelField(promptRect, ">", _promptStyle);
+
+            var inputRect = new Rect(barRect.x + 28, barRect.y + 2, barRect.width - 80, 20);
+            GUI.SetNextControlName("CLI_InputField");
+            inputText = GUI.TextField(inputRect, inputText, _inputStyle);
+
+            var btnRect = new Rect(barRect.x + barRect.width - 46, barRect.y + 2, 40, 20);
+            if (GUI.Button(btnRect, "Run", EditorStyles.miniButtonRight))
+                Execute(inputText);
         }
 
         #region Command Registry
@@ -223,6 +350,9 @@ namespace PMR_CLI
             // 编译日志 (读取 Editor.log)
             commands["complog"] = CmdCompLog;
             commands["cl"] = CmdCompLog;
+
+            // CLI 测试
+            commands["test"] = CmdTest;
 
             // 场景搭建
             commands["new"] = CmdNewGO;
@@ -285,6 +415,10 @@ namespace PMR_CLI
             AppendLine("  log [error|warn|log] [N]   按类型过滤日志");
             AppendLine("  logclear / lc              清空日志缓冲区");
             AppendLine("  complog / cl [error|warn] [N]  编译日志 (读取 Editor.log)");
+            AppendLine("");
+            AppendLine("  test list [group]             列出所有 [PMR_CLITest] 测试");
+            AppendLine("  test run <name>               执行指定测试");
+            AppendLine("  test run all [group]          执行所有测试 (可选分组)");
 
             // 外部注册命令
             if (s_externalCommands.Count > 0)
@@ -850,6 +984,9 @@ namespace PMR_CLI
             {
                 int count = consoleBuffer.Count;
                 consoleBuffer.Clear();
+                _errCount = 0;
+                _warnCount = 0;
+                _logCount = 0;
                 AppendLine("已清空 " + count + " 条日志");
             }
         }
@@ -916,6 +1053,219 @@ namespace PMR_CLI
             {
                 AppendLine("读取 Editor.log 失败: " + e.Message);
             }
+        }
+
+        // === CLI 测试 ===
+
+        private struct TestMethodInfo
+        {
+            public MethodInfo method;
+            public PMR_CLITestAttribute attr;
+            public Type ownerType;
+        }
+
+        private static List<TestMethodInfo> DiscoverTests()
+        {
+            var result = new List<TestMethodInfo>();
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types;
+                try { types = asm.GetTypes(); }
+                catch { continue; }
+
+                foreach (var t in types)
+                {
+                    foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance))
+                    {
+                        var attr = m.GetCustomAttribute<PMR_CLITestAttribute>();
+                        if (attr == null) continue;
+
+                        // 静态方法零参数 / 实例方法零参数
+                        if (m.GetParameters().Length != 0) continue;
+
+                        result.Add(new TestMethodInfo { method = m, attr = attr, ownerType = t });
+                    }
+                }
+            }
+            return result;
+        }
+
+        private void CmdTest(string[] args)
+        {
+            if (args.Length == 0)
+            {
+                AppendLine("用法: test list | test run <name|all> [group]");
+                return;
+            }
+
+            string action = args[0].ToLowerInvariant();
+            var allTests = DiscoverTests();
+
+            switch (action)
+            {
+                case "list":
+                {
+                    string group = args.Length > 1 ? args[1].ToLowerInvariant() : null;
+                    int shown = 0;
+
+                    AppendLine("");
+                    AppendLine("  ===== CLI 测试列表 =====");
+                    AppendLine($"  发现 {allTests.Count} 个测试");
+                    AppendLine("  -------------------------------");
+
+                    string lastGroup = "";
+                    foreach (var t in allTests)
+                    {
+                        string name = GetTestName(t);
+                        string g = t.attr.Group ?? "-";
+                        if (group != null && g.ToLowerInvariant() != group) continue;
+
+                        if (g != lastGroup)
+                        {
+                            lastGroup = g;
+                            AppendLine($"  <color=#888>[{g}]</color>");
+                        }
+
+                        string tag = t.method.IsStatic ? "S" : "I";
+                        string tagColor = t.method.IsStatic ? "#42A5F5" : "#AB47BC";
+                        AppendLine($"    <color={tagColor}>[{tag}]</color> {name}");
+                        shown++;
+                    }
+
+                    if (group != null && shown == 0)
+                        AppendLine("  无匹配分组: " + group);
+
+                    AppendLine("  -------------------------------");
+                    AppendLine($"  显示 {shown} 个");
+                    break;
+                }
+
+                case "run":
+                {
+                    if (args.Length < 2)
+                    {
+                        AppendLine("用法: test run <name|all> [group]");
+                        return;
+                    }
+
+                    string target = args[1];
+                    string groupFilter = args.Length > 2 ? args[2] : null;
+
+                    if (target.ToLowerInvariant() == "all")
+                    {
+                        var toRun = allTests;
+                        if (groupFilter != null)
+                            toRun = allTests.FindAll(t =>
+                                (t.attr.Group ?? "").ToLowerInvariant() == groupFilter.ToLowerInvariant());
+
+                        if (toRun.Count == 0)
+                        {
+                            AppendLine("无匹配测试");
+                            return;
+                        }
+
+                        AppendLine("");
+                        AppendLine("  ===== 开始执行测试 =====");
+                        string lastGroup = "";
+                        int pass = 0, fail = 0;
+                        float totalMs = 0f;
+
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        foreach (var t in toRun)
+                        {
+                            string g = t.attr.Group ?? "-";
+                            if (g != lastGroup)
+                            {
+                                if (lastGroup != "")
+                                    AppendLine("");
+                                lastGroup = g;
+                                AppendLine($"  <color=#888>══ {g} ══</color>");
+                            }
+
+                            float elapsed = RunSingleTest(t);
+                            totalMs += elapsed;
+                            if (elapsed >= 0) pass++; else fail++;
+                        }
+                        sw.Stop();
+
+                        AppendLine("");
+                        AppendLine("  ══════════════════════════════");
+                        AppendLine($"  <color=#66BB6A>通过: {pass}</color>  " +
+                                   (fail > 0 ? $"<color=#FF6666>失败: {fail}</color>  " : "") +
+                                   $"耗时: {totalMs:F0}ms");
+                        AppendLine($"  总: {toRun.Count} | 用时: {sw.ElapsedMilliseconds}ms");
+                    }
+                    else
+                    {
+                        var match = allTests.Find(t =>
+                            GetTestName(t).ToLowerInvariant() == target.ToLowerInvariant());
+
+                        if (match.method == null)
+                        {
+                            AppendLine("未找到测试: " + target);
+                            return;
+                        }
+
+                        AppendLine("");
+                        AppendLine("  ===== 执行测试 =====");
+                        RunSingleTest(match);
+                        AppendLine("");
+                    }
+                    break;
+                }
+
+                default:
+                    AppendLine("未知操作: " + action + ", 可用: list, run");
+                    break;
+            }
+        }
+
+        private float RunSingleTest(TestMethodInfo info)
+        {
+            string name = GetTestName(info);
+            string g = info.attr.Group ?? "";
+            string label = name;
+            if (!string.IsNullOrEmpty(g)) label = g + "::" + name;
+
+            AppendLine($"  <color=#FFBB33>▶</color> {label} ...");
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                object instance = null;
+                if (!info.method.IsStatic)
+                    instance = Activator.CreateInstance(info.ownerType);
+
+                info.method.Invoke(instance, null);
+                sw.Stop();
+                AppendLine($"  <color=#66BB6A>  OK</color> ({sw.ElapsedMilliseconds}ms)");
+                return sw.ElapsedMilliseconds;
+            }
+            catch (TargetInvocationException ex)
+            {
+                sw.Stop();
+                string errMsg = ex.InnerException?.Message ?? ex.Message;
+                if (errMsg.Length > 120) errMsg = errMsg.Substring(0, 120) + "...";
+                AppendLine($"  <color=#FF6666>  FAIL ({sw.ElapsedMilliseconds}ms)</color>");
+                AppendLine($"       <color=#FF8888>{errMsg}</color>");
+                return -1f;
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                string errMsg = ex.Message;
+                if (errMsg.Length > 120) errMsg = errMsg.Substring(0, 120) + "...";
+                AppendLine($"  <color=#FF6666>  FAIL ({sw.ElapsedMilliseconds}ms)</color>");
+                AppendLine($"       <color=#FF8888>{errMsg}</color>");
+                return -1f;
+            }
+        }
+
+        private static string GetTestName(TestMethodInfo info)
+        {
+            return !string.IsNullOrEmpty(info.attr.Name)
+                ? info.attr.Name
+                : info.method.Name;
         }
 
         // ---- 场景搭建命令 ----
@@ -1171,6 +1521,23 @@ namespace PMR_CLI
                     type = type
                 });
             }
+
+            // 更新计数
+            switch (type)
+            {
+                case LogType.Error:
+                case LogType.Exception:
+                case LogType.Assert:
+                    _errCount++; break;
+                case LogType.Warning:
+                    _warnCount++; break;
+                default:
+                    _logCount++; break;
+            }
+
+            if (_errCount > 999) _errCount = 999;
+            if (_warnCount > 999) _warnCount = 999;
+            if (_logCount > 9999) _logCount = 9999;
         }
 
         #endregion
