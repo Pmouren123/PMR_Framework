@@ -1,4 +1,4 @@
 namespace PMR
 {
-    public enum TransportMode { Tcp, Udp }
+    public enum TransportMode { Tcp, Udp, Kcp, Ws }
 }

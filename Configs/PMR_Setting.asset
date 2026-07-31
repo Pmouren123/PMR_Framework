@@ -16,12 +16,26 @@ MonoBehaviour:
   enableSystemMgr: 1
   enableFrameworkEvents: 1
   enableServerNet: 0
-  enableLocalNet: 0
+  enableLocalNet: 1
   transportMode: 0
+  hostPort: 7777
+  heartbeatInterval: 3
+  heartbeatTimeout: 10
+  syncMode: 0
   playerPrefab: {fileID: 7491566474705431954, guid: 74f06260cb2d8fa4ebb804b1b38015cd, type: 3}
   playerCameraPrefab: {fileID: 7598456454869021318, guid: 858545f33d279e146b5132cc8628ff59, type: 3}
   cameraAsChild: 0
+  roomBroadcastPort: 7777
+  roomBroadcastInterval: 3
+  roomMaxPlayers: 4
+  roomRequirePassword: 0
+  physicsVelocityThreshold: 0.01
+  physicsCalibrateInterval: 1
+  physicsCalibrateStrength: 0.3
+  compressThreshold: 256
+  batchMaxMessages: 50
   enableAudio: 1
+  enableUI: 1
   enableStorage: 0
   storagePath: 
   inventory: {fileID: 11400000, guid: 0daa23f3b88e22849bc45d75783d6313, type: 2}

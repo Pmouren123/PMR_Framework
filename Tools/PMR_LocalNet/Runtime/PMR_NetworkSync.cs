@@ -831,13 +831,14 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         if (syncVarObjects.Count > 0)
             lan.SendTo(clientId, new SyncVarBatchMsg { objects = syncVarObjects.ToArray() });
 
-        // 自动生成玩家 (使用直接引用 + PlayerSpawn 出生点)
-        if (playerPrefab != null)
+        // 自动生成玩家 (syncMode=Auto 且已拖入playerPrefab)
+        bool autoSpawn = PMR_Framework.Instance.Setting.syncMode == SyncMode.Auto;
+        if (autoSpawn && playerPrefab != null)
         {
             var spawnPos = GetSpawnPosition();
             var player = SpawnInternal<PMR_NetMonoBehaviour>(playerPrefab, spawnPos, Quaternion.identity, clientId);
             if (player != null)
-                Debug.Log($"[PMR_NetworkSync] 玩家 #{clientId} 生成于 {spawnPos}");
+                Debug.Log($"[PMR_NetworkSync] AutoSpawn 客户端 #{clientId} -> {spawnPos}");
         }
     }
 
@@ -916,12 +917,13 @@ public class PMR_NetworkSync : PMR_BaseSystem, IUpdateSystem
         IsClient = false;
         LocalClientId = -1;
 
-        if (playerPrefab != null)
+        bool autoSpawn = PMR_Framework.Instance.Setting.syncMode == SyncMode.Auto;
+        if (autoSpawn && playerPrefab != null)
         {
             var spawnPos = GetSpawnPosition();
             var player = SpawnInternal<PMR_NetMonoBehaviour>(playerPrefab, spawnPos, Quaternion.identity, -1);
             if (player != null)
-                Debug.Log($"[PMR_NetworkSync] Host 玩家生成于 {spawnPos}");
+                Debug.Log($"[PMR_NetworkSync] AutoSpawn Host -> {spawnPos}");
         }
     }
 

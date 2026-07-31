@@ -471,7 +471,7 @@ public class PMR_UIMgr : PMR_BaseSystem
     /// <summary>在场景中查找匹配 panelId 的 PMR_UIPanel 实例</summary>
     private GameObject FindScenePanelInstance(string panelId)
     {
-        var allPanels = FindObjectsByType<PMR_UIPanel>();
+        var allPanels = FindObjectsByType<PMR_UIPanel>(FindObjectsSortMode.None);
         for (int i = 0; i < allPanels.Length; i++)
         {
             if (allPanels[i] != null && string.Equals(allPanels[i].PanelId, panelId, StringComparison.Ordinal))

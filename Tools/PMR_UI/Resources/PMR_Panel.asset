@@ -12,25 +12,4 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6607bb44f7342634ebfa5d64f1cd8a81, type: 3}
   m_Name: PMR_Panel
   m_EditorClassIdentifier: 
-  panels:
-  - panelId: 1
-    panelName: StartPanel
-    prefab: {fileID: 623174316045367011, guid: 3d947918b5497d34a9bce46328340a52, type: 3}
-    keepInstanceOnHide: 1
-    siblingIndex: -1
-    layer: 0
-    isModal: 0
-  - panelId: 2
-    panelName: SettingsPanel
-    prefab: {fileID: 1192715270831618099, guid: 7dcc6b9087c5263418d69be1d514506a, type: 3}
-    keepInstanceOnHide: 1
-    siblingIndex: -1
-    layer: 0
-    isModal: 0
-  - panelId: 3
-    panelName: ShoppingPanel
-    prefab: {fileID: 1031604863964626832, guid: 6f2da89a3afcbd640adccf3386685ede, type: 3}
-    keepInstanceOnHide: 1
-    siblingIndex: -1
-    layer: 0
-    isModal: 0
+  panels: []

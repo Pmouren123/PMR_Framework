@@ -181,16 +181,45 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
             list[i](clientId, msg);
     }
 
+    /// <summary>
+    /// 内部用: 直接根据msgId和payload分发消息(不经过传输层包格式, 供PMR_MsgBatcher调用)
+    /// </summary>
+    internal void InternalDispatchRaw(ushort msgId, byte[] payload)
+    {
+        if (!handlers.TryGetValue(msgId, out var list) || list.Count == 0) return;
+        if (!typeById.TryGetValue(msgId, out var type)) return;
+
+        object msg;
+        try
+        {
+            var reader = new PMR_BinaryReader(payload);
+            msg = PMR_NetSerializer.Read(type, reader);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[PMR_LocalNet] 批处理反序列化失败 [{type.Name}]: {e.Message}");
+            return;
+        }
+
+        for (int i = 0; i < list.Count; i++)
+            list[i](0, msg);
+    }
+
     #endregion
 
     protected override void OnInitSystem()
     {
-        enabledInSetting = PMR_Framework.Instance.Setting.enableLocalNet;
+        var setting = PMR_Framework.Instance.Setting;
+        enabledInSetting = setting.enableLocalNet;
         if (!enabledInSetting)
         {
             Debug.Log("[PMR_LocalNet] 未启用 (Setting.enableLocalNet=false)");
             return;
         }
+
+        // 从Setting读取配置
+        heartbeatInterval = setting.heartbeatInterval > 0 ? setting.heartbeatInterval : heartbeatInterval;
+        heartbeatTimeout = setting.heartbeatTimeout > 0 ? setting.heartbeatTimeout : heartbeatTimeout;
 
         OnData += DispatchTypedMessage;
 
@@ -201,8 +230,24 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
         On<HeartbeatPing>(OnHeartbeatPing);
         On<HeartbeatPong>(OnHeartbeatPong);
 
+        // 房间消息
+        RegisterMsg<PMR_RoomJoinMsg>(0xFFF1);
+        RegisterMsg<PMR_RoomLeaveMsg>(0xFFF2);
+        On<PMR_RoomJoinMsg>(OnRoomJoin);
+        On<PMR_RoomLeaveMsg>(OnRoomLeave);
+
+        // 批处理消息
+        RegisterMsg<byte[]>(0xFFF3);
+
         // RPC 内部通道
         OnRpcData += OnRpcRaw;
+
+        // 压缩阈值
+        PMR_MsgCompressor.SetThreshold(setting.compressThreshold);
+
+        // 初始化房间管理器和批处理器
+        PMR_RoomManager.Init(setting.roomBroadcastPort);
+        PMR_MsgBatcher.Init(this);
     }
 
     private Action<int, byte[]> OnRpcData;
@@ -252,6 +297,25 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
         clientLastPong[clientId] = Time.unscaledTime;
     }
 
+    private void OnRoomJoin(int clientId, PMR_RoomJoinMsg msg)
+    {
+        if (role != Role.Host) return;
+        var player = new PMR_PlayerInfo
+        {
+            ip = msg.ip,
+            playerId = msg.ip,
+            playerName = msg.playerName,
+            isHost = false
+        };
+        PMR_RoomManager.Host?.AddMember(player);
+    }
+
+    private void OnRoomLeave(int clientId, PMR_RoomLeaveMsg msg)
+    {
+        if (role != Role.Host) return;
+        PMR_RoomManager.Host?.RemoveMember(msg.ip);
+    }
+
     #region 传输层转发
 
     private ITransport CreateTransport()
@@ -259,7 +323,22 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
         var mode = PMR_Framework.Instance.Setting.transportMode;
         Debug.Log($"[PMR_LocalNet] 传输模式: {mode}");
 
-        ITransport t = mode == TransportMode.Udp ? new UdpTransport() : (ITransport)new TcpTransport();
+        ITransport t;
+        switch (mode)
+        {
+            case TransportMode.Kcp:
+                t = new PMR_KcpTransport();
+                break;
+            case TransportMode.Ws:
+                t = new PMR_WsTransport();
+                break;
+            case TransportMode.Udp:
+                t = new UdpTransport();
+                break;
+            default:
+                t = new TcpTransport();
+                break;
+        }
 
         t.OnConnected += OnTransportConnected;
         t.OnDisconnected += OnTransportDisconnected;
@@ -353,6 +432,7 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
         transport.StartServer(port);
         role = Role.Host;
 
+        PMR_RoomManager.SetTransportHost();
         Debug.Log($"[PMR_LocalNet] Host 启动: 端口 {port}");
 
         var sync = PMR_Framework.GetSystem<PMR_NetworkSync>();
@@ -369,6 +449,7 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
         role = Role.Client;
         lastPingTime = Time.unscaledTime;
 
+        PMR_RoomManager.SetTransportClient();
         Debug.Log($"[PMR_LocalNet] 正在连接 {ip}:{port}...");
     }
 
@@ -384,6 +465,7 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
     protected override void OnDisposeSystem()
     {
         OnData -= DispatchTypedMessage;
+        PMR_RoomManager.Shutdown();
         Disconnect();
     }
 
@@ -393,6 +475,7 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
     {
         transport?.Update();
         HeartbeatTick();
+        RoomBroadcastTick();
     }
 
     private void HeartbeatTick()
@@ -440,4 +523,66 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
         ClientCount--;
         OnClientDisconnected?.Invoke(clientId);
     }
+
+    #region 房间管理 API
+
+    private float roomBroadcastTimer;
+
+    private void RoomBroadcastTick()
+    {
+        if (role != Role.Host || !PMR_RoomManager.IsInRoom) return;
+
+        float interval = PMR_Framework.Instance.Setting.roomBroadcastInterval;
+        roomBroadcastTimer += Time.unscaledDeltaTime;
+        if (roomBroadcastTimer >= interval)
+        {
+            roomBroadcastTimer = 0f;
+            PMR_RoomManager.BroadcastAdvert();
+        }
+    }
+
+    /// <summary>创建房间(Host)</summary>
+    public void CreateRoom(string roomName = "", int maxPlayers = 4)
+    {
+        PMR_RoomManager.CreateRoom(roomName, maxPlayers);
+    }
+
+    /// <summary>关闭房间(Host)</summary>
+    public void CloseRoom()
+    {
+        PMR_RoomManager.CloseRoom();
+    }
+
+    /// <summary>开始扫描房间(Client)</summary>
+    public void StartRoomScan()
+    {
+        PMR_RoomManager.StartScan();
+    }
+
+    /// <summary>停止扫描房间(Client)</summary>
+    public void StopRoomScan()
+    {
+        PMR_RoomManager.StopScan();
+    }
+
+    /// <summary>加入房间(Client)</summary>
+    public void JoinRoom(PMR_RoomAdvert advert)
+    {
+        PMR_RoomManager.JoinRoom(advert);
+    }
+
+    /// <summary>离开房间</summary>
+    public void LeaveRoom()
+    {
+        PMR_RoomManager.LeaveRoom();
+    }
+
+    /// <summary>房间发现事件</summary>
+    public event Action<PMR_RoomAdvert> OnRoomFound
+    {
+        add => PMR_RoomManager.OnRoomFound += value;
+        remove => PMR_RoomManager.OnRoomFound -= value;
+    }
+
+    #endregion
 }
