@@ -10,7 +10,7 @@ public class PMR_UIConfigPanel : EditorWindow
     private Vector2 scrollPosition;
     private string searchFilter = "";
 
-    [MenuItem("PMR_Framework/UI配置面板")]
+    [MenuItem("PMR_Framework/UI/UI管理器")]
     public static void Open()
     {
         var window = GetWindow<PMR_UIConfigPanel>("UI配置");

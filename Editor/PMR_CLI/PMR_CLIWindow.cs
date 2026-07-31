@@ -92,7 +92,7 @@ namespace PMR_CLI
             }
         }
 
-        [MenuItem("PMR_Framework/CLI 命令行")]
+        [MenuItem("PMR_Framework/Tools/CLI 命令行")]
         public static void Open()
         {
             var window = GetWindow<PMR_CLIWindow>("PMR CLI");

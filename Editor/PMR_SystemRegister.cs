@@ -12,7 +12,7 @@ public class PMR_SystemRegister : EditorWindow
     private string searchFilter = "";
     private List<ISystem> cachedSystems = new List<ISystem>();
 
-    [MenuItem("PMR_Framework/系统面板")]
+    [MenuItem("PMR_Framework/Debug/系统面板")]
     public static void Open()
     {
         var window = GetWindow<PMR_SystemRegister>("系统面板");

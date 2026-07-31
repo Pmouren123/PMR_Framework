@@ -14,7 +14,7 @@ public class PMR_EventRegister : EditorWindow
     private string searchFilter = string.Empty;
     private bool needsRefresh = true;
 
-    [MenuItem("PMR_Framework/事件统计面板")]
+    [MenuItem("PMR_Framework/Debug/事件统计")]
     public static void Open()
     {
         var window = GetWindow<PMR_EventRegister>("事件统计");

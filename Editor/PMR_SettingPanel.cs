@@ -87,7 +87,7 @@ public class PMR_SettingPanel : EditorWindow
     private bool foldPhysics;
     private bool foldOptimize;
 
-    [MenuItem("PMR_Framework/全局设置面板")]
+    [MenuItem("PMR_Framework/Config/全局设置")]
     public static void Open()
     {
         var window = GetWindow<PMR_SettingPanel>("全局设置");

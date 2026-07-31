@@ -236,6 +236,10 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
         On<PMR_RoomJoinMsg>(OnRoomJoin);
         On<PMR_RoomLeaveMsg>(OnRoomLeave);
 
+        // 场景同步
+        RegisterMsg<SceneSyncMsg>(0xFFF4);
+        On<SceneSyncMsg>(HandleSceneSyncMsg);
+
         // 批处理消息
         RegisterMsg<byte[]>(0xFFF3);
 
@@ -582,6 +586,72 @@ public class PMR_LocalNetMgr : PMR_BaseSystem, IUpdateSystem
     {
         add => PMR_RoomManager.OnRoomFound += value;
         remove => PMR_RoomManager.OnRoomFound -= value;
+    }
+
+    #endregion
+
+    #region 网络场景控制
+
+    /// <summary>Host 切场景, 所有 Client 跟随</summary>
+    /// <param name="sceneName">场景名</param>
+    /// <param name="additive">true=叠加加载, false=替换当前场景</param>
+    /// <param name="delaySeconds">延迟(秒), 给客户端发送数据的时间</param>
+    public void LoadSceneNetwork(string sceneName, bool additive = false, float delaySeconds = 0.3f)
+    {
+        if (role != Role.Host) return;
+
+        var msg = new SceneSyncMsg
+        {
+            sceneName = sceneName,
+            additive = additive
+        };
+
+        Broadcast(msg, reliable: true);
+
+        if (delaySeconds > 0f)
+        {
+            StartCoroutine(DelayedLoadScene(sceneName, additive, delaySeconds));
+        }
+        else
+        {
+            LoadSceneInternal(sceneName, additive);
+        }
+    }
+
+    private System.Collections.IEnumerator DelayedLoadScene(string sceneName, bool additive, float delay)
+    {
+        yield return new WaitForSeconds(delay);
+        LoadSceneInternal(sceneName, additive);
+    }
+
+    private void LoadSceneInternal(string sceneName, bool additive)
+    {
+        if (additive)
+            PMR_Framework.AddScene(sceneName);
+        else
+            PMR_Framework.LoadScene(sceneName);
+    }
+
+    /// <summary>场景加载进度事件 (Client 端)</summary>
+    public event Action<float> OnSceneLoadProgress;
+
+    private void HandleSceneSyncMsg(int clientId, SceneSyncMsg msg)
+    {
+        if (role != Role.Client) return;
+
+        if (msg.additive)
+            PMR_Framework.AddScene(msg.sceneName, onProgress: (p) => OnSceneLoadProgress?.Invoke(p),
+                onComplete: () => OnSceneLoadProgress?.Invoke(1f));
+        else
+            PMR_Framework.LoadSceneAsync(msg.sceneName, onProgress: (p) => OnSceneLoadProgress?.Invoke(p),
+                onComplete: () => OnSceneLoadProgress?.Invoke(1f));
+    }
+
+    [System.Serializable]
+    private class SceneSyncMsg
+    {
+        public string sceneName;
+        public bool additive;
     }
 
     #endregion

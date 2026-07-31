@@ -47,7 +47,7 @@ public class PMR_UIKitPanel : EditorWindow
         public string gameObjectPath;
     }
 
-    [MenuItem("PMR_Framework/UIKit面板")]
+    [MenuItem("PMR_Framework/UI/UIKit")]
     public static void Open()
     {
         var window = GetWindow<PMR_UIKitPanel>("UIKit 面板");

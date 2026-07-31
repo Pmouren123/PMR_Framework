@@ -1,3 +1,4 @@
+using System.Collections;
 using PMR_Base;
 using PMR_System;
 using UnityEngine;
@@ -182,11 +183,28 @@ namespace PMR
             OnAfterSceneUnload?.Invoke(scene);
         }
 
-        /// <summary>异步加载场景 (自动触发 OnBeforeSceneLoad/OnAfterSceneLoad)</summary>
-        public static void LoadSceneAsync(string sceneName, LoadSceneMode mode = LoadSceneMode.Single)
+        /// <summary>异步加载场景 (进度回调)</summary>
+        public static void LoadSceneAsync(string sceneName, System.Action<float> onProgress = null,
+            System.Action onComplete = null, LoadSceneMode mode = LoadSceneMode.Single)
         {
             OnBeforeSceneLoad?.Invoke(default, mode);
-            SceneManager.LoadSceneAsync(sceneName, mode);
+            Instance.StartCoroutine(LoadSceneRoutine(sceneName, mode, onProgress, onComplete));
+        }
+
+        private static IEnumerator LoadSceneRoutine(string sceneName, LoadSceneMode mode,
+            System.Action<float> onProgress, System.Action onComplete)
+        {
+            var op = SceneManager.LoadSceneAsync(sceneName, mode);
+            if (op == null) yield break;
+
+            op.allowSceneActivation = true;
+            while (!op.isDone)
+            {
+                onProgress?.Invoke(op.progress);
+                yield return null;
+            }
+            onProgress?.Invoke(1f);
+            onComplete?.Invoke();
         }
 
         /// <summary>同步加载场景</summary>
@@ -205,6 +223,19 @@ namespace PMR
                 OnBeforeSceneUnload?.Invoke(scene);
                 SceneManager.UnloadSceneAsync(sceneName);
             }
+        }
+
+        /// <summary>叠加加载场景</summary>
+        public static void AddScene(string sceneName, System.Action<float> onProgress = null,
+            System.Action onComplete = null)
+        {
+            LoadSceneAsync(sceneName, onProgress, onComplete, LoadSceneMode.Additive);
+        }
+
+        /// <summary>移除叠加场景</summary>
+        public static void RemoveScene(string sceneName)
+        {
+            UnloadScene(sceneName);
         }
 
         #endregion

@@ -11,7 +11,7 @@ public class PMR_AudioConfigPanel : EditorWindow
     private Vector2 sfxScroll, bgmScroll;
     private string searchFilter = "";
 
-    [MenuItem("PMR_Framework/音频配置面板")]
+    [MenuItem("PMR_Framework/Audio/音频配置")]
     public static void Open()
     {
         var window = GetWindow<PMR_AudioConfigPanel>("音频配置");

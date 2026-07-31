@@ -49,7 +49,7 @@ namespace PMR.Editor
         private GUIStyle headerStyle;
         private bool stylesBuilt;
 
-        [MenuItem("PMR_Framework/Excel导表工具")]
+        [MenuItem("PMR_Framework/Tools/Excel导表")]
         public static void Open()
         {
             var w = GetWindow<PMR_ExcelPanel>("Excel导表工具");
