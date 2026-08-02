@@ -258,7 +258,7 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         instance = Instantiate(panel.Prefab, root, false);
         instance.name = panel.Prefab.name;
-        StretchToRoot(instance.transform);
+        if (panel.StretchToFit) StretchToRoot(instance.transform);
         ApplySiblingIndex(instance.transform, panel.SiblingIndex);
         instance.SetActive(true);
 
@@ -466,7 +466,7 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         GameObject instance = Instantiate(panel.Prefab, root, false);
         instance.name = panel.Prefab.name;
-        StretchToRoot(instance.transform);
+        if (panel.StretchToFit) StretchToRoot(instance.transform);
         instance.SetActive(true);
 
         var cg = instance.GetComponent<CanvasGroup>();

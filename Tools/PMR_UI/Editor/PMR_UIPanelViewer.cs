@@ -13,10 +13,16 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
     private string searchFilter = "";
     private bool settingsLoaded;
 
-    [MenuItem(PMR_UIEditorPaths.WindowMenuRoot + "/已注册面板")]
+    private GUIStyle titleStyle;
+    private GUIStyle subtitleStyle;
+    private GUIStyle cardHeaderStyle;
+    private GUIStyle sectionStyle;
+
+    [MenuItem("PMR_Framework/UI/UI面板配置")]
     public static void Open()
     {
         PMR_UIFrameWorkPanelViewer window = GetWindow<PMR_UIFrameWorkPanelViewer>("PMR 面板");
+        window.minSize = new Vector2(420f, 500f);
         window.LoadDatabase();
         window.Show();
     }
@@ -38,8 +44,38 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         SaveSettings();
     }
 
+    private void InitStyles()
+    {
+        if (titleStyle == null)
+        {
+            titleStyle = new GUIStyle(EditorStyles.boldLabel)
+            {
+                fontSize = 14,
+                richText = true,
+                alignment = TextAnchor.MiddleLeft
+            };
+            subtitleStyle = new GUIStyle(EditorStyles.miniLabel)
+            {
+                richText = true,
+                alignment = TextAnchor.MiddleLeft
+            };
+            cardHeaderStyle = new GUIStyle(EditorStyles.boldLabel)
+            {
+                fontSize = 12,
+                richText = true,
+                padding = new RectOffset(8, 8, 6, 4)
+            };
+            sectionStyle = new GUIStyle(EditorStyles.helpBox)
+            {
+                padding = new RectOffset(10, 10, 8, 8),
+                margin = new RectOffset(4, 4, 2, 6)
+            };
+        }
+    }
+
     private void OnGUI()
     {
+        InitStyles();
         DrawToolbar();
 
         if (database == null)
@@ -56,9 +92,8 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         serializedDatabase.Update();
         SerializedProperty panels = serializedDatabase.FindProperty("panels");
 
-        EditorGUILayout.Space(4f);
         DrawSearchBar();
-        EditorGUILayout.LabelField($"已注册面板数量：{panels.arraySize}", EditorStyles.boldLabel);
+        DrawSummary(panels.arraySize);
 
         scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
         for (int i = 0; i < panels.arraySize; i++)
@@ -66,8 +101,8 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
             SerializedProperty entry = panels.GetArrayElementAtIndex(i);
             string panelId = entry.FindPropertyRelative("panelId").stringValue;
             string panelName = entry.FindPropertyRelative("panelName").stringValue;
+            SerializedProperty prefab = entry.FindPropertyRelative("prefab");
 
-            // 搜索过滤
             if (!string.IsNullOrEmpty(searchFilter))
             {
                 if (!panelId.Contains(searchFilter) && !panelName.Contains(searchFilter))
@@ -79,6 +114,16 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         EditorGUILayout.EndScrollView();
 
         serializedDatabase.ApplyModifiedProperties();
+    }
+
+    private void DrawSummary(int count)
+    {
+        EditorGUILayout.BeginHorizontal();
+        EditorGUILayout.LabelField($"已注册面板", titleStyle, GUILayout.Width(100f));
+        EditorGUILayout.LabelField($"<color=#00BCD4><b>{count}</b></color>", titleStyle, GUILayout.Width(30f));
+        GUILayout.FlexibleSpace();
+        EditorGUILayout.EndHorizontal();
+        EditorGUILayout.Space(4);
     }
 
     private void DrawSearchBar()
@@ -133,39 +178,47 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         SerializedProperty prefab = entry.FindPropertyRelative("prefab");
         SerializedProperty keepInstanceOnHide = entry.FindPropertyRelative("keepInstanceOnHide");
         SerializedProperty siblingIndex = entry.FindPropertyRelative("siblingIndex");
+        SerializedProperty layer = entry.FindPropertyRelative("layer");
+        SerializedProperty isModal = entry.FindPropertyRelative("isModal");
+        SerializedProperty stretchToFit = entry.FindPropertyRelative("stretchToFit");
 
         string pid = panelId.stringValue;
         bool isCollapsed = settings != null && settings.IsCollapsed(pid);
 
-        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+        EditorGUILayout.BeginVertical(sectionStyle);
 
-        // 可折叠标题栏
-        EditorGUILayout.BeginHorizontal();
+        // 卡片头部 + 蓝色强调线
+        var headerRect = EditorGUILayout.BeginHorizontal();
+        EditorGUI.DrawRect(new Rect(headerRect.x, headerRect.y, 4f, EditorGUIUtility.singleLineHeight + 10f), new Color(0f, 0.74f, 0.83f));
+        GUILayout.Space(8f);
 
         string foldIcon = isCollapsed ? "►" : "▼";
-        if (GUILayout.Button($"{foldIcon} {panelName.stringValue} ({pid})", EditorStyles.label))
+        string displayName = string.IsNullOrEmpty(panelName.stringValue) ? pid : panelName.stringValue;
+        if (GUILayout.Button($"{foldIcon} #{index}  {displayName}  <color=#888>({pid})</color>", cardHeaderStyle))
         {
             isCollapsed = !isCollapsed;
             settings?.SetCollapsed(pid, isCollapsed);
         }
 
-        if (GUILayout.Button("跳转", GUILayout.Width(55f)))
+        GUILayout.FlexibleSpace();
+
+        if (GUILayout.Button("跳转", EditorStyles.miniButton, GUILayout.Width(45f)))
         {
             PMR_UIFrameWorkPanelLocator.JumpToPanel(pid, prefab.objectReferenceValue as GameObject);
         }
 
-        if (GUILayout.Button("选中预制体", GUILayout.Width(95f)) && prefab.objectReferenceValue != null)
+        if (GUILayout.Button("预制体", EditorStyles.miniButton, GUILayout.Width(55f)) && prefab.objectReferenceValue != null)
         {
             Selection.activeObject = prefab.objectReferenceValue;
             EditorGUIUtility.PingObject(prefab.objectReferenceValue);
         }
 
-        if (GUILayout.Button("更新Prefab", GUILayout.Width(90f)))
+        if (GUILayout.Button("更新", EditorStyles.miniButton, GUILayout.Width(45f)))
         {
             UpdatePanelPrefab(panelId, panelName, prefab);
         }
 
-        if (GUILayout.Button("移除", GUILayout.Width(70f)))
+        if (GUILayout.Button("X", EditorStyles.miniButton, GUILayout.Width(24f)))
         {
             if (!RemovePanelEntry(panels, index, panelId, prefab))
             {
@@ -182,12 +235,45 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
 
         if (!isCollapsed)
         {
-            EditorGUILayout.PropertyField(panelId, new GUIContent("面板ID"));
-            EditorGUILayout.PropertyField(panelName, new GUIContent("面板名称"));
-            EditorGUILayout.PropertyField(prefab, new GUIContent("预制体"));
-            EditorGUILayout.PropertyField(keepInstanceOnHide, new GUIContent("隐藏时保留实例"));
-            EditorGUILayout.PropertyField(siblingIndex, new GUIContent("层级索引"));
+            EditorGUILayout.Space(4);
+
+            // 基本信息
+            DrawSection("基本信息", () =>
+            {
+                EditorGUILayout.PropertyField(panelId, new GUIContent("Panel ID"));
+                EditorGUILayout.PropertyField(panelName, new GUIContent("名称"));
+                EditorGUILayout.PropertyField(prefab, new GUIContent("预制体"));
+            });
+
+            // 显示设置
+            DrawSection("显示设置", () =>
+            {
+                EditorGUILayout.PropertyField(layer, new GUIContent("层级"));
+                var noStretch = !stretchToFit.boolValue;
+                noStretch = EditorGUILayout.Toggle(new GUIContent("不拉伸全屏"), noStretch);
+                stretchToFit.boolValue = !noStretch;
+                EditorGUILayout.PropertyField(isModal, new GUIContent("模态遮罩"));
+                EditorGUILayout.PropertyField(keepInstanceOnHide, new GUIContent("隐藏时缓存"));
+                EditorGUILayout.PropertyField(siblingIndex, new GUIContent("排序索引"));
+            });
         }
+
+        EditorGUILayout.EndVertical();
+        EditorGUILayout.Space(2);
+    }
+
+    private void DrawSection(string title, System.Action drawContent)
+    {
+        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+
+        var rect = EditorGUILayout.BeginHorizontal();
+        EditorGUI.DrawRect(new Rect(rect.x + 4, rect.y + 3, rect.width - 8, 1f), new Color(0.3f, 0.3f, 0.3f, 0.3f));
+        EditorGUILayout.EndHorizontal();
+
+        EditorGUILayout.LabelField(title, subtitleStyle);
+        EditorGUI.indentLevel++;
+        drawContent();
+        EditorGUI.indentLevel--;
 
         EditorGUILayout.EndVertical();
     }

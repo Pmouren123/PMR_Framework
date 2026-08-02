@@ -105,6 +105,12 @@ namespace PMR
             provider.Delete(key);
         }
 
+        /// <summary>删除 (指定后端)</summary>
+        public void Delete(string key, StorageBackend backend)
+        {
+            GetOrCreateProvider(backend).Delete(key);
+        }
+
         /// <summary>是否存在</summary>
         public bool Exists(string key)
         {
@@ -150,7 +156,7 @@ namespace PMR
             return p;
         }
 
-        private string GetStoragePath()
+        public string GetStoragePath()
         {
             var setting = PMR_Framework.Instance.Setting;
             return string.IsNullOrWhiteSpace(setting.storagePath)

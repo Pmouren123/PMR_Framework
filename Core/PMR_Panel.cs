@@ -84,6 +84,7 @@ public class PMR_PanelEntry
     [Header("UIKit")]
     [SerializeField] private PMR.PMR_PanelLayer layer = PMR.PMR_PanelLayer.Normal;
     [Tooltip("开启后打开面板时自动生成半透明遮罩, 阻止点击下层面板")] [SerializeField] private bool isModal;
+    [Tooltip("是否拉伸到全屏(关掉则保持预制体原始大小)")] [SerializeField] private bool stretchToFit = true;
 
     public PMR_PanelEntry(string panelId, GameObject prefab)
         : this(panelId, prefab == null ? panelId : prefab.name, prefab)
@@ -116,6 +117,7 @@ public class PMR_PanelEntry
     public int SiblingIndex => siblingIndex;
     public PMR.PMR_PanelLayer Layer => layer;
     public bool IsModal => isModal;
+    public bool StretchToFit => stretchToFit;
 
     public void SetPrefab(GameObject value)
     {

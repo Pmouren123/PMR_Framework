@@ -1,10 +1,11 @@
 using System;
 using System.IO;
+using System.Runtime.Serialization.Formatters.Binary;
 using UnityEngine;
 
 namespace PMR
 {
-    /// <summary>二进制文件存储: 体积小, 不可读, 适合存档防篡改</summary>
+    /// <summary>二进制文件存储: 使用 BinaryFormatter 序列化, 体积小, 不可读, 适合存档防篡改</summary>
     public class PMR_Storage_Binary : IPMR_StorageProvider
     {
         private readonly string basePath;
@@ -26,9 +27,9 @@ namespace PMR
 
             try
             {
-                var json = JsonUtility.ToJson(data, false);
-                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-                File.WriteAllBytes(path, bytes);
+                using var stream = new FileStream(path, FileMode.Create);
+                var formatter = new BinaryFormatter();
+                formatter.Serialize(stream, data);
             }
             catch (Exception e)
             {
@@ -44,9 +45,9 @@ namespace PMR
 
             try
             {
-                var bytes = File.ReadAllBytes(path);
-                var json = System.Text.Encoding.UTF8.GetString(bytes);
-                data = JsonUtility.FromJson<T>(json);
+                using var stream = new FileStream(path, FileMode.Open);
+                var formatter = new BinaryFormatter();
+                data = (T)formatter.Deserialize(stream);
                 return true;
             }
             catch (Exception e)

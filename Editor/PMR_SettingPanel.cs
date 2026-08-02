@@ -263,7 +263,32 @@ public class PMR_SettingPanel : EditorWindow
         if (enabled)
         {
             EditorGUILayout.Space(4);
-            DrawProp("storagePath", "存储路径", "默认 Application.persistentDataPath/PMR_Saves");
+
+            var pathProp = serializedSetting.FindProperty("storagePath");
+            var defaultPath = System.IO.Path.Combine(UnityEngine.Application.persistentDataPath, "PMR_Saves");
+            var currentValue = pathProp?.stringValue ?? "";
+            var resolvedPath = string.IsNullOrWhiteSpace(currentValue) ? defaultPath : currentValue;
+
+            // 输入框
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField(new GUIContent("存储路径", "默认 Application.persistentDataPath/PMR_Saves"), GUILayout.Width(110));
+            pathProp.stringValue = EditorGUILayout.TextField(pathProp.stringValue);
+            EditorGUILayout.EndHorizontal();
+
+            if (string.IsNullOrWhiteSpace(currentValue))
+                EditorGUILayout.LabelField($"<color=#888>  默认路径: {defaultPath}</color>", _subLabelStyle);
+
+            // 当前路径 + 打开按钮
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField($"当前路径: {resolvedPath}", _subLabelStyle);
+            if (GUILayout.Button("打开文件夹", GUILayout.Width(80)))
+            {
+                if (!System.IO.Directory.Exists(resolvedPath))
+                    System.IO.Directory.CreateDirectory(resolvedPath);
+                var fullPath = System.IO.Path.GetFullPath(resolvedPath);
+                System.Diagnostics.Process.Start("explorer.exe", $"\"{fullPath}\"");
+            }
+            EditorGUILayout.EndHorizontal();
         }
     }
 
