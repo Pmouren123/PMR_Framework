@@ -35,7 +35,7 @@ namespace PMR
         {
             _rb = GetComponent<Rigidbody2D>();
             if (_rb != null)
-                _rb.isKinematic = true;
+                _rb.bodyType = RigidbodyType2D.Kinematic;
         }
 
         protected override void LocalFixedUpdate()

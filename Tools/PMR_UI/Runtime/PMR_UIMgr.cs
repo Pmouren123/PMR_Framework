@@ -163,12 +163,8 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         if (!activePanels.TryGetValue(panelId, out GameObject instance) || instance == null)
         {
-            // 回退: 查找场景中已有的 PMR_UIPanel 实例
-            instance = FindScenePanelInstance(panelId);
-            if (instance == null)
-                return false;
-            // 将场景中的实例注册到 activePanels, 确保后续 HidePanelInternal 能找到
-            activePanels[panelId] = instance;
+            activePanels.Remove(panelId);
+            return false;
         }
 
         StopFade(panelId);
@@ -481,18 +477,6 @@ public class PMR_UIMgr : PMR_BaseSystem
         return true;
     }
 
-    /// <summary>在场景中查找匹配 panelId 的 PMR_UIPanel 实例</summary>
-    private GameObject FindScenePanelInstance(string panelId)
-    {
-        var allPanels = FindObjectsByType<PMR_UIPanel>(FindObjectsSortMode.None);
-        for (int i = 0; i < allPanels.Length; i++)
-        {
-            if (allPanels[i] != null && string.Equals(allPanels[i].PanelId, panelId, StringComparison.Ordinal))
-                return allPanels[i].gameObject;
-        }
-        return null;
-    }
-
     #endregion
 
     #region Registry
@@ -576,6 +560,7 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         Canvas canvas = canvasObject.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 99;
         mainCanvas = canvas;
 
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
