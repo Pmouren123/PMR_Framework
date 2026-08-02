@@ -20,6 +20,9 @@ public class PMR_UIMgr : PMR_BaseSystem
     /// <summary>独立 Overlay Canvas，不受场景 Canvas 缩放影响</summary>
     private Canvas overlayCanvas;
 
+    /// <summary>框架主 Canvas 引用</summary>
+    private Canvas mainCanvas;
+
     /// <summary>挂载在 Overlay Canvas 上的面板 ID 集合</summary>
     private readonly HashSet<string> overlayPanelIds = new HashSet<string>();
 
@@ -112,6 +115,11 @@ public class PMR_UIMgr : PMR_BaseSystem
 
     public bool ShowPanel(string panelName, Action onComplete = null)
     {
+        return ShowPanel(panelName, null, onComplete);
+    }
+
+    public bool ShowPanel(string panelName, string sceneName, Action onComplete = null)
+    {
         if (!TryResolvePanel(panelName, out string panelId, out _))
         {
             Debug.LogWarning($"[PMR_UIMgr] 显示面板失败：面板 '{panelName}' 未注册。");
@@ -119,7 +127,7 @@ public class PMR_UIMgr : PMR_BaseSystem
         }
 
         StopFade(panelId);
-        if (!ShowPanelInternal(panelId, out GameObject instance, out _))
+        if (!ShowPanelInternal(panelId, sceneName, out GameObject instance, out _))
         {
             return false;
         }
@@ -209,6 +217,11 @@ public class PMR_UIMgr : PMR_BaseSystem
 
     private bool ShowPanelInternal(string panelId, out GameObject instance, out PMR_PanelEntry panel)
     {
+        return ShowPanelInternal(panelId, null, out instance, out panel);
+    }
+
+    private bool ShowPanelInternal(string panelId, string sceneName, out GameObject instance, out PMR_PanelEntry panel)
+    {
         instance = null;
         panel = null;
 
@@ -224,7 +237,7 @@ public class PMR_UIMgr : PMR_BaseSystem
             return false;
         }
 
-        RectTransform root = ResolveRoot();
+        RectTransform root = ResolveRoot(sceneName);
         if (root == null)
         {
             Debug.LogWarning($"[PMR_UIMgr] 显示面板失败：当前场景没有可用的 Canvas。");
@@ -545,25 +558,25 @@ public class PMR_UIMgr : PMR_BaseSystem
 
     #region Canvas
 
-    private RectTransform ResolveRoot()
+    private RectTransform ResolveRoot(string sceneName = null)
     {
-        Canvas existingCanvas = FindActiveSceneCanvas();
-        if (existingCanvas != null)
+        if (mainCanvas != null)
         {
-            return existingCanvas.transform as RectTransform;
+            if (!string.IsNullOrEmpty(sceneName))
+                MoveToScene(mainCanvas.gameObject, sceneName);
+            return mainCanvas.transform as RectTransform;
         }
 
         var inv = Inventory;
         if (!inv.createCanvasIfMissing)
-        {
             return null;
-        }
 
         GameObject canvasObject = new GameObject("PMR_UICanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        MoveToActiveScene(canvasObject);
+        MoveToScene(canvasObject, sceneName);
 
         Canvas canvas = canvasObject.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        mainCanvas = canvas;
 
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -577,10 +590,24 @@ public class PMR_UIMgr : PMR_BaseSystem
 #endif
         {
             GameObject eventSystem = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
-            MoveToActiveScene(eventSystem);
+            MoveToScene(eventSystem, sceneName);
         }
 
         return canvasObject.transform as RectTransform;
+    }
+
+    private static void MoveToScene(GameObject target, string sceneName)
+    {
+        if (!string.IsNullOrEmpty(sceneName))
+        {
+            Scene scene = SceneManager.GetSceneByName(sceneName);
+            if (scene.isLoaded)
+            {
+                SceneManager.MoveGameObjectToScene(target, scene);
+                return;
+            }
+        }
+        MoveToActiveScene(target);
     }
 
     private static Canvas FindActiveSceneCanvas()
@@ -657,6 +684,24 @@ public class PMR_UIMgr : PMR_BaseSystem
 
         target.SetSiblingIndex(Mathf.Min(siblingIndex, target.parent.childCount - 1));
     }
+
+    #endregion
+
+    #region Static API
+
+    private static PMR_UIMgr Instance => PMR_Framework.GetSystem<PMR_UIMgr>();
+
+    /// <summary>显示面板</summary>
+    public static void Show(string panelId) => Instance?.ShowPanel(panelId);
+
+    /// <summary>在指定场景显示面板</summary>
+    public static void Show(string panelId, string sceneName) => Instance?.ShowPanel(panelId, sceneName);
+
+    /// <summary>隐藏面板</summary>
+    public static void Hide(string panelId) => Instance?.HidePanel(panelId);
+
+    /// <summary>面板是否可见</summary>
+    public static bool IsVisible(string panelId) => Instance != null && Instance.IsPanelVisible(panelId);
 
     #endregion
 }

@@ -80,7 +80,9 @@ public class PMR_UIKitMgr : PMR_BaseSystem
         var canvas = go.AddComponent<Canvas>();
         canvas.overrideSorting = true;
         canvas.sortingOrder = sortOrder;
-        go.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        var scaler = go.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
         go.AddComponent<GraphicRaycaster>();
         var rect = go.GetComponent<RectTransform>();
         rect.anchorMin = Vector2.zero;

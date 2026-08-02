@@ -43,7 +43,7 @@ namespace PMR
             if (_rb == null) return;
             if (_rb.IsSleeping()) return;
 
-            _state.velocity = _rb.velocity;
+            _state.velocity = _rb.linearVelocity;
             _state.angularVelocity = _rb.angularVelocity;
 
             _calibrateTimer += Time.fixedDeltaTime;
@@ -76,7 +76,7 @@ namespace PMR
         {
             if (_rb == null) return;
 
-            _rb.velocity = remoteState.velocity;
+            _rb.linearVelocity = remoteState.velocity;
             _rb.angularVelocity = remoteState.angularVelocity;
 
             if (remoteState.position != Vector3.zero)
