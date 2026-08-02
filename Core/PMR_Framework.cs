@@ -37,6 +37,7 @@ namespace PMR
         protected override void Awake()
         {
             base.Awake();
+            DontDestroyOnLoad(gameObject);
 
             SceneManager.sceneLoaded += OnSceneLoaded;
             SceneManager.sceneUnloaded += OnSceneUnloaded;
@@ -85,6 +86,7 @@ namespace PMR
             var go = new GameObject(typeof(T).Name);
             var comp = go.AddComponent<T>();
             go.transform.SetParent(transform);
+            systemMgr.RegisterSystem(comp);
             comp.InitSystem();
             PMR_ColorDebug.Info($"[PMR] 自动创建 {typeof(T).Name}");
         }
