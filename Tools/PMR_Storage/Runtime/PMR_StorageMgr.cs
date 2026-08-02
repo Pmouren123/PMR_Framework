@@ -112,6 +112,12 @@ namespace PMR
             return provider.Exists(key);
         }
 
+        /// <summary>是否存在 (指定后端)</summary>
+        public bool Exists(string key, StorageBackend backend)
+        {
+            return GetOrCreateProvider(backend).Exists(key);
+        }
+
         /// <summary>清除所有数据</summary>
         public void ClearAll()
         {
