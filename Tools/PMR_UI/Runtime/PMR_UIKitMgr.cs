@@ -27,8 +27,8 @@ public class PMR_UIKitMgr : PMR_BaseSystem
     private readonly Dictionary<string, PMR_BasePanel> activePanels = new Dictionary<string, PMR_BasePanel>();
     private readonly Dictionary<PMR_PanelLayer, Stack<PMR_BasePanel>> panelStack = new Dictionary<PMR_PanelLayer, Stack<PMR_BasePanel>>();
 
-    // 面板对象池: panelId -> 空闲实例队列
-    private readonly Dictionary<string, Queue<PMR_BasePanel>> panelPool = new Dictionary<string, Queue<PMR_BasePanel>>();
+    // 面板对象池: panelId -> LRU 缓存(按闲置时间淘汰)
+    private readonly Dictionary<string, PMR_LRUCache<PMR_BasePanel, bool>> panelPool = new Dictionary<string, PMR_LRUCache<PMR_BasePanel, bool>>();
 
     public PMR_Panel PanelDatabase => panelDatabase;
     public int RegisteredCount => registeredPanels.Count;
@@ -294,11 +294,16 @@ public class PMR_UIKitMgr : PMR_BaseSystem
 
     private PMR_BasePanel GetFromPool(string panelId)
     {
-        if (!panelPool.TryGetValue(panelId, out var queue) || queue.Count == 0)
+        if (!panelPool.TryGetValue(panelId, out var cache) || cache.Count == 0)
             return null;
 
-        var panel = queue.Dequeue();
-        panel.gameObject.SetActive(true);
+        // 从 LRU 中取任意一个空闲面板
+        var panel = cache.TakeAnyKey();
+        if (panel != null)
+        {
+            cache.Remove(panel);
+            panel.gameObject.SetActive(true);
+        }
         return panel;
     }
 
@@ -308,20 +313,16 @@ public class PMR_UIKitMgr : PMR_BaseSystem
 
         panel.gameObject.SetActive(false);
 
-        if (!panelPool.TryGetValue(panelId, out var queue))
+        if (!panelPool.TryGetValue(panelId, out var cache))
         {
-            queue = new Queue<PMR_BasePanel>(panelPoolMaxSize);
-            panelPool[panelId] = queue;
+            cache = new PMR_LRUCache<PMR_BasePanel, bool>(panelPoolMaxSize);
+            panelPool[panelId] = cache;
         }
 
-        if (queue.Count < panelPoolMaxSize)
-        {
-            queue.Enqueue(panel);
-        }
-        else
-        {
-            Destroy(panel.gameObject);
-        }
+        // LRU: 满时自动淘汰最久未使用的面板
+        var evicted = cache.PutAndGetEvicted(panel, true);
+        if (evicted != null && evicted.gameObject != null)
+            Destroy(evicted.gameObject);
     }
 
     /// <summary>清理面板对象池</summary>
@@ -329,10 +330,15 @@ public class PMR_UIKitMgr : PMR_BaseSystem
     {
         foreach (var kv in panelPool)
         {
-            while (kv.Value.Count > 0)
+            var cache = kv.Value;
+            while (cache.Count > 0)
             {
-                var panel = kv.Value.Dequeue();
-                if (panel != null) Destroy(panel.gameObject);
+                var panel = cache.TakeAnyKey();
+                if (panel != null)
+                {
+                    cache.Remove(panel);
+                    if (panel.gameObject != null) Destroy(panel.gameObject);
+                }
             }
         }
         panelPool.Clear();
@@ -341,7 +347,7 @@ public class PMR_UIKitMgr : PMR_BaseSystem
     /// <summary>获取指定面板的对象池数量</summary>
     public int GetPoolCount(string panelId)
     {
-        return panelPool.TryGetValue(panelId, out var q) ? q.Count : 0;
+        return panelPool.TryGetValue(panelId, out var c) ? c.Count : 0;
     }
 
     #endregion

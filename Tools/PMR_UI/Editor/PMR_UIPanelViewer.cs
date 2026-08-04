@@ -48,27 +48,27 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
     {
         if (titleStyle == null)
         {
+            var labelColor = EditorStyles.label.normal.textColor;
             titleStyle = new GUIStyle(EditorStyles.boldLabel)
             {
                 fontSize = 14,
                 richText = true,
-                alignment = TextAnchor.MiddleLeft
+                normal = { textColor = labelColor },
             };
             subtitleStyle = new GUIStyle(EditorStyles.miniLabel)
             {
-                richText = true,
-                alignment = TextAnchor.MiddleLeft
+                normal = { textColor = labelColor },
             };
             cardHeaderStyle = new GUIStyle(EditorStyles.boldLabel)
             {
                 fontSize = 12,
-                richText = true,
-                padding = new RectOffset(8, 8, 6, 4)
+                normal = { textColor = labelColor },
+                padding = new RectOffset(8, 8, 6, 4),
             };
             sectionStyle = new GUIStyle(EditorStyles.helpBox)
             {
                 padding = new RectOffset(10, 10, 8, 8),
-                margin = new RectOffset(4, 4, 2, 6)
+                margin = new RectOffset(4, 4, 2, 6),
             };
         }
     }
@@ -194,7 +194,7 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
 
         string foldIcon = isCollapsed ? "►" : "▼";
         string displayName = string.IsNullOrEmpty(panelName.stringValue) ? pid : panelName.stringValue;
-        if (GUILayout.Button($"{foldIcon} #{index}  {displayName}  <color=#888>({pid})</color>", cardHeaderStyle))
+        if (GUILayout.Button($"{foldIcon} #{index}  {displayName}  ({pid})", cardHeaderStyle))
         {
             isCollapsed = !isCollapsed;
             settings?.SetCollapsed(pid, isCollapsed);
@@ -317,6 +317,7 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
             return false;
         }
 
+        Undo.RecordObject(database, "Remove Panel Entry");
         panels.DeleteArrayElementAtIndex(index);
         serializedDatabase.ApplyModifiedProperties();
         EditorUtility.SetDirty(database);
@@ -360,6 +361,7 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
             return;
         }
 
+        Undo.RecordObject(database, "Update Panel Prefab");
         prefab.objectReferenceValue = updatedPrefab;
         panelName.stringValue = source.name;
         serializedDatabase.ApplyModifiedProperties();

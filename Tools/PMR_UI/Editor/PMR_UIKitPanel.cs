@@ -9,7 +9,11 @@ using UnityEngine;
 public class PMR_UIKitPanel : EditorWindow
 {
     private GUIStyle titleStyle;
-    private GUIStyle TitleStyle => titleStyle ?? (titleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true });
+    private GUIStyle TitleStyle => titleStyle ?? (titleStyle = new GUIStyle(EditorStyles.boldLabel)
+    {
+        richText = true,
+        normal = { textColor = EditorStyles.label.normal.textColor },
+    });
 
     private GameObject targetPrefab;
     private string className = "MyPanel";

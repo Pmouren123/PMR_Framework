@@ -58,6 +58,7 @@ public static class PMR_UIMenu
 
             WarnIfPanelNameConflict(database, target.name, prefab);
 
+            Undo.RecordObject(database, "Register Panel");
             if (!database.RegisterOrUpdate(new PMR_PanelEntry(panelId, target.name, prefab)))
             {
                 RollbackCreatedPrefab(createdPrefabPath, database, panelId);
