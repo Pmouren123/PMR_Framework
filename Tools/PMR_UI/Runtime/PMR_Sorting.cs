@@ -75,9 +75,21 @@ public class PMR_Sorting : MonoBehaviour
     {
         order = Mathf.Max(0, order);
         CacheComponents();
-        ApplySorting();
 #if UNITY_EDITOR
+        // SetAsLastSibling 不能在 OnValidate 中调用, 延迟到下一帧
+        if (!Application.isPlaying)
+        {
+            var self = this;
+            UnityEditor.EditorApplication.delayCall += () =>
+            {
+                if (self != null) self.ApplySorting();
+            };
+        }
+        else
+            ApplySorting();
         RepaintToolWindow();
+#else
+        ApplySorting();
 #endif
     }
 

@@ -44,6 +44,7 @@ namespace PMR_Base
             {
                 Debug.LogWarning($"[{typeof(T).Name}] 重复实例，销毁多余的。");
                 Destroy(gameObject);
+                return; // 阻止子类 Awake 继续执行
             }
         }
         

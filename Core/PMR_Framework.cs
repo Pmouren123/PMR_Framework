@@ -37,6 +37,10 @@ namespace PMR
         protected override void Awake()
         {
             base.Awake();
+
+            // 重复实例已被 base.Awake() 销毁，跳过后续初始化
+            if (Instance != this) return;
+
             DontDestroyOnLoad(gameObject);
 
             SceneManager.sceneLoaded += OnSceneLoaded;
