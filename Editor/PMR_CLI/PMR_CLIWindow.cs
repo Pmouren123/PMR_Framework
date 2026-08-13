@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using PMR;
 using PMR_Model;
 using PMR_System;
@@ -33,6 +35,9 @@ namespace PMR_CLI
     private readonly Dictionary<string, CommandHandler> commands = new Dictionary<string, CommandHandler>();
 
     private readonly List<ConsoleEntry> consoleBuffer = new List<ConsoleEntry>();
+    private readonly Queue<string> cmdOutputQueue = new Queue<string>();
+    private Process cmdProcess;
+    private bool cmdRunning;
 
     // 美化样式
     private GUIStyle _terminalStyle;
@@ -89,6 +94,23 @@ namespace PMR_CLI
             s_externalCommands.RemoveAll(c => c.name == name);
         }
 
+        public static int RunBatchCommand(string input, out string output)
+        {
+            var window = CreateInstance<PMR_CLIWindow>();
+            try
+            {
+                window.RegisterCommands();
+                window.MergeExternalCommands();
+                bool success = window.Execute(input);
+                output = window.outputText;
+                return success ? 0 : 1;
+            }
+            finally
+            {
+                DestroyImmediate(window);
+            }
+        }
+
         // 将外部命令合并到实例字典
         private void MergeExternalCommands()
         {
@@ -105,9 +127,33 @@ namespace PMR_CLI
         [MenuItem("PMR_Framework/Tools/CLI 命令行")]
         public static void Open()
         {
+            OpenOrGet();
+        }
+
+        public static PMR_CLIWindow OpenOrGet()
+        {
             var window = GetWindow<PMR_CLIWindow>("PMR CLI");
             window.minSize = new Vector2(500, 350);
             window.Show();
+            return window;
+        }
+
+        public static void RunCommand(string command)
+        {
+            var window = OpenOrGet();
+            window.RunCmdLine(command);
+        }
+
+        public static void RunCommands(IEnumerable<string> commandLines)
+        {
+            if (commandLines == null)
+                return;
+
+            var window = OpenOrGet();
+            foreach (string commandLine in commandLines)
+            {
+                window.RunCmdLine(commandLine);
+            }
         }
 
         private void OnEnable()
@@ -115,11 +161,14 @@ namespace PMR_CLI
             RegisterCommands();
             MergeExternalCommands();
             Application.logMessageReceived += OnConsoleLog;
+            EditorApplication.update += FlushCmdOutput;
+            StartCmd();
             AppendLine("[PMR CLI v" + Version + "] 输入 'help' 查看可用命令");
         }
-
         private void OnDisable()
         {
+            StopCmd();
+            EditorApplication.update -= FlushCmdOutput;
             Application.logMessageReceived -= OnConsoleLog;
         }
 
@@ -159,7 +208,7 @@ namespace PMR_CLI
                 {
                     case KeyCode.Return:
                     case KeyCode.KeypadEnter:
-                        Execute(inputText);
+                        RunCmdLine(inputText);
                         Event.current.Use();
                         break;
                     case KeyCode.UpArrow:
@@ -251,21 +300,15 @@ namespace PMR_CLI
             float x = barRect.x + 4;
             float y = barRect.y + 1;
 
-            if (GUI.Button(new Rect(x, y, btnW, 20), "help", _quickBtnStyle)) Execute("help");
+            if (GUI.Button(new Rect(x, y, btnW, 20), "cls", _quickBtnStyle)) RunCmdLine("cls");
             x += btnW + 2;
-            if (GUI.Button(new Rect(x, y, btnW, 20), "fw", _quickBtnStyle)) Execute("fw");
+            if (GUI.Button(new Rect(x, y, btnW + 24, 20), "cd project", _quickBtnStyle)) RunCmdLine("cd /d \"" + Directory.GetCurrentDirectory() + "\"");
+            x += btnW + 26;
+            if (GUI.Button(new Rect(x, y, btnW, 20), "dir", _quickBtnStyle)) RunCmdLine("dir");
             x += btnW + 2;
-            if (GUI.Button(new Rect(x, y, btnW, 20), "sys", _quickBtnStyle)) Execute("systems");
-            x += btnW + 2;
-            if (GUI.Button(new Rect(x, y, btnW, 20), "scene", _quickBtnStyle)) Execute("scene");
-            x += btnW + 2;
-            if (GUI.Button(new Rect(x, y, btnW, 20), "log", _quickBtnStyle)) Execute("console");
-            x += btnW + 2;
-            if (GUI.Button(new Rect(x, y, btnW, 20), "log err", _quickBtnStyle)) Execute("console error");
-            x += btnW + 2;
-            if (GUI.Button(new Rect(x, y, btnW + 14, 20), "complog", _quickBtnStyle)) Execute("complog error");
-            x += btnW + 16;
-            if (GUI.Button(new Rect(x, y, btnW - 6, 20), "clear", _quickBtnStyle)) Execute("clear");
+            if (GUI.Button(new Rect(x, y, btnW + 36, 20), "dotnet build", _quickBtnStyle)) RunCmdLine("dotnet build PMRFrameworkEditor.csproj");
+            x += btnW + 38;
+            if (GUI.Button(new Rect(x, y, btnW + 8, 20), "restart", _quickBtnStyle)) RestartCmd();
         }
 
         private void DrawTerminal()
@@ -298,7 +341,7 @@ namespace PMR_CLI
 
             var btnRect = new Rect(barRect.x + barRect.width - 46, barRect.y + 2, 40, 20);
             if (GUI.Button(btnRect, "Run", EditorStyles.miniButtonRight))
-                Execute(inputText);
+                RunCmdLine(inputText);
         }
 
         #region Command Registry
@@ -1544,10 +1587,169 @@ namespace PMR_CLI
 
         #region Execution
 
-        private void Execute(string input)
+        private void StartCmd()
+        {
+            if (cmdRunning && cmdProcess != null && !cmdProcess.HasExited)
+                return;
+
+            try
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/Q /K chcp 65001 > nul && cd /d \"" + Directory.GetCurrentDirectory() + "\"",
+                    UseShellExecute = false,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8
+                };
+
+                cmdProcess = new Process
+                {
+                    StartInfo = startInfo,
+                    EnableRaisingEvents = true
+                };
+
+                cmdProcess.OutputDataReceived += OnCmdOutput;
+                cmdProcess.ErrorDataReceived += OnCmdOutput;
+                cmdProcess.Exited += OnCmdExited;
+                cmdProcess.Start();
+                cmdProcess.BeginOutputReadLine();
+                cmdProcess.BeginErrorReadLine();
+                cmdRunning = true;
+
+                EnqueueCmdOutput("[cmd.exe started]");
+            }
+            catch (Exception e)
+            {
+                cmdRunning = false;
+                EnqueueCmdOutput("[cmd.exe failed] " + e.Message);
+            }
+        }
+
+        private void RestartCmd()
+        {
+            StopCmd();
+            outputText = "";
+            StartCmd();
+        }
+
+        private void StopCmd()
+        {
+            if (cmdProcess == null)
+                return;
+
+            try
+            {
+                if (!cmdProcess.HasExited)
+                {
+                    cmdProcess.StandardInput.WriteLine("exit");
+                    cmdProcess.WaitForExit(500);
+                }
+
+                if (!cmdProcess.HasExited)
+                    cmdProcess.Kill();
+            }
+            catch
+            {
+            }
+            finally
+            {
+                cmdProcess.Dispose();
+                cmdProcess = null;
+                cmdRunning = false;
+            }
+        }
+
+        private void RunCmdLine(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return;
+
+            string trimmed = input.Trim();
+
+            if (string.Equals(trimmed, "cls", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "clear", StringComparison.OrdinalIgnoreCase))
+            {
+                outputText = "";
+            }
+            else
+            {
+                AppendLine("> " + trimmed);
+            }
+
+            history.Add(trimmed);
+            historyPos = history.Count;
+            inputText = "";
+
+            if (!cmdRunning || cmdProcess == null || cmdProcess.HasExited)
+                StartCmd();
+
+            if (!cmdRunning || cmdProcess == null)
+                return;
+
+            try
+            {
+                cmdProcess.StandardInput.WriteLine(trimmed);
+                cmdProcess.StandardInput.Flush();
+            }
+            catch (Exception e)
+            {
+                AppendLine("[cmd.exe write failed] " + e.Message);
+                cmdRunning = false;
+            }
+        }
+
+        private void OnCmdOutput(object sender, DataReceivedEventArgs e)
+        {
+            if (e.Data != null)
+                EnqueueCmdOutput(e.Data);
+        }
+
+        private void OnCmdExited(object sender, EventArgs e)
+        {
+            cmdRunning = false;
+            EnqueueCmdOutput("[cmd.exe exited]");
+        }
+
+        private void EnqueueCmdOutput(string line)
+        {
+            lock (cmdOutputQueue)
+            {
+                cmdOutputQueue.Enqueue(line);
+            }
+        }
+
+        private void FlushCmdOutput()
+        {
+            bool changed = false;
+
+            lock (cmdOutputQueue)
+            {
+                while (cmdOutputQueue.Count > 0)
+                {
+                    outputText += cmdOutputQueue.Dequeue() + "\n";
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+                return;
+
+            if (outputText.Length > MaxLogChars)
+                outputText = outputText.Substring(outputText.Length - MaxLogChars);
+
+            scrollToEnd = true;
+            Repaint();
+        }
+
+        private bool Execute(string input)
         {
             string trimmed = input.Trim();
-            if (string.IsNullOrEmpty(trimmed)) return;
+            if (string.IsNullOrEmpty(trimmed)) return true;
 
             AppendLine("> " + trimmed);
 
@@ -1556,7 +1758,7 @@ namespace PMR_CLI
             inputText = "";
 
             string[] parts = ParseArgs(trimmed);
-            if (parts.Length == 0) return;
+            if (parts.Length == 0) return true;
 
             string cmd = parts[0].ToLowerInvariant();
             string[] args = new string[parts.Length - 1];
@@ -1571,11 +1773,15 @@ namespace PMR_CLI
                 catch (Exception e)
                 {
                     AppendLine("[Error] " + e.Message);
+                    return false;
                 }
+
+                return true;
             }
             else
             {
                 AppendLine("未知命令: '" + cmd + "', 输入 'help' 查看可用命令");
+                return false;
             }
         }
 
@@ -1636,7 +1842,8 @@ namespace PMR_CLI
                 outputText = outputText.Substring(outputText.Length - MaxLogChars);
 
             scrollToEnd = true;
-            Repaint();
+            if (this != null)
+                Repaint();
         }
 
         private bool CheckPlayMode(string cmd)

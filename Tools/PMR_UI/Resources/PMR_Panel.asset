@@ -12,4 +12,92 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6607bb44f7342634ebfa5d64f1cd8a81, type: 3}
   m_Name: PMR_Panel
   m_EditorClassIdentifier: 
-  panels: []
+  panels:
+  - panelId: BluePrintPanel
+    panelName: BluePrintPanel
+    prefab: {fileID: 8508860344773629123, guid: 202e4a65da1e4c04793df6f9dc2b0232, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 0
+  - panelId: ESCPanel
+    panelName: ESCPanel
+    prefab: {fileID: 7988413390817483525, guid: f5778eadf5dde3c43851811c02d5976a, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 0
+  - panelId: ItemTooltip
+    panelName: ItemTooltip
+    prefab: {fileID: 8578935296336844011, guid: c3679354d0e8ab443bf7c1cf93b17fc8, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 10
+    isModal: 0
+    stretchToFit: 0
+  - panelId: MessageBox
+    panelName: MessageBox
+    prefab: {fileID: 5165749826952198518, guid: 15d58e4b41171c24aa6b36665dcdfa43, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 20
+    isModal: 0
+    stretchToFit: 0
+  - panelId: RoundEndPanel
+    panelName: RoundEndPanel
+    prefab: {fileID: 7232629124936769105, guid: 2338a223726cb02419d0ae23a35f1b15, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 0
+  - panelId: SavePanel
+    panelName: SavePanel
+    prefab: {fileID: 1928125188366591933, guid: 67716ad0ae32d6a4cb1764c0b0198050, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 0
+  - panelId: SettingsPanel
+    panelName: SettingsPanel
+    prefab: {fileID: 1192715270831618099, guid: 7dcc6b9087c5263418d69be1d514506a, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 0
+  - panelId: ShoppingPanel
+    panelName: ShoppingPanel
+    prefab: {fileID: 3779510663402669506, guid: 6f2da89a3afcbd640adccf3386685ede, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 0
+  - panelId: StartPanel
+    panelName: StartPanel
+    prefab: {fileID: 623174316045367011, guid: 3d947918b5497d34a9bce46328340a52, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 0
+  - panelId: GameItemTooltip
+    panelName: GameItemTooltip
+    prefab: {fileID: 8578935296336844011, guid: f88b9972c70cfe04dad22536a6fd1777, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 10
+    isModal: 0
+    stretchToFit: 0
+  - panelId: OrderPanel
+    panelName: OrderPanel
+    prefab: {fileID: 2587936358641003046, guid: aa61314cf11090d43bee92bb6ab2f391, type: 3}
+    keepInstanceOnHide: 1
+    siblingIndex: -1
+    layer: 0
+    isModal: 0
+    stretchToFit: 1

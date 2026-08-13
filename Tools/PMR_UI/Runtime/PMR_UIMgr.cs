@@ -677,16 +677,16 @@ public class PMR_UIMgr : PMR_BaseSystem
     private static PMR_UIMgr Instance => PMR_Framework.GetSystem<PMR_UIMgr>();
 
     /// <summary>显示面板</summary>
-    public static void Show(string panelId) => Instance?.ShowPanel(panelId);
+    public static void Show(string panelName) => Instance?.ShowPanel(panelName);
 
     /// <summary>在指定场景显示面板</summary>
-    public static void Show(string panelId, string sceneName) => Instance?.ShowPanel(panelId, sceneName);
+    public static void Show(string panelName, string sceneName) => Instance?.ShowPanel(panelName, sceneName);
 
     /// <summary>隐藏面板</summary>
-    public static void Hide(string panelId) => Instance?.HidePanel(panelId);
+    public static void Hide(string panelName) => Instance?.HidePanel(panelName);
 
     /// <summary>面板是否可见</summary>
-    public static bool IsVisible(string panelId) => Instance != null && Instance.IsPanelVisible(panelId);
+    public static bool IsVisible(string panelName) => Instance != null && Instance.IsPanelVisible(panelName);
 
     #endregion
 }

@@ -26,6 +26,7 @@ public static class PMR_UIMenu
 
         string panelId = marker.PanelId;
         marker.SetPanelId(panelId);
+        marker.SetPanelName(target.name);
         EditorUtility.SetDirty(marker);
 
         GameObject prefab = ResolvePrefab(target, out string createdPrefabPath);
@@ -45,6 +46,7 @@ public static class PMR_UIMenu
         }
 
         marker.SetPanelId(panelId);
+        marker.SetPanelName(target.name);
         EditorUtility.SetDirty(marker);
 
         try
@@ -53,6 +55,7 @@ public static class PMR_UIMenu
             if (prefabMarker != null)
             {
                 prefabMarker.SetPanelId(panelId);
+                prefabMarker.SetPanelName(target.name);
                 EditorUtility.SetDirty(prefabMarker);
             }
 

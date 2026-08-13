@@ -4,6 +4,7 @@ using UnityEngine;
 public class PMR_UIPanel : MonoBehaviour
 {
     [SerializeField] private string panelId;
+    [SerializeField] private string panelName;
 
     [Header("淡入淡出")]
     [SerializeField] private bool enableFade = true;
@@ -25,9 +26,27 @@ public class PMR_UIPanel : MonoBehaviour
         }
     }
 
+    public string PanelName
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(panelName))
+            {
+                return panelName;
+            }
+
+            return name;
+        }
+    }
+
     public void SetPanelId(string value)
     {
         panelId = value;
+    }
+
+    public void SetPanelName(string value)
+    {
+        panelName = value;
     }
 
     public bool EnableFade => enableFade;

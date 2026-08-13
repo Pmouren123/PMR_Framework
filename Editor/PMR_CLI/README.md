@@ -1,73 +1,51 @@
 # PMR CLI
 
-编辑器窗口: PMR_Framework > CLI 命令行
-AI 优先通过此 CLI 与 PMR 框架交互.
+## 内嵌 CMD
 
-## 流程
+PMR CLI 窗口会启动一个隐藏的 `cmd.exe` 进程，并把标准输出和标准错误流式显示到终端面板。
 
-1. 改代码前: `cl warn`
-2. 改代码后: `cl` 验证无新增错误
-3. 查询框架: `fw` `pnl` `sys`
-4. 改配置: `setting key value`
+所有命令都会发送到同一个 CMD 进程，所以 `cd`、`set` 等会话状态会一直保留，直到窗口关闭或点击 `restart` 重启终端。
 
-## 命令
+CMD 会话启动时执行 `chcp 65001`，输出读取也使用 UTF-8。
 
-```
-编译
-  cl [error|warn] [N]    Editor.log 编译日志, 默认30条
-日志
-  log [error|warn] [N]   运行时日志, 默认20条
-  lc                     清空日志缓冲
-框架
-  fw                     框架状态
-  sys [filter]           System列表 (PlayMode)
-  mdl [filter]           Model列表 (PlayMode)
-  pnl [filter]           UI Panel列表
-  panel <id>             Panel详情
-配置
-  cfg                    查看全部
-  cfg <k>                查看单项
-  cfg <k> <v>            修改
-  可改项: enableModelMgr enableSystemMgr enableFrameworkEvents enableServerNet enableLocalNet transportMode enableAudio enableStorage storagePath cameraAsChild
-查询
-  scn [N] [filter]       场景层级树+组件参数
-  find <name>            模糊搜索GameObject
-  sel <path>             Project中定位资源
-搭建
-  new <名>               创建空GameObject (选中则作为子对象)
-  cube/sphere/plane/capsule/cyl/quad <名>  创建基元
-  del <名>               删除
-  mv <A> <B>             A移到B下
-  setpos <名> <x> <y> <z>    世界坐标
-  setrot <名> <x> <y> <z>    Euler旋转
-  setscale <名> <x> <y> <z>  本地缩放
-  addcomp <名> <类型>        添加组件 (如 BoxCollider, Rigidbody)
-  setprop <名> <组件> <字段> <值>  设置属性
-  save                   保存场景
-其他
-  ?                      帮助
-  cls                    清屏
-  ver                    版本
+工具栏快捷命令：
+
+```bat
+cls
+cd project
+dir
+dotnet build
+restart
 ```
 
-## 搭建示例
+## 外部调用
 
-```
-cube Floor
-setscale Floor 10 0.1 10
-setpos Floor 0 0 0
-cube Wall
-setpos Wall 0 2 -5
-setscale Wall 10 4 0.5
-sphere Ball
-setpos Ball 0 2 0
-addcomp Ball Rigidbody
-save
-```
-
-## 扩展接口
+其他 Editor 脚本可以直接打开 PMR CLI，并把终端命令发送到这个窗口里的同一个 CMD 会话：
 
 ```csharp
-PMR_CLIWindow.RegisterCommand("mypanel", "说明", args => { ... });
+using PMR_CLI;
+
+PMR_CLIWindow.OpenOrGet();
+PMR_CLIWindow.RunCommand("dir");
+PMR_CLIWindow.RunCommand("dotnet build PMRFrameworkEditor.csproj");
+PMR_CLIWindow.RunCommands(new[]
+{
+    "cd /d \"E:\\UnityProject\\PF\"",
+    "dir"
+});
+```
+
+命令会原样发送，不会对 `codex` 或其他可执行文件名做特殊改写。
+
+编辑器窗口路径：`PMR_Framework > Tools > CLI 命令行`
+
+## 原有 PMR 命令
+
+窗口仍保留原来的 PMR 伪命令注册接口：
+
+```csharp
+PMR_CLIWindow.RegisterCommand("mypanel", "说明", args => { });
 PMR_CLIWindow.UnregisterCommand("mypanel");
 ```
+
+这些接口用于扩展 PMR CLI 内部命令；需要执行真实终端命令时，请使用 `RunCommand` 或 `RunCommands`。
