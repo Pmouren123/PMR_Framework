@@ -1,0 +1,100 @@
+# PMR Editor Toolkit API
+
+Source is authoritative:
+
+- [`PMR_InspectorGUI.cs`](../../../Editor/Toolkit/PMR_InspectorGUI.cs)
+- [`PMR_SearchTreeNode.cs`](../../../Editor/Toolkit/PMR_SearchTreeNode.cs)
+- [`PMR_SearchTreeEditorWindow.cs`](../../../Editor/Toolkit/PMR_SearchTreeEditorWindow.cs)
+
+## Inspector Controls
+
+Import `PMR.Editor` from an editor assembly.
+
+```csharp
+private int selectedTab;
+private int breadcrumbLevel;
+private bool primaryExpanded = true;
+
+public override void OnInspectorGUI()
+{
+    selectedTab = PMR_InspectorGUI.TabBar(selectedTab, "General", "Advanced");
+    breadcrumbLevel = PMR_InspectorGUI.BreadcrumbBar(
+        breadcrumbLevel, "Database", "Category", "Item");
+
+    primaryExpanded = PMR_InspectorGUI.SectionBar(
+        primaryExpanded,
+        "Settings",
+        PMR_InspectorSectionLevel.Primary,
+        "Ready");
+
+    if (primaryExpanded)
+        DrawDefaultInspector();
+}
+```
+
+Use `PMR_InspectorTab` when a tab needs an icon, tooltip, or disabled state. `TabBar` also accepts an integer or enum `SerializedProperty`, and has a Rect overload for `PropertyDrawer.OnGUI`.
+
+Section levels are `Primary`, `Secondary`, and `Tertiary`. They add indentation and distinct accent colors; callers own the content and expanded-state field.
+
+## Search Tree Window
+
+The common case is a ScriptableObject asset browser. Asset GUIDs make stable node keys.
+
+```csharp
+using System.Collections.Generic;
+using PMR.Editor;
+using UnityEditor;
+
+public sealed class WeaponDataWindow : PMR_SearchTreeEditorWindow<WeaponData>
+{
+    [MenuItem("PMR_Framework/Data/Weapons")]
+    private static void Open() => GetWindow<WeaponDataWindow>("Weapons");
+
+    protected override IEnumerable<PMR_SearchTreeNode<WeaponData>> BuildTree()
+    {
+        var root = PMR_SearchTreeNode<WeaponData>.Group("weapons", "Weapons");
+
+        foreach (string guid in AssetDatabase.FindAssets("t:WeaponData"))
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            WeaponData asset = AssetDatabase.LoadAssetAtPath<WeaponData>(path);
+            if (asset == null) continue;
+
+            var node = PMR_SearchTreeNode<WeaponData>.Item(guid, asset.name, asset);
+            node.SearchText = path;
+            root.Add(node);
+        }
+
+        yield return root;
+    }
+}
+```
+
+The base window provides:
+
+- toolbar search over display name, search text, and stable key;
+- typed tree selection with expansion state;
+- draggable left/right splitter;
+- automatic normal Inspector rendering for `UnityEngine.Object` values;
+- refresh, locate, double-click, context-menu, create, and delete hooks;
+- project-change and Undo reload handling.
+
+## Extension Hooks
+
+Override only the behavior the window owns:
+
+- `DrawItemEditor(T item)` for non-Unity data or a specialized detail form.
+- `DrawGroupEditor(node)` for group summaries.
+- `DrawDetailsToolbar(node)` for right-toolbar actions.
+- `OnNodeSelected(node)` and `OnItemDoubleClicked(item)` for navigation behavior.
+- `CanCreateItem` plus `CreateItem` for creation.
+- `CanDeleteItem`, `ConfirmDeleteItem`, and `DeleteItem` for deletion.
+- `BuildItemContextMenu` for domain-specific commands.
+
+Creation and deletion hooks do not mutate anything by default. A derived asset window should use Unity Undo where supported, resolve exact asset paths, save through `AssetDatabase`, then rely on the base class reload.
+
+## Lifecycle
+
+`OnEnable`, `OnDisable`, and `OnGUI` are virtual Unity messages. When overriding one, call its base method so tree subscriptions, cached editors, project-change reloads, and drawing remain active.
+
+Keep `BuildTree` deterministic and free of mutations. The base class hashes each full node-key path to an integer ID, so stable keys preserve selection even when labels or sort order change.

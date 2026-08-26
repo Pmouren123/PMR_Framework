@@ -126,43 +126,48 @@ namespace PMR
 
         public static T GetSystem<T>() where T : class, ISystem
         {
-            if (Instance.systemMgr == null)
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.systemMgr == null)
                 return null;
-            return Instance.systemMgr.GetSystem<T>();
+            return framework.systemMgr.GetSystem<T>();
         }
 
         public static bool TryGetSystem<T>(out T system) where T : class, ISystem
         {
-            if (Instance.systemMgr == null)
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.systemMgr == null)
             {
                 system = null;
                 return false;
             }
-            return Instance.systemMgr.TryGetSystem(out system);
+            return framework.systemMgr.TryGetSystem(out system);
         }
 
         public static T GetModel<T>() where T : class
         {
-            if (Instance.modelMgr == null)
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.modelMgr == null)
                 return null;
-            return Instance.modelMgr.GetModel<T>();
+            return framework.modelMgr.GetModel<T>();
         }
 
         public static bool TryGetModel<T>(out T model) where T : class
         {
-            if (Instance.modelMgr == null)
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.modelMgr == null)
             {
                 model = null;
                 return false;
             }
-            return Instance.modelMgr.TryGetModel(out model);
+            return framework.modelMgr.TryGetModel(out model);
         }
 
         public static T GetOrCreateModel<T>() where T : class
         {
-            if (Instance.modelMgr == null)
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.modelMgr == null)
                 return null;
-            return Instance.modelMgr.GetOrCreateModel<T>();
+            return framework.modelMgr.GetOrCreateModel<T>();
         }
 
         #endregion

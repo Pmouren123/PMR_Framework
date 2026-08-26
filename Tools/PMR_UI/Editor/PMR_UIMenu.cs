@@ -178,9 +178,9 @@ public static class PMR_UIMenu
 
     private static PMR_Panel EnsureDatabase()
     {
-        EnsureFolder(PMR_UIEditorPaths.ToolRoot);
+        EnsureFolder(PMR_UIEditorPaths.ProjectDataRoot);
 
-        PMR_Panel database = AssetDatabase.LoadAssetAtPath<PMR_Panel>(PMR_UIEditorPaths.DatabasePath);
+        PMR_Panel database = PMR_UIEditorPaths.FindPanelDatabase();
         if (database != null)
         {
             return database;

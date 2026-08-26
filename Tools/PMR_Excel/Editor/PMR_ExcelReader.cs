@@ -13,50 +13,15 @@ namespace PMR.Editor
         /// <summary>获取xlsx中所有Sheet名称</summary>
         public static string[] GetSheetNames(string filePath)
         {
-            using (var archive = ZipFile.OpenRead(filePath))
-            {
-                var workbookEntry = archive.GetEntry("xl/workbook.xml");
-                if (workbookEntry == null)
-                    throw new Exception("无效的xlsx文件: 缺少xl/workbook.xml");
-
-                using (var stream = workbookEntry.Open())
-                {
-                    var doc = new XmlDocument();
-                    doc.Load(stream);
-                    var ns = new XmlNamespaceManager(doc.NameTable);
-                    ns.AddNamespace("ns", "http://schemas.openxmlformats.org/spreadsheetml/2006/main");
-                    ns.AddNamespace("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships");
-
-                    var sheetNodes = doc.SelectNodes("//ns:sheets/ns:sheet", ns);
-                    var names = new List<string>();
-                    foreach (XmlNode node in sheetNodes)
-                        names.Add(node.Attributes["name"].Value);
-                    return names.ToArray();
-                }
-            }
+            return PMR_ExcelFile.Read(filePath).Sheets.Select(sheet => sheet.Name).ToArray();
         }
 
         /// <summary>读取指定Sheet的所有行数据</summary>
         public static List<List<string>> ReadSheet(string filePath, string sheetName)
         {
-            using (var archive = ZipFile.OpenRead(filePath))
-            {
-                // 1. 读取sharedStrings (共享字符串表)
-                var sharedStrings = ReadSharedStrings(archive);
-
-                // 2. 找到目标Sheet的索引
-                int sheetIndex = GetSheetIndex(archive, sheetName);
-                if (sheetIndex < 0)
-                    throw new Exception($"Sheet '{sheetName}' 不存在");
-
-                // 3. 读取sheet数据
-                string sheetPath = $"xl/worksheets/sheet{sheetIndex + 1}.xml";
-                var sheetEntry = archive.GetEntry(sheetPath);
-                if (sheetEntry == null)
-                    throw new Exception($"Sheet文件不存在: {sheetPath}");
-
-                return ParseSheetData(sheetEntry, sharedStrings);
-            }
+            var sheet = PMR_ExcelFile.Read(filePath).GetSheet(sheetName);
+            if (sheet == null) throw new Exception($"Sheet '{sheetName}' does not exist.");
+            return sheet.Rows.Select(row => row.ToList()).ToList();
         }
 
         private static List<string> ReadSharedStrings(ZipArchive archive)

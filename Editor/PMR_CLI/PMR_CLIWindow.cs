@@ -1856,7 +1856,13 @@ namespace PMR_CLI
         private static PMR_Panel LoadPanelDatabase()
         {
             var db = AssetDatabase.LoadAssetAtPath<PMR_Panel>(
-                "Assets/pmr_-framework/Tools/PMR_UI/Resources/PMR_Panel.asset");
+                "Assets/PMRProjectSettings/UI/PMR_Panel.asset");
+
+            if (db == null)
+            {
+                db = AssetDatabase.LoadAssetAtPath<PMR_Panel>(
+                    "Assets/pmr_-framework/Tools/PMR_UI/Resources/PMR_Panel.asset");
+            }
 
             if (db == null)
             {

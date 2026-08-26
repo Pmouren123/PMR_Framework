@@ -13,6 +13,10 @@ public class PMR_EventRegister : EditorWindow
     private List<EventFieldInfo> eventInfos = new List<EventFieldInfo>();
     private string searchFilter = string.Empty;
     private bool needsRefresh = true;
+    private int scopeFilter;
+    private readonly HashSet<string> expandedEvents = new HashSet<string>();
+    private readonly Dictionary<Type, MonoScript> scriptCache = new Dictionary<Type, MonoScript>();
+    private static readonly string[] ScopeFilters = { "All", "Global", "Scene" };
 
     [MenuItem("PMR_Framework/Debug/事件统计")]
     public static void Open()
@@ -122,6 +126,8 @@ public class PMR_EventRegister : EditorWindow
 
         GUILayout.FlexibleSpace();
 
+        scopeFilter = GUILayout.Toolbar(scopeFilter, ScopeFilters, EditorStyles.toolbarButton, GUILayout.Width(180f));
+
         if (Application.isPlaying)
         {
             string statsLabel = PMR_EventStats.Enabled ? "关闭统计" : "开启统计";
@@ -148,16 +154,42 @@ public class PMR_EventRegister : EditorWindow
     {
         EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
+        EditorGUILayout.BeginHorizontal();
         EditorGUILayout.LabelField($"<color=#FF9800>{centerName}</color>", TitleStyle);
+        GUILayout.FlexibleSpace();
+        Type declaringType = infos.Count > 0 ? infos[0].DeclaringType : null;
+        using (new EditorGUI.DisabledScope(declaringType == null))
+        {
+            if (GUILayout.Button("Script", EditorStyles.miniButton, GUILayout.Width(52f)))
+                LocateScript(declaringType);
+        }
+        EditorGUILayout.EndHorizontal();
 
         EditorGUI.indentLevel++;
         for (int i = 0; i < infos.Count; i++)
         {
             var info = infos[i];
+            IReadOnlyList<PMR_EventSubscriberInfo> subscribers = GetSubscribers(info.EventInstance);
+            int globalCount = 0;
+            int sceneCount = 0;
+            for (int subscriberIndex = 0; subscriberIndex < subscribers.Count; subscriberIndex++)
+            {
+                if (subscribers[subscriberIndex].Scope == PMR_RegistrationScope.Global) globalCount++;
+                else sceneCount++;
+            }
+            if (scopeFilter == 1 && globalCount == 0 || scopeFilter == 2 && sceneCount == 0) continue;
+
             EditorGUILayout.BeginHorizontal();
 
-            EditorGUILayout.LabelField(GetEventIcon(info), GUILayout.Width(18f));
-            EditorGUILayout.LabelField(info.FieldName, GUILayout.MinWidth(120f));
+            string eventKey = info.DeclaringTypeName + "." + info.FieldName;
+            bool expanded = expandedEvents.Contains(eventKey);
+            bool nextExpanded = EditorGUILayout.Foldout(expanded, GetEventIcon(info) + " " + info.FieldName,
+                true, EditorStyles.foldout);
+            if (nextExpanded != expanded)
+            {
+                if (nextExpanded) expandedEvents.Add(eventKey);
+                else expandedEvents.Remove(eventKey);
+            }
 
             string typeLabel = info.IsGeneric ? $"<{info.GenericTypeName}>" : "";
             EditorGUILayout.LabelField(typeLabel, EditorStyles.label, GUILayout.Width(80f));
@@ -170,6 +202,8 @@ public class PMR_EventRegister : EditorWindow
 
                 EditorGUILayout.LabelField($"订阅: {subCount}", GUILayout.Width(70f));
                 EditorGUILayout.LabelField($"触发: {invokeCount}", GUILayout.Width(70f));
+                EditorGUILayout.LabelField($"Global: {globalCount}", GUILayout.Width(72f));
+                EditorGUILayout.LabelField($"Scene: {sceneCount}", GUILayout.Width(68f));
             }
             else
             {
@@ -177,6 +211,25 @@ public class PMR_EventRegister : EditorWindow
             }
 
             EditorGUILayout.EndHorizontal();
+
+            if (nextExpanded)
+            {
+                EditorGUI.indentLevel++;
+                for (int subscriberIndex = 0; subscriberIndex < subscribers.Count; subscriberIndex++)
+                {
+                    PMR_EventSubscriberInfo subscriber = subscribers[subscriberIndex];
+                    if (scopeFilter == 1 && subscriber.Scope != PMR_RegistrationScope.Global ||
+                        scopeFilter == 2 && subscriber.Scope != PMR_RegistrationScope.Scene) continue;
+                    string scope = subscriber.Scope == PMR_RegistrationScope.Global
+                        ? "Global"
+                        : "Scene / " + subscriber.SceneName;
+                    string remaining = subscriber.RemainingInvocations > 0
+                        ? " | Remaining: " + subscriber.RemainingInvocations
+                        : string.Empty;
+                    EditorGUILayout.LabelField($"{scope} | {subscriber.MethodName}{remaining}", EditorStyles.miniLabel);
+                }
+                EditorGUI.indentLevel--;
+            }
         }
         EditorGUI.indentLevel--;
 
@@ -192,6 +245,7 @@ public class PMR_EventRegister : EditorWindow
     private void Refresh()
     {
         eventInfos.Clear();
+        scriptCache.Clear();
 
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
         for (int i = 0; i < assemblies.Length; i++)
@@ -268,6 +322,7 @@ public class PMR_EventRegister : EditorWindow
             eventInfos.Add(new EventFieldInfo
             {
                 DeclaringTypeName = type.FullName ?? type.Name,
+                DeclaringType = type,
                 FieldName = field.Name,
                 IsGeneric = isGeneric,
                 GenericTypeName = genericTypeName,
@@ -317,6 +372,43 @@ public class PMR_EventRegister : EditorWindow
         return 0;
     }
 
+    private static IReadOnlyList<PMR_EventSubscriberInfo> GetSubscribers(object eventInstance)
+    {
+        if (eventInstance == null) return Array.Empty<PMR_EventSubscriberInfo>();
+        var method = eventInstance.GetType().GetMethod("GetSubscribers", BindingFlags.Public | BindingFlags.Instance);
+        return method?.Invoke(eventInstance, null) as IReadOnlyList<PMR_EventSubscriberInfo>
+               ?? Array.Empty<PMR_EventSubscriberInfo>();
+    }
+
+    private void LocateScript(Type declaringType)
+    {
+        if (declaringType == null) return;
+        if (!scriptCache.TryGetValue(declaringType, out MonoScript script))
+        {
+            string[] guids = AssetDatabase.FindAssets(declaringType.Name + " t:MonoScript");
+            for (int index = 0; index < guids.Length; index++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[index]);
+                MonoScript candidate = AssetDatabase.LoadAssetAtPath<MonoScript>(path);
+                if (candidate != null && candidate.GetClass() == declaringType)
+                {
+                    script = candidate;
+                    break;
+                }
+            }
+            scriptCache[declaringType] = script;
+        }
+
+        if (script == null)
+        {
+            Debug.LogWarning($"[PMR Event Panel] Script for '{declaringType.FullName}' was not found.");
+            return;
+        }
+
+        Selection.activeObject = script;
+        EditorGUIUtility.PingObject(script);
+    }
+
     private void AllEventsClear()
     {
         for (int i = 0; i < eventInfos.Count; i++)
@@ -332,6 +424,7 @@ public class PMR_EventRegister : EditorWindow
     private class EventFieldInfo
     {
         public string DeclaringTypeName;
+        public Type DeclaringType;
         public string FieldName;
         public bool IsGeneric;
         public string GenericTypeName;

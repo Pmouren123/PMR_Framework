@@ -46,6 +46,7 @@ public class PMR_UIKitPanel : EditorWindow
 
     private struct ComponentInfo
     {
+        public bool generate;
         public string generatedFieldName;
         public string componentType;
         public string gameObjectPath;
@@ -77,7 +78,7 @@ public class PMR_UIKitPanel : EditorWindow
         if (foundComponents.Count > 0)
             DrawPreview();
 
-        GUI.enabled = foundComponents.Count > 0 && !string.IsNullOrWhiteSpace(className);
+        GUI.enabled = HasSelectedComponents() && !string.IsNullOrWhiteSpace(className);
         if (GUILayout.Button("生成脚本", GUILayout.Height(35f)))
             GenerateScript();
         GUI.enabled = true;
@@ -133,6 +134,7 @@ public class PMR_UIKitPanel : EditorWindow
                 string fieldName = ToCamelCase(t.gameObject.name) + "_" + ToCamelCase(typeName);
                 rawList.Add(new ComponentInfo
                 {
+                    generate = true,
                     generatedFieldName = fieldName,
                     componentType = fullType,
                     gameObjectPath = GetGameObjectPath(t, targetPrefab),
@@ -150,6 +152,7 @@ public class PMR_UIKitPanel : EditorWindow
                 nameCount[baseName] = count + 1;
                 foundComponents.Add(new ComponentInfo
                 {
+                    generate = info.generate,
                     generatedFieldName = baseName + count,
                     componentType = info.componentType,
                     gameObjectPath = info.gameObjectPath,
@@ -163,7 +166,68 @@ public class PMR_UIKitPanel : EditorWindow
         }
     }
 
+    #if false
+    private void DrawPreviewLegacyBroken()
+    {
+        EditorGUILayout.LabelField($"<color=#4CAF50>UI预生产 ({foundComponents.Count})</color>", TitleStyle);
+        EditorGUILayout.HelpBox("勾选要生成的 UI，并可直接修改生成字段名称。", MessageType.Info);
+        EditorGUILayout.HelpBox("Select UI components to generate and edit their field names.", MessageType.Info);
+        previewScroll = EditorGUILayout.BeginScrollView(previewScroll, GUILayout.Height(220f));
+
+        for (int i = 0; i < foundComponents.Count; i++)
+        {
+            ComponentInfo info = foundComponents[i];
+            string shortType = info.componentType;
+            int dotIdx = shortType.LastIndexOf('.');
+            if (dotIdx >= 0) shortType = shortType.Substring(dotIdx + 1);
+
+            EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
+            bool generate = EditorGUILayout.Toggle(info.generate, GUILayout.Width(18f));
+            EditorGUILayout.LabelField($"[{shortType}]", EditorStyles.miniLabel, GUILayout.Width(120f));
+            string fieldName = EditorGUILayout.TextField(info.generatedFieldName, GUILayout.MinWidth(120f));
+            EditorGUILayout.LabelField(info.gameObjectPath, EditorStyles.miniLabel);
+            EditorGUILayout.EndHorizontal();
+
+            if (generate != info.generate || fieldName != info.generatedFieldName)
+            {
+                info.generate = generate;
+                info.generatedFieldName = fieldName;
+                foundComponents[i] = info;
+            }
+        }
+        EditorGUILayout.EndScrollView();
+    }
+
+    #endif
+
     private void DrawPreview()
+    {
+        EditorGUILayout.LabelField("UI Pre-production", TitleStyle);
+        EditorGUILayout.HelpBox("Select UI components to generate and edit their field names.", MessageType.Info);
+        previewScroll = EditorGUILayout.BeginScrollView(previewScroll, GUILayout.Height(220f));
+        for (int i = 0; i < foundComponents.Count; i++)
+        {
+            ComponentInfo info = foundComponents[i];
+            string shortType = info.componentType;
+            int dotIdx = shortType.LastIndexOf('.');
+            if (dotIdx >= 0) shortType = shortType.Substring(dotIdx + 1);
+            EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
+            bool generate = EditorGUILayout.Toggle(info.generate, GUILayout.Width(18f));
+            EditorGUILayout.LabelField("[" + shortType + "]", EditorStyles.miniLabel, GUILayout.Width(120f));
+            string fieldName = EditorGUILayout.TextField(info.generatedFieldName, GUILayout.MinWidth(120f));
+            EditorGUILayout.LabelField(info.gameObjectPath, EditorStyles.miniLabel);
+            EditorGUILayout.EndHorizontal();
+            if (generate != info.generate || fieldName != info.generatedFieldName)
+            {
+                info.generate = generate;
+                info.generatedFieldName = fieldName;
+                foundComponents[i] = info;
+            }
+        }
+        EditorGUILayout.EndScrollView();
+    }
+
+    private void DrawLegacyPreview()
     {
         EditorGUILayout.LabelField($"<color=#4CAF50>扫描到 {foundComponents.Count} 个组件:</color>", TitleStyle);
 
@@ -208,6 +272,7 @@ public class PMR_UIKitPanel : EditorWindow
         var usingSet = new HashSet<string> { "UnityEngine" };
         foreach (var info in foundComponents)
         {
+            if (!info.generate || string.IsNullOrWhiteSpace(info.generatedFieldName)) continue;
             int lastDot = info.componentType.LastIndexOf('.');
             if (lastDot > 0)
                 usingSet.Add(info.componentType.Substring(0, lastDot));
@@ -232,6 +297,7 @@ public class PMR_UIKitPanel : EditorWindow
         // SerializeField 字段
         foreach (var info in foundComponents)
         {
+            if (!info.generate || string.IsNullOrWhiteSpace(info.generatedFieldName)) continue;
             string shortType = info.componentType;
             int dotIdx = shortType.LastIndexOf('.');
             if (dotIdx >= 0) shortType = shortType.Substring(dotIdx + 1);
@@ -269,6 +335,16 @@ public class PMR_UIKitPanel : EditorWindow
         }
 
         EditorUtility.DisplayDialog("完成", $"脚本已生成:\n{scriptOutputPath}/{className}.cs", "确定");
+    }
+
+    private bool HasSelectedComponents()
+    {
+        for (int i = 0; i < foundComponents.Count; i++)
+        {
+            ComponentInfo info = foundComponents[i];
+            if (info.generate && !string.IsNullOrWhiteSpace(info.generatedFieldName)) return true;
+        }
+        return false;
     }
 
     private string EnsureFolderExists()

@@ -1,85 +1,41 @@
-PMR_Excel 导表工具
-==================
+PMR Excel 双向转换工具
+======================
 
-打开方式: 菜单 PMR_Framework -> Excel导表工具
+打开方式:
+- PMR_Framework -> Tools -> Excel -> SO 转 Excel
+- PMR_Framework -> Tools -> Excel -> Excel 转 SO
 
-------
-Excel 标记规则
-------
+Project 窗口选中 ScriptableObject 后，也可通过 Assets -> PMR Excel 快捷导入或导出。
 
-列 A 为标记列, 不参与数据导入.
-数据从列 B 开始读取.
+SO 转 Excel
+-----------
 
-| 列 A          | 列 B 及之后    | 说明                          |
-|--------------|---------------|------------------------------|
-| ##           | (忽略整行)     | 注释行, 不导入                  |
-| $Class       | 类名          | 定义数据类名, B 列为类名          |
-| $type-name   | 字段名...     | 定义字段名列表                  |
-| $type        | 类型...       | 定义字段类型列表                |
-| (空)         | 值...         | 数据行, 共 M 列                |
+1. 在 Project 中选择一个或多个 ScriptableObject，并点击“添加当前选择”。
+2. 选择 .xlsx 输出路径。
+3. 按需设置隐藏字段、脚本引用和显示名称选项。
+4. 检查工作簿预览并点击“导出 Excel”。
 
-标记大小写不敏感: $CLASS / $class / $Type 等均可识别.
+一个 xlsx 可以包含多个 Sheet，每个 Sheet 对应一个 SO。首列是结构标记，缩进表示嵌套域。
 
+Excel 转 SO
+-----------
 
-------
-使用流程
-------
+1. 选择要写入的现有 ScriptableObject。
+2. 选择由 PMR 导出的 .xlsx 文件。
+3. 检查工作表预览。
+4. 点击“导入并覆盖目标 SO”并确认。
 
-1. 打开面板, 浏览选择 .xlsx 文件
-2. 选择要导入的 Sheet
-3. 点击 扫描类型 -> 面板显示字段定义/脚本预览/导入区域
-4. (可选) 编辑 SO文件名 和 菜单名
-5. 检查脚本预览(C# / SO / JSON 三个 Tab)
-6. 配置三个输出目录:
-   - 脚本目录: C# 类文件输出位置
-   - SO 目录:   ScriptableObject 资产输出位置
-   - JSON 目录: JSON 文件输出位置
-7. 点击 生成 C#  -> 等待 Unity 编译完成
-8. 点击 生成 SO   -> 生成带数据的 ScriptableObject
-9. 点击 生成 JSON -> 生成带数据的 JSON 文件
+导入通过 SerializedObject 写入并支持 Undo。目标资产的字段结构必须与工作簿中的属性路径匹配；无法解析的字段或类型会显示为警告。此面板不会生成 C# 类型，也不会创建新的 ScriptableObject 资产。
 
+工作簿约定
+----------
 
-------
-面板区域
-------
-
-顶部横幅: 工具名称 + 实时统计(类名 | N 条数据)
-
-1. 文件选择: 浏览 Excel / 重新加载
-2. Sheet 选择: 下拉列表
-3. 扫描按钮: 扫描类型
-4. 字段定义: 序号 / 字段名 / 类型 / 示例值
-5. 脚本预览(C# / SO / JSON Tab): 可滚动预览即将生成的内容(前 5 行)
-6. 导入生成: SO 配置 + 三个输出目录 + 三个生成按钮
-
-
-------
-生成文件示例
-------
-
-Excel:
-  | A         | B           | C    | D   |
-  | $Class    | MonsterData |      |     |
-  | $type-name| ID          | Name | HP  |
-  | $type     | int         | string| int |
-  |           | 1001        | 史莱姆| 100 |
-
-生成 C# (MonsterData.cs):
-  [Serializable]
-  public class MonsterDataItem
-  {
-      public int ID;
-      public string Name;
-      public int HP;
-  }
-  [CreateAssetMenu(fileName = "MonsterData", menuName = "Excel/MonsterData")]
-  public class MonsterData : ScriptableObject
-  {
-      public List<MonsterDataItem> items = new List<MonsterDataItem>();
-  }
-
-生成 SO (MonsterData.asset):
-  ScriptableObject 资产, items 列表已填充数据
-
-生成 JSON (MonsterData.json):
-  [{"ID":1001, "Name":"史莱姆", "HP":100}]
+- `$PMR`: 文件格式和版本。
+- `$SO`: 当前 Sheet 的 SO 资产域，第二列保存 Assets 路径。
+- `$CLASS`: 类或结构体域。
+- `$LIST`: 数组或 List 域。
+- `$ITEM`: List 元素域，导入时按出现顺序重建下标。
+- `$TEMPLATE`: 空 List 的元素结构模板，不参与导入；复制该域并改为 `$ITEM` 可新增元素。
+- 标记前每两个空格代表一级嵌套。首列为空的行属于当前最深标记域，后续列依次为字段名、类型和值。
+- ObjectReference 使用 Assets/... 路径；Texture2D 还会尝试 Assets/Sprites/{SO名称}。
+- 使用“显示名称”导出的列主要用于人工阅读；需要回写时应保留默认属性名。

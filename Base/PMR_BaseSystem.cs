@@ -12,7 +12,11 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     public void RegisterSystem()
     {
-        PMR_SystemMgr.Instance.RegisterSystem(this);
+        PMR_SystemMgr manager = PMR_SystemMgr.Instance;
+        if (PMR_SceneEntry.IsSceneManaged(gameObject.scene))
+            manager.RegisterSystem(this, PMR_RegistrationScope.Scene, gameObject.scene.name);
+        else
+            manager.RegisterSystem(this);
         PMR_FrameworkEventCenter.RegisterSystem.Invoke(this);
     }
 

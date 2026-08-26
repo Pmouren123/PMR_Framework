@@ -1,10 +1,36 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PMR_Base
 {
+    internal static class PMR_MonoSingletonRuntime
+    {
+        private static readonly List<Action> Resetters = new List<Action>();
+
+        internal static void Register(Action reset)
+        {
+            if (reset != null && !Resetters.Contains(reset))
+                Resetters.Add(reset);
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetAll()
+        {
+            for (int i = 0; i < Resetters.Count; i++)
+                Resetters[i]();
+        }
+    }
+
     public class PMR_MonoSingleton<T> : MonoBehaviour where T : MonoBehaviour
     {
         private static T _instance;
+        private static bool _isShuttingDown;
+
+        static PMR_MonoSingleton()
+        {
+            PMR_MonoSingletonRuntime.Register(ResetStatics);
+        }
 
         /// <summary>
         /// 子类重写此属性以控制是否跨场景（默认 true）。
@@ -15,6 +41,9 @@ namespace PMR_Base
         {
             get
             {
+                if (_isShuttingDown)
+                    return null;
+
                 if (_instance == null)
                 {
 #if UNITY_2023_1_OR_NEWER
@@ -32,10 +61,23 @@ namespace PMR_Base
             }
         }
 
+        public static bool TryGetExistingInstance(out T instance)
+        {
+            instance = _instance;
+            return !_isShuttingDown && instance != null;
+        }
+
+        private static void ResetStatics()
+        {
+            _instance = null;
+            _isShuttingDown = false;
+        }
+
         protected virtual void Awake()
         {
             if (_instance == null)
             {
+                _isShuttingDown = false;
                 _instance = this as T;
                 if (IsDontDestroyOnLoad)
                     DontDestroyOnLoad(gameObject);
@@ -51,7 +93,15 @@ namespace PMR_Base
         protected virtual void OnDestroy()
         {
             if (_instance == this)
+            {
+                _isShuttingDown = true;
                 _instance = null;
+            }
+        }
+
+        protected virtual void OnApplicationQuit()
+        {
+            _isShuttingDown = true;
         }
     }
 }

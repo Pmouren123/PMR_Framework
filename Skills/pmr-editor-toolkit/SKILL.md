@@ -1,0 +1,28 @@
+---
+name: pmr-editor-toolkit
+description: Build or refactor PMR Unity inspectors and editor windows with the shared PMR Inspector controls and searchable tree-detail window base. Use for Inspector tabs, hierarchical sections or breadcrumbs, and left-tree/right-editor tools; do not use for runtime UI or PMR panel-registry automation.
+---
+
+# PMR Editor Toolkit
+
+Use the reusable APIs under `pmr_-framework/Editor/Toolkit` instead of rebuilding tabs, search fields, split panes, or tree selection in each window.
+
+## Choose The Surface
+
+- Use `PMR_InspectorGUI` for Inspector tabs, three-level foldout section bars, and hierarchy breadcrumbs.
+- Derive from `PMR_SearchTreeEditorWindow<T>` for searchable left navigation with a resizable right editor.
+- Use `PMR_SearchTreeNode<T>.Group` and `.Item` to describe the tree. A flat list is a sequence of root item nodes.
+
+Read [references/api.md](references/api.md) for signatures, examples, and extension hooks.
+
+## Invariants
+
+- Keep these tools in the `PMRFrameworkEditor` assembly and `PMR.Editor` namespace. Never reference `UnityEditor` from runtime PMR code.
+- Give every tree node a stable key derived from persistent identity such as an asset GUID or database ID. Display names are not identity.
+- Keep `BuildTree` read-only. Perform asset creation, deletion, Undo, and saving only in explicit command hooks.
+- The default detail editor works for `UnityEngine.Object`. Override `DrawItemEditor` for plain C# data.
+- If a derived window overrides `OnEnable`, `OnDisable`, or `OnGUI`, it must call the base implementation.
+- Use the built-in create/delete extension points; leave them disabled when the window is read-only.
+- Compile `PMRFrameworkEditor` and check the Unity Console after changing toolkit consumers.
+
+Unity 6000.5 deprecates the untyped IMGUI TreeView API. The toolkit owns the required `TreeView<int>` implementation; consumers should not reach into it or recreate it with obsolete types.

@@ -1,1023 +1,521 @@
-# PMR_Framework Wiki
+# PMR Framework
+
+<p align="center">
+  <img src="Branding/PMR_Logo.svg" alt="PMR Framework Logo" width="168" />
+</p>
+
+PMR 是一个面向 Unity 项目的模块化运行时与编辑器工具框架。它以 `Model` 管理状态、`System` 管理行为、`PMR_Event` 负责跨模块通知，并按配置组合 UI、音频、存储、服务器网络和局域网同步能力。
+
+当前项目环境：Unity `6000.5.3f1`、UGUI `2.5.0`。运行时代码位于 `PMRFramework` 程序集，编辑器代码与运行时隔离。
+
+> 本文档描述当前源码，而不是历史兼容层的理想设计。涉及生命周期、存储格式或联网协议的改动，应始终以对应 `.cs` 文件为最终依据。
+
+## 目录
+
+- [架构总览](#架构总览)
+- [框架优势](#框架优势)
+- [入口与生命周期](#入口与生命周期)
+- [快速开始](#快速开始)
+- [核心编程模型](#核心编程模型)
+- [配置](#配置)
+- [功能模块](#功能模块)
+- [基础设施与序列化](#基础设施与序列化)
+- [编辑器工具](#编辑器工具)
+- [程序集与目录](#程序集与目录)
+- [AI Skills](#ai-skills)
+- [使用约束](#使用约束)
 
 ## 架构总览
 
 ```mermaid
-graph TB
-    subgraph Runtime["运行时"]
-        A[PMR_Framework<br/>MonoSingleton 入口]
-    end
+flowchart TB
+    Main[PMR_MainEntry<br/>应用级入口与 Ready]
+    Framework[PMR_Framework<br/>持久化引导器与公共 Facade]
+    Scene[PMR_SceneEntry<br/>场景级 System 所有权]
+    Setting[(PMR_Setting)]
+    Inventory[(PMR_Inventory)]
+    ModelMgr[PMR_ModelMgr]
+    SystemMgr[PMR_SystemMgr]
 
-    subgraph Config["配置 (ScriptableObject)"]
-        B[PMR_Setting]
-        I[PMR_Inventory 资源清单]
-    end
+    Main --> Framework
+    Framework --> Setting
+    Setting --> Inventory
+    Framework --> ModelMgr
+    Framework --> SystemMgr
+    Scene --> SystemMgr
 
-    subgraph Core["内核"]
-        C[PMR_SystemMgr<br/>优先级排序 / 异步初始化]
-        D[PMR_ModelMgr<br/>自动注册 / 类型索引]
-    end
+    SystemMgr --> GameSystems[项目 System]
+    SystemMgr --> Audio[PMR_AudioMgr]
+    SystemMgr --> UI[PMR_UIMgr]
+    SystemMgr --> Storage[PMR_StorageMgr]
+    SystemMgr --> ServerNet[PMR_NetMgr]
+    SystemMgr --> LocalNet[PMR_LocalNetMgr]
+    SystemMgr --> Sync[PMR_NetworkSync]
 
-    subgraph Systems["内置 System (按需自动创建)"]
-        UIMgr[PMR_UIKitMgr<br/>三层 Canvas + 面板栈 + 对象池]
-        Audio[PMR_AudioMgr<br/>SFX 池 + BGM 管理]
-        LocalNet[PMR_LocalNetMgr<br/>Host/Client + TCP/UDP]
-        NetSync[PMR_NetworkSync<br/>对象同步 + SyncVar + RPC + Interest]
-        Net[PMR_NetMgr<br/>HTTP + WebSocket]
-        Storage[PMR_StorageMgr<br/>JSON / Binary / PlayerPrefs]
-    end
-
-    subgraph Infrastructure["基础设施"]
-        EV[PMR_Event<br/>零GC + 异常保护]
-        Pool[PMR_ObjectPool<br/>PMR_GameObjectPool]
-        Interp[PMR_Interpolator<br/>Linear / Spring 插值]
-        BinSer[PMR_BinarySerializer<br/>Expression Tree 零反射]
-    end
-
-    A -->|读取| B
-    A --> C
-    A --> D
-    B --> I
-    I --> PanelDB[PMR_Panel Panel Database]
-    I --> AudioCFG[PMR_AudioConfig]
-
-    C -.->|AutoCreate| UIMgr
-    C -.->|AutoCreate| Audio
-    C -.->|AutoCreate| LocalNet
-    C -.->|AutoCreate| NetSync
-    C -.->|AutoCreate| Net
-    C -.->|AutoCreate| Storage
-
-    EV -.-> C
-    EV -.-> D
-
-    style A fill:#4a90d9,color:#fff
-    style C fill:#d94a4a,color:#fff
-    style D fill:#d94a4a,color:#fff
-    style Storage fill:#67c23a,color:#fff
+    GameSystems --> Models[项目 Model]
+    GameSystems -. PMR_Event .-> GameSystems
 ```
 
-## 游戏示例：点击收集金币
+框架有三种不同的所有权层级：
 
-```mermaid
-sequenceDiagram
-    actor Player as 玩家
-    participant GS as GameSystem
-    participant GM as GameModel
-    participant EV as GameEvent
-    participant UI as UISystem
+| 层级 | 类型 | 职责 |
+| --- | --- | --- |
+| 应用级 | `PMR_MainEntry` + `PMR_Framework` | 建立唯一持久化入口、初始化管理器、创建启用的内置 System |
+| 场景级 | `PMR_SceneEntry` | 收集本场景的 `PMR_BaseSystem`，按场景作用域注册，并在场景退出时反向注销 |
+| 数据级 | `PMR_ModelMgr` | 按具体类型或契约保存纯 C# Model，负责生命周期、引用计数和释放 |
 
-    Player->>GS: 点击金币按钮
-    GS->>GM: model.Gold++
-    GS->>EV: OnCoinGet.Invoke()
-    EV->>UI: RefreshGold()
-    UI->>GM: 读 model.Gold
-    UI->>UI: goldText = "金币: 5"
+## 框架优势
 
-    Note over GM: 存档
-    GS->>GM: model.Save()
-    GM->>Storage: Save("GameModel", this)
+### 模块按需组合
 
-    Note over GM: 满10金币触发升级
-    GS->>EV: OnLevelUp.Invoke(level)
-    EV->>UI: OnLevelUp(level)
-    UI->>UI: levelText = "等级: 1"
-```
+Model、System、事件、UI、音频、存储、ServerNet 与 LocalNet 由 `PMR_Setting` 独立控制。项目可以只启用需要的能力，公共调用仍统一经过 `PMR_Framework` Facade，不需要让业务代码直接依赖各管理器单例。
 
-### 代码
+### 生命周期与所有权清晰
 
-```csharp
-// 事件中心
-public static class GameEvent
-{
-    public static readonly PMR_Event      OnCoinGet = new();
-    public static readonly PMR_Event<int> OnLevelUp = new();
-}
+System 的注册、Priority 排序、同步/异步初始化、统一 Tick 和反向释放集中在 `PMR_SystemMgr`。`PMR_MainEntry`、`PMR_Framework` 与 `PMR_SceneEntry` 分别表达应用信号、全局运行时和场景所有权，Additive Scene 中的模块边界可以被诊断和追踪。
 
-// 数据 (构造自动注册, 内建 Save/Load)
-[System.Serializable]
-public class GameModel : PMR_BaseModel
-{
-    public int Gold;
-    public int Level;
-}
+### Model、System、Event 分工明确
 
-// 逻辑
-public class GameSystem : PMR_BaseSystem
-{
-    private GameModel model;
+Model 保存纯数据，System 持有行为和 Unity 生命周期，Event 负责状态变化通知。类型与契约查询支持缓存和共享实例引用计数，使业务模块可以面向接口获取依赖，同时避免把场景引用塞进数据层。
 
-    protected override void OnInitSystem()
-    {
-        model = PMR_Framework.GetOrCreateModel<GameModel>();
-        model.Load();  // 读档
-    }
+### 从本地工具到联机玩法的一体化能力
 
-    public void OnClickCoin()
-    {
-        model.Gold++;
-        GameEvent.OnCoinGet.Invoke();
+框架内置 UI/音频/存储，也覆盖 HTTP、WebSocket、Host/Client、TCP/UDP/KCP 与 WebSocket 客户端传输、房间发现、网络场景、对象生成、SyncVar、RPC、同步集合及物理/动画同步。业务可以先使用本地模块，再在同一 System 模型下扩展联网能力。
 
-        if (model.Gold % 10 == 0)
-        {
-            model.Level++;
-            GameEvent.OnLevelUp.Invoke(model.Level);
-        }
-        model.Save();  // 存档
-    }
-}
+### 编辑器工作流完整
 
-// UI
-public class UISystem : PMR_BaseSystem
-{
-    protected override void OnInitSystem()
-    {
-        GameEvent.OnCoinGet.Register(RefreshGold);
-        GameEvent.OnLevelUp.Register(OnLevelUp);
-    }
-    void RefreshGold() { /* 刷新金币文字 */ }
-    void OnLevelUp(int lv) { /* 刷新等级文字 */ }
-}
-```
+全局配置、System/Event 诊断、Panel Database、音频配置、SO/Excel 双向转换和 PMR CLI 都有可视化入口。`PMR_InspectorGUI` 与搜索树编辑器基类还能直接复用到项目工具，减少重复搭建 Inspector Tab、分级栏和左树右编辑窗口。
 
----
+### 面向自动化与 AI
 
-## 模块说明
+CLI 提供批处理命令和外部命令注册，UI 面板数据库提供结构化 AI 桥；仓库内的 Skill Bus 会把任务路由到框架、Editor Toolkit 或 UI AI 的最小知识域。自动化不需要从非结构化 Inspector 状态重新猜测项目模型。
 
-### PMR_Framework（框架入口）
+### 可扩展而不强绑实现
 
-MonoSingleton, 挂场景根节点。读取 `PMR_Setting` 配置, 初始化 `SystemMgr` / `ModelMgr`, 驱动 Update / LateUpdate / FixedUpdate, 按配置自动创建内置 System, 启动异步初始化, 管理场景生命周期。
+自定义 System/Model 可以直接接入生命周期，Storage 通过 `IPMR_StorageProvider` 替换后端，LocalNet 通过 `ITransport` 隔离传输层。运行时与编辑器程序集分离，业务程序集只需引用 `PMRFramework`。
 
-> 在 Setting 中启用对应模块后, 框架自动 `AddComponent<T>()` + `InitSystem()`, 无需手动拖入场景。
+## 入口与生命周期
 
-| API                                    | 说明                          |
-| -------------------------------------- | ----------------------------- |
-| `PMR_Framework.GetSystem<T>()`         | 获取 System (找不到返回 null) |
-| `PMR_Framework.TryGetSystem<T>(out s)` | 安全获取 System               |
-| `PMR_Framework.GetModel<T>()`          | 获取已注册 Model              |
-| `PMR_Framework.TryGetModel<T>(out m)`  | 安全获取 Model                |
-| `PMR_Framework.GetOrCreateModel<T>()`  | 获取或创建 Model              |
-| `PMR_ModelMgr.Instance`                | 直接访问 ModelMgr             |
-| `Instance.Setting`                     | 访问当前 PMR_Setting          |
-| `LoadScene("name")`                    | 同步加载场景 (触发场景事件)   |
-| `LoadSceneAsync("name")`               | 异步加载场景                  |
-| `UnloadScene("name")`                  | 卸载场景                      |
-| `Shutdown()`                           | 关闭框架, 释放所有资源        |
+### 三种入口组件
 
-**场景生命周期事件**:
+| 组件 | 行为 | 适用场景 |
+| --- | --- | --- |
+| `PMR_Framework` | 真正执行初始化的 `DontDestroyOnLoad` 单例，也是 `GetSystem/GetModel` 公共入口 | 所有运行 PMR 的项目 |
+| `PMR_MainEntry` | 要求同物体存在 `PMR_Framework`，提供 `Current`、`IsReady` 和 `Ready` 事件 | 需要显式“同步初始化已发起”信号的可选包装器 |
+| `PMR_SceneEntry` | 管理单个 Scene 内的 System；初始化时使用 `InitSystem(false)`，退出时注销 | Additive Scene 或需要明确场景所有权的功能 |
 
-| 事件                  | 说明         |
-| --------------------- | ------------ |
-| `OnBeforeSceneLoad`   | 场景加载前   |
-| `OnAfterSceneLoad`    | 场景加载完成 |
-| `OnBeforeSceneUnload` | 场景卸载前   |
-| `OnAfterSceneUnload`  | 场景卸载后   |
+Hierarchy 菜单：
 
-**创建入口**: 右键 `GameObject/PMR_Framework/创建框架入口`
+| 菜单 | 创建内容 |
+| --- | --- |
+| `GameObject/PMR_Framework/创建主入口（兼容模式）` | `PMR_MainEntry` + `PMR_Framework` |
+| `GameObject/PMR_Framework/创建场景入口` | `PMR_SceneEntry` |
+| `GameObject/PMR_Framework/创建框架入口` | 仅 `PMR_Framework`，用于现有兼容路径 |
 
----
+### 启动顺序
 
-### PMR_BaseSystem（System 基类）
+1. `PMR_Framework.Awake` 建立单例、进入 `DontDestroyOnLoad` 并订阅 Unity Scene 事件。
+2. 若未绑定 `PMR_Setting`，框架只保留入口并跳过初始化。
+3. 按 `enableModelMgr` 和 `enableSystemMgr` 建立 Model/System 管理器。
+4. `PMR_SystemMgr` 收集已存在的 `PMR_BaseSystem`，并按 Priority 从小到大排序。
+5. 框架按开关自动创建 Audio、轻量 UI、Storage、ServerNet、LocalNet 和 NetworkSync System。
+6. 所有 `IAsyncInitSystem` 按 System 顺序逐个执行，进度暴露为 `AsyncInitProgress`。
+7. 框架将 `Update/LateUpdate/FixedUpdate` 转发给对应 PMR 更新接口。
+8. `Shutdown` 反向释放 System，随后清空 Model。
 
-所有游戏逻辑模块的基类。继承 `MonoBehaviour`, `Awake` 时自动注册到 `PMR_SystemMgr`, 按 `Priority` 排序。
+`PMR_Framework.OnBeforeSceneLoad/OnAfterSceneLoad/OnBeforeSceneUnload/OnAfterSceneUnload` 提供场景通知。`OnBefore...` 仅在通过 `PMR_Framework.LoadScene*` 或 `UnloadScene` 时触发；直接调用 `SceneManager` 不会补发这些前置事件。
 
-| API / 接口           | 说明                          |
-| -------------------- | ----------------------------- |
-| `Priority`           | Inspector 可调, 越小越先 Init |
-| `OnInitSystem()`     | 同步初始化 (重写)             |
-| `OnDisposeSystem()`  | 清理资源 (重写)               |
-| `IUpdateSystem`      | 获得 `OnSystemUpdate()`       |
-| `ILateUpdateSystem`  | 获得 `OnSystemLateUpdate()`   |
-| `IFixedUpdateSystem` | 获得 `OnSystemFixedUpdate()`  |
-| `IAsyncInitSystem`   | 获得异步初始化协程 + 进度回调 |
+### 当前 PF 工程的作用域映射
 
-**SystemMgr 额外 API**:
+`Scenes/StartInterface.unity` 是应用启动场景：`PMR_MainEntry` 与 `PMR_Framework` 同物体，`GameSystem`、自动创建的 Audio/UI/Storage System 作为 Global 持久运行时。`Scenes/ForgeRoom.unity` 放置独立的 `PMR_SceneEntry`，其中的 `RoundMgr`、`RoundService`、`RoundViewService`、`TimeSystem` 与 `CustomerSystem` 按 Scene 注册，并在场景退出时反向注销。普通 `OrderSystem`、`PackSystem` 和 View 组件仍由 Unity 场景生命周期管理，不需要强行升级为 PMR System。
 
-| API                   | 说明                 |
-| --------------------- | -------------------- |
-| `HasSystem<T>()`      | 检查是否已注册       |
-| `GetAllSystems()`     | 获取所有 System 列表 |
-| `IsAsyncInitializing` | 是否正在异步初始化   |
-| `AsyncInitProgress`   | 异步初始化进度 (0~1) |
+没有 `PMR_SceneEntry` 的旧场景继续使用 Global 兼容路径；因此新增场景级 System 时，应先放置 Scene Entry，再让 System 通过 `PMR_Framework.GetSystem/TryGetSystem` 获取依赖。场景 System 不应持有跨场景对象，也不应自行调用默认 `InitSystem()` 把根物体搬入 `DontDestroyOnLoad`。
 
----
+`PMR_Framework.IsInitialized` 在同步管理器建立后、自动模块与异步初始化完成前就会设为 `true`。因此 `PMR_MainEntry.Ready` 也不代表所有 `IAsyncInitSystem` 已完成；需要完整异步就绪时应观察 `PMR_SystemMgr.IsAsyncInitializing/AsyncInitProgress` 或建立项目自己的完成屏障。
 
-### PMR_BaseModel（Model 基类）
-
-纯 C# 数据类, 构造时自动注册到 `PMR_ModelMgr`。内建数据仓库 (K/V 存取) 和内建存档 (Save/Load)。
-
-| API                      | 说明                    |
-| ------------------------ | ----------------------- |
-| `Set("key", value)`      | 存任意类型              |
-| `Get<T>("key")`          | 取指定类型              |
-| `TryGet("key", out val)` | 安全取值                |
-| `Has("key")`             | 是否存在                |
-| `Remove("key")`          | 删除键                  |
-| `ClearData()`            | 清空数据仓库            |
-| `Save()`                 | 保存 (默认 Binary)      |
-| `Save(backend)`          | 指定后端保存            |
-| `Load()`                 | 从存储加载并覆盖自身    |
-| `Load(backend)`          | 指定后端加载            |
-| `OnLoadComplete()`       | 加载完成后回调 (可重写) |
-| `StorageKey`             | 重写以自定义存储键      |
-
-```csharp
-[System.Serializable]
-public class PlayerModel : PMR_BaseModel
-{
-    public string playerName;
-    public int level;
-    public int coins;
-
-    protected override string StorageKey => $"Player_{playerName}";
-}
-
-// 使用 (推荐用 PMR_Framework 静态快捷 API)
-var model = PMR_Framework.GetOrCreateModel<PlayerModel>();
-model.level = 10;
-model.Save();                     // Binary -> Player_Xxx.bin
-model.Load();                     // 读档
-model.Save(StorageBackend.Json);  // JSON 后端
-```
-
----
-
-### PMR_Event（事件系统）
-
-零 GC 事件 (List + CopyTo 模式), 异常保护 (单个监听器崩溃不影响其他), 次数限制自动注销。
-
-| API                         | 说明                |
-| --------------------------- | ------------------- |
-| `Register(listener)`        | 订阅                |
-| `Register(listener, count)` | 订阅 N 次后自动注销 |
-| `UnRegister(listener)`      | 取消订阅            |
-| `Invoke()` / `Invoke(T)`    | 触发                |
-| `DebugAllActionName()`      | 列出所有订阅者      |
-| `Clear()`                   | 清空                |
-| `SubscriberCount`           | 当前订阅数          |
-| `InvokeCount`               | 历史触发次数        |
-
-声明: `public static readonly PMR_Event OnXxx = new();`
-带参数: `public static readonly PMR_Event<int> OnScoreChanged = new();`
-
-统计开关: `PMR_EventStats.Enabled = false;` 可关闭计数以节省性能。
-
----
-
-### PMR_UIKitMgr（UI 管理器）
-
-System 类型, 替代旧版 `PMR_UIMgr`。三层 Canvas (Normal=0 / Popup=100 / TopMost=200), 面板栈管理, 模态遮罩, 过渡动画, 面板对象池。
-
-| API                              | 说明                       |
-| -------------------------------- | -------------------------- |
-| `OpenPanel("id", data, animate)` | 打开面板 (支持名称/ID查找) |
-| `ClosePanel("id", animate)`      | 关闭面板                   |
-| `GetPanel<T>("id")`              | 获取已打开的面板实例       |
-| `IsOpen("id")`                   | 面板是否打开               |
-| `CloseAllPanels()`               | 关闭所有面板               |
-| `ClearPanelPool()`               | 清理面板对象池             |
-| `GetPoolCount("id")`             | 查看池中数量               |
-
-**PMR_BasePanel 生命周期**: `OnInit` -> `OnOpen(userData)` -> `OnShow` -> `OnHide` -> `OnClose` -> `OnPoolReuse`
-
-**配置方式**:
-1. 创建 `PMR_Inventory` (Asset 资源, 通过 `Create/PMR_Framework/Inventory`)
-2. 在 Inventory 中指向 `PMR_Panel` Panel Database
-3. 在 Panel Database 中注册面板 (ID + Prefab + Layer)
-4. Setting 中引用该 Inventory, 启用 `enableSystemMgr`
-
-**面板层级**:
-
-| 层级      | 值  | 场景                   |
-| --------- | --- | ---------------------- |
-| `Normal`  | 0   | 普通界面 (背包/设置等) |
-| `Popup`   | 100 | 弹窗 (确认框/提示等)   |
-| `TopMost` | 200 | 顶层 (Loading/通知等)  |
-
-**UIKit 脚本生成器**: `PMR_Framework/UIKit面板` — 拖入 Prefab, 自动扫描 UGUI 组件, 生成小驼峰命名的 partial 脚本。
-
-**PMR_UIPanel 淡入淡出**: 每个面板预制体上的 `PMR_UIPanel` 组件可独立配置淡入淡出参数。
-
-| 参数              | 类型             | 默认值               |
-| ----------------- | ---------------- | -------------------- |
-| `EnableFade`      | `bool`           | `true`               |
-| `FadeInDuration`  | `float`          | `0.25`               |
-| `FadeOutDuration` | `float`          | `0.25`               |
-| `FadeInCurve`     | `AnimationCurve` | `EaseInOut(0,0,1,1)` |
-| `FadeOutCurve`    | `AnimationCurve` | `EaseInOut(0,1,1,0)` |
-
----
-
-### PMR_AudioMgr（音频管理器）
-
-System 类型。SFX `PMR_GameObjectPool` 组件池, BGM 独立 AudioSource, ID/名称双查找, 淡入淡出, 音量/静音控制。
-
-| API                                        | 说明                    |
-| ------------------------------------------ | ----------------------- |
-| `PlaySFX("clipId")` / `PlaySFX(clip)`      | 播放音效                |
-| `PlaySFXAt("clipId", pos)`                 | 3D 音效                 |
-| `PlayBGM("clipId")` / `PlayBGM(clip)`      | 播放 BGM                |
-| `CrossFadeBGM("clipId", duration)`         | 淡出旧 BGM + 淡入新 BGM |
-| `StopBGM(fadeDuration)`                    | 停止 BGM                |
-| `MasterVolume` / `SFXVolume` / `BGMVolume` | 音量设置                |
-
----
-
-### PMR_LocalNetMgr（局域网联机）
-
-System 类型。Host/Client 模式, TCP/UDP 双传输, 心跳检测, 粘包处理, 类型化消息自动序列化。
-
-| API                        | 说明                   |
-| -------------------------- | ---------------------- |
-| `StartHost(port)`          | 启动 Host 监听         |
-| `Connect(ip, port)`        | 连接到 Host            |
-| `Disconnect()`             | 断开连接               |
-| `RegisterMsg<T>(msgId)`    | 注册消息类型           |
-| `On<T>(handler)`           | 订阅消息回调           |
-| `Send<T>(msg)`             | Client 发送到 Host     |
-| `SendTo<T>(clientId, msg)` | Host 发给指定 Client   |
-| `Broadcast<T>(msg)`        | Host 广播给所有 Client |
-| `SendRaw(bytes, reliable)` | 二进制发送             |
-| `OnClientConnected`        | Client 连入事件        |
-| `OnClientDisconnected`     | Client 断开事件        |
-
----
-
-### PMR_NetworkSync（网络同步）
-
-System 类型, 依赖 `PMR_LocalNetMgr`。负责对象的生成/销毁同步、Transform 同步、SyncVar 脏标记同步、Interest 距离剔除。
-
-| API                                  | 说明                   |
-| ------------------------------------ | ---------------------- |
-| `Spawn<T>(prefabName, pos, rot)`     | Host 生成网络对象      |
-| `Despawn(netId)`                     | Host 销毁网络对象      |
-| `FindObject(netId)`                  | 通过 netId 查找对象    |
-| `SetObserverPosition(clientId, pos)` | 手动设置客户端观察位置 |
-| `SpawnedCount`                       | 当前已生成对象数       |
-| `IsServer` / `IsClient` (static)     | 静态角色查询           |
-
-**Interest 距离剔除模式**:
-
-| 值           | 说明             |
-| ------------ | ---------------- |
-| `None`       | 全量广播 (默认)  |
-| `Distance2D` | XY 平面距离剔除  |
-| `Distance3D` | XYZ 空间距离剔除 |
-
----
-
-### PMR_NetMonoBehaviour（网络行为基类）
-
-所有需要网络同步的对象继承此类。自动管理 Transform / SyncVar / RPC, 内置 `PMR_Interpolator` 平滑 Remote 对象。
-
-```csharp
-public class TankPlayer : PMR_NetMonoBehaviour
-{
-    [PMR_SyncVar] public int hp = 100;
-    [PMR_SyncVar] public string playerName;
-
-    protected override void LocalUpdate()
-    {
-        float h = Input.GetAxis("Horizontal");
-        float v = Input.GetAxis("Vertical");
-        transform.Translate(new Vector3(h, 0, v) * moveSpeed * Time.deltaTime);
-    }
-
-    [ServerRpc]
-    public void TakeDamage(int damage)
-    {
-        hp -= damage;
-        if (hp <= 0) InvokeClientRpc("OnDestroyed");
-    }
-
-    [ClientRpc]
-    public void OnDestroyed() { /* 播放爆炸 */ }
-}
-```
-
-| 属性                                      | 说明                          |
-| ----------------------------------------- | ----------------------------- |
-| `NetId`                                   | 全局唯一网络 ID               |
-| `OwnerClientId`                           | 拥有者 (-1=Host)              |
-| `IsServer`                                | 是否 Host                     |
-| `IsClient`                                | 是否 Client                   |
-| `IsLocalPlayer`                           | 是否本地玩家控制              |
-| `syncTransform`                           | Inspector 开关 Transform 同步 |
-| `syncInterval`                            | Transform 同步间隔            |
-| `positionThreshold` / `rotationThreshold` | 变化阈值                      |
-
-**RPC 属性**:
-
-| 属性          | 说明                          |
-| ------------- | ----------------------------- |
-| `[ServerRpc]` | Client 调用, Server 执行      |
-| `[ClientRpc]` | Server 调用, 所有 Client 执行 |
-| `[TargetRpc]` | Server 调用, 指定 Client 执行 |
-
-**SyncVar 集合**:
-
-| 类                  | 说明            |
-| ------------------- | --------------- |
-| `PMR_SyncList<T>`   | 同步 List       |
-| `PMR_SyncDict<K,V>` | 同步 Dictionary |
-
----
-
-### PMR_NetAnimator（动画同步）
-
-挂载即用, 自动同步 Animator 的 Float/Int/Bool 参数。支持选择性同步 (`SyncedParams`), 支持多对象独立工作。
-
-| 字段           | 说明                                   |
-| -------------- | -------------------------------------- |
-| `target`       | 目标 Animator (留空自动获取同对象上的) |
-| `syncInterval` | 同步间隔 (默认 0.1s)                   |
-| `syncedParams` | 需要同步的参数名列表 (留空=全部)       |
-
-```csharp
-// 挂载组件即可, 无需额外代码
-// 同一对象上挂 PMR_NetMonoBehaviour 子类 + PMR_NetAnimator
-// Server 端自动检测 Animator 参数变化并广播
-// Client 端自动 SetFloat/SetInt/SetBool
-```
-
----
-
-### PMR_LanDiscovery（局域网发现）
-
-UDP 广播发现局域网内的 Host。
-
-| API                | 说明            |
-| ------------------ | --------------- |
-| `StartDiscovery()` | 启动发现服务    |
-| `ScanForHosts()`   | 扫描局域网 Host |
-| `OnHostDiscovered` | 发现 Host 事件  |
-| `StopDiscovery()`  | 停止            |
-
----
-
-### PMR_NetMgr（服务器联网）
-
-System 类型。Axios 风格 HTTP 链式调用 + WebSocket 全双工。
-
-| API                        | 说明                     |
-| -------------------------- | ------------------------ |
-| `Http.Get(url)`            | GET 请求                 |
-| `Http.Post(url)`           | POST 请求                |
-| `.SetRetry(3, 2f)`         | 失败重试 3 次, 间隔 2 秒 |
-| `.SetTimeout(10)`          | 超时 10 秒               |
-| `.SetBody(json)`           | JSON 请求体              |
-| `.SetBody(data, BodyType)` | 指定协议 (Binary/Form等) |
-| `WebSocket.Connect(url)`   | WS 连接                  |
-| `WebSocket.Send(data)`     | WS 发送                  |
-| `WebSocket.OnMessage`      | WS 消息回调              |
-
----
-
-### PMR_StorageMgr（存储管理器）
-
-System 类型。三种后端, 按调用选型, Provider 懒加载缓存。
-
-| 后端                         | 格式       | 适用场景   |
-| ---------------------------- | ---------- | ---------- |
-| `StorageBackend.Json`        | 文本 .json | 调试/配置  |
-| `StorageBackend.PlayerPrefs` | K/V        | 轻量设置   |
-| `StorageBackend.Binary`      | 字节 .bin  | 防篡改存档 |
-
-| API                                      | 说明            |
-| ---------------------------------------- | --------------- |
-| `Save("key", data, backend)`             | 保存            |
-| `Load("key", out data, backend)`         | 读取            |
-| `LoadOrDefault("key", backend, default)` | 读取 (带默认值) |
-| `SwitchProvider(backend)`                | 切换默认后端    |
-| `SetProvider(backend, custom)`           | 注入自定义后端  |
-
-```csharp
-var storage = PMR_Framework.GetSystem<PMR_StorageMgr>();
-
-// 存档用二进制, 设置用 PlayerPrefs, 调试用 JSON
-storage.Save("Player_001", data, StorageBackend.Binary);
-storage.Save("Volume", 0.8f, StorageBackend.PlayerPrefs);
-storage.Save("Debug", info, StorageBackend.Json);
-```
-
----
-
-## 基础设施
-
-### PMR_ObjectPool / PMR_GameObjectPool
-
-| 类                   | 说明                        |
-| -------------------- | --------------------------- |
-| `PMR_ObjectPool<T>`  | 泛型 C# 对象池, 减少 GC     |
-| `PMR_GameObjectPool` | GameObject 对象池, 预热支持 |
-
-```csharp
-// C# 对象池
-var pool = new PMR_ObjectPool<MyClass>(() => new MyClass(), maxSize: 10);
-var obj = pool.Get();
-pool.Return(obj);
-
-// GameObject 池
-var goPool = new PMR_GameObjectPool(prefab, parent, prewarmCount: 5);
-var go = goPool.Get();
-goPool.Return(go);
-```
-
-### PMR_Interpolator（插值器）
-
-Linear (指数追向) 和 Spring (临界阻尼弹簧) 两种插值模式, 可独立复用或由 `PMR_NetMonoBehaviour` 自动驱动。
-
-| API                      | 说明         |
-| ------------------------ | ------------ |
-| `SetTransform(pos, rot)` | 设置目标状态 |
-| `Apply(transform, dt)`   | 每帧应用插值 |
-| `Snap()`                 | 立即跳转到位 |
-
-### PMR_BinarySerializer
-
-Expression Tree 零反射二进制序列化, 支持基础类型/Vector3/Quaternion/自定义类型。
-
-| API                                    | 说明              |
-| -------------------------------------- | ----------------- |
-| `PMR_BinaryWriter.Get()`               | 获取写入器 (池化) |
-| `PMR_BinaryWriter.Return(writer)`      | 归还写入器        |
-| `PMR_NetSerializer.Write(obj, writer)` | 序列化对象        |
-| `PMR_NetSerializer.Read(type, reader)` | 反序列化对象      |
-
-### Transport 层
-
-`ITransport` 抽象传输接口, 实现 `TcpTransport` / `UdpTransport`。UDP 传输附加可靠层 (SRTT/RTO 估计, 分片, 重传, ACK确认)。
-
----
-
-## 调试工具
-
-### PMR_ColorDebug
-
-Unity Color 定义, `[Conditional]` 编译期零开销剥离。
-
-| API               | 说明               |
-| ----------------- | ------------------ |
-| `Info(msg)`       | 青色 (一般信息)    |
-| `Success(msg)`    | 绿色 (成功)        |
-| `Warning(msg)`    | 黄色 (警告)        |
-| `Error(msg)`      | 红色 (错误)        |
-| `Log(msg, color)` | 自定义 Unity Color |
-
-### PMR_AopLogger
-
-搭配 `[LogCall]` / `[ProfileCall]` 属性, 自动追踪方法入口/出口/异常/耗时。
-
----
-
-## PMR_Setting 配置
-
-| 字段                    | 说明                                           |
-| ----------------------- | ---------------------------------------------- |
-| `enableModelMgr`        | ModelMgr 开关                                  |
-| `enableSystemMgr`       | SystemMgr 开关                                 |
-| `enableFrameworkEvents` | 框架事件开关 (RegisterSystem/UnregisterSystem) |
-| `enableServerNet`       | HTTP/WebSocket 模块开关                        |
-| `enableLocalNet`        | 局域网联机模块开关                             |
-| `transportMode`         | Tcp / Udp                                      |
-| `enableAudio`           | 音频模块开关                                   |
-| `enableStorage`         | 存储模块开关                                   |
-| `storagePath`           | 存储路径 (默认 persistentDataPath/PMR_Saves)   |
-| `inventory`             | PMR_Inventory 引用                             |
-
----
-
-## 编辑器面板
-
-| 菜单                | 功能                             |
-| ------------------- | -------------------------------- |
-| `CLI 命令行`        | AI 交互入口 (场景搭建/查询/配置) |
-| `系统面板`          | 已注册 System / Priority / 状态  |
-| `事件统计面板`      | 订阅数/触发次数 / 开关统计       |
-| `全局设置面板`      | PMR_Setting 配置修改             |
-| `UI配置面板`        | Panel Database 编辑              |
-| `音频配置面板`      | Audio Config 编辑                |
-| `UIKit面板`         | UI 脚本代码生成器                |
-| `Excel导表工具`     | Excel → ScriptableObject / Json  |
-| `UI/已注册面板`     | 可视化 Panel 管理 (搜索/预览)    |
-| `GameObject/PMR_UI` | 注册面板 / 查看已注册面板        |
-
-### PMR CLI
-
-`PMR_Framework > CLI 命令行` 是 AI 与框架交互的首选入口。支持编译检查、框架查询、配置修改、场景层级树查看、场景搭建、Console 日志等。
-
-详见 [Editor/PMR_CLI/README.md](Editor/PMR_CLI/README.md)
-
-**核心命令**: `cl`(编译日志) `fw`(框架状态) `sys`/`mdl`/`pnl`(查询) `cfg`(配置) `scn`(场景树) `new`/`cube`/`del`/`mv`/`setpos`/`setrot`/`setscale`/`addcomp`/`setprop`/`save`(搭建)
-
-**外部面板扩展**: `PMR_CLIWindow.RegisterCommand("cmd", "说明", args => { ... })`
-
-### Excel导表工具
-
-`PMR_Framework > Excel导表工具` 将 Excel (.xlsx) 转换为 ScriptableObject 或 JSON。
-
-| 功能       | 说明                                                    |
-| ---------- | ------------------------------------------------------- |
-| 扫描 Sheet | 自动识别字段名/类型, 数据预览                           |
-| 代码生成   | 生成 C# 数据类 + SO 类, 文件名为 `{name}SO.cs`          |
-| SO 导出    | 导出为 `ScriptableObject` 资源, 默认名 `{name}SO.asset` |
-| JSON 导出  | 导出为 `.json` 文本文件, 默认名扫描后自动填充为类名     |
-| 持久化路径 | EditorPrefs 持久化 Excel/Script/SO/Json 目录, 按钮确认  |
-| 覆盖检测   | 生成 C# 前若文件已存在则弹出确认对话框                  |
-| 编译检测   | 生成 SO 按钮通过反射检测 SO 类型是否已编译可用          |
-
-**命名规则**:
-
-| 生成项      | 命名                | 示例                |
-| ----------- | ------------------- | ------------------- |
-| 数据类      | `{name}`            | `LevelData`         |
-| SO 类       | `{name}SO`          | `LevelDataSO`       |
-| SO 列表字段 | `{lowerCamelName}s` | `levelDatas`        |
-| C# 文件名   | `{name}SO.cs`       | `LevelDataSO.cs`    |
-| SO 资产文件 | `{name}SO.asset`    | `LevelDataSO.asset` |
-
-**Excel 格式示例**:
-
-```
-$Class      | MonsterData  |              |       |       |
-$type-name  | id           | name         | hp    | attack| desc          |
-$type       | int          | string       | int   | float | string        |
-1           | 史莱姆       | 100          | 12.5  | 新手村的怪物  |
-2           | 哥布林       | 200          | 25.0  | 会掉落金币    |
-```
-
-第一列为标记列: `$Class` 指定类名, `$type-name` 指定字段名, `$type` 指定类型, `##` 开头的行跳过。数据行第一列为行标识(不导入)。
-
-### PMR_UI 编辑器工具
-
-| 路径                               | 功能                                   |
-| ---------------------------------- | -------------------------------------- |
-| `PMR_Framework/UI/已注册面板`      | 可视化 Panel 预览 (Prefab/Layer/Modal) |
-| `GameObject/PMR_UI/注册面板`       | 选中 Prefab 快速注册到 Panel Database  |
-| `GameObject/PMR_UI/查看已注册面板` | 快捷打开面板查看器                     |
-
-**Asset 创建**: `Create/PMR_Framework/Setting | Inventory | Audio Config | Panel Database`
-
----
-
-## 程序集
-
-| 程序集             | 路径                   | 用途                         |
-| ------------------ | ---------------------- | ---------------------------- |
-| PMRFramework       | `/` (Root)             | 全量 Runtime 代码 (单程序集) |
-| PMRFrameworkEditor | `/Editor`              | 框架级编辑器面板             |
-| PMRUIEditor        | `/Tools/PMR_UI/Editor` | UI 编辑器工具 (UIKit 等)     |
-
-> 所有 Tools 子模块 (`PMR_Audio`, `PMR_LocalNet`, `PMR_Net`, `PMR_Storage`, `PMR_UI`) 已合并到 PMRFramework 主程序集中, 无循环依赖。
-
----
-
-## 快速入手
+## 快速开始
 
 ### 1. 创建配置资源
 
-右键 `Create/PMR_Framework/Setting`, 按需勾选模块开关。
+在 Project 窗口创建：
 
-### 2. 创建框架入口
+- `Create/PMR_Framework/Setting`
+- `Create/PMR_Framework/Inventory`
+- UI 启用时创建 `Create/PMR_Framework/Panel Database`
+- Audio 启用时创建 `Create/PMR_Framework/Audio Config`
 
-右键场景 Hierarchy `GameObject/PMR_Framework/创建框架入口`, 拖入 Setting。
+将 Panel Database 与 Audio Config 放入 Inventory，再把 Inventory 赋给 Setting。框架不会因为项目中存在某个资源就自动选择它，实际使用的是入口上绑定的 Setting。
 
-### 3. 创建数据 Model
+当前项目的配置资产位于 `Assets/PMRProjectSettings/{Core,UI,Audio}`，不再由框架目录内的 `Configs` 提供默认实例。
+
+也可以从 `PMR_Framework/Config/全局设置` 创建和编辑 Setting。
+
+### 2. 创建应用入口
+
+现有项目可继续使用 `GameObject/PMR_Framework/创建框架入口`。需要 `PMR_MainEntry.Current/Ready` 时使用 `创建主入口（兼容模式）`；两者都由 `PMR_Framework` 执行真正初始化。菜单会自动绑定项目中找到的第一个 `PMR_Setting`，存在多个 Setting 时应在 Inspector 中显式确认。
+
+### 3. 编写 Model、事件和 System
 
 ```csharp
-[System.Serializable]
-public class PlayerModel : PMR_BaseModel
+using System;
+using PMR;
+using PMR_Model;
+using PMR_System;
+
+[Serializable]
+public sealed class PlayerModel : PMR_BaseModel
 {
-    public string playerName;
-    public int level;
-    public int gold;
-    public List<string> inventory = new();
+    public int Gold;
+
+    protected override void OnLoadComplete()
+    {
+        GameEvents.GoldChanged.Invoke(Gold);
+    }
 }
-```
 
-### 4. 创建逻辑 System
+public static class GameEvents
+{
+    public static readonly PMR_Event<int> GoldChanged = new PMR_Event<int>();
+}
 
-```csharp
-public class PlayerSystem : PMR_BaseSystem
+public sealed class EconomySystem : PMR_BaseSystem, IUpdateSystem
 {
     private PlayerModel model;
 
     protected override void OnInitSystem()
     {
         model = PMR_Framework.GetOrCreateModel<PlayerModel>();
-        model.Load();
     }
 
-    public void GainGold(int amount)
+    public void AddGold(int amount)
     {
-        model.gold += amount;
-        GameEvent.OnGoldChanged.Invoke(model.gold);
-        model.Save();
+        model.Gold += amount;
+        GameEvents.GoldChanged.Invoke(model.Gold);
     }
+
+    public void OnSystemUpdate() { }
 }
 ```
 
-### 5. 创建事件中心
+把 `EconomySystem` 放入主场景，或放入带 `PMR_SceneEntry` 的功能场景。外部代码通过 Facade 获取依赖：
 
 ```csharp
-public static class GameEvent
-{
-    public static readonly PMR_Event      OnEnemyDead   = new();
-    public static readonly PMR_Event<int> OnGoldChanged = new();
-    public static readonly PMR_Event<int> OnLevelUp     = new();
-}
+PMR_Framework.TryGetSystem(out EconomySystem economy);
+PlayerModel player = PMR_Framework.GetOrCreateModel<PlayerModel>();
 ```
 
-### 6. 创建 UI System
+## 核心编程模型
+
+### System
+
+`PMR_BaseSystem` 是带 Unity 生命周期的行为模块，实现 `ISystem`。
+
+- `Awake` 自动注册；重复注册会被管理器忽略。
+- `Priority` 越小越先更新；相同 Priority 保持注册顺序。
+- `GetSystem<T>` 与 `TryGetSystem<T>` 支持接口或基类查询，并在首次取得时确保初始化。
+- 实现 `IUpdateSystem`、`ILateUpdateSystem`、`IFixedUpdateSystem` 接入统一更新顺序。
+- 实现 `IAsyncInitSystem` 执行顺序异步初始化；多个异步 System 不并发。
+- `OnDisposeSystem` 必须释放静态事件、网络回调和非 Unity 资源。
+
+无父级的根 System 在默认初始化时进入 `DontDestroyOnLoad`；已有父级的 System 不会被自动搬移。由 `PMR_SceneEntry` 管理的 System 使用 Scene 作用域和 `InitSystem(false)`，不应自行跨场景持有场景对象。
+
+### Model
+
+`PMR_BaseModel` 是纯 C# 状态对象，实现 `IModel` 与 `IDisposable`。
+
+- 构造时按运行时具体类型注册。
+- `GetOrCreateModel<T>` 可调用非公开无参构造函数。
+- 同一实例可注册到多个契约；管理器通过引用计数决定何时释放。
+- 精确类型优先于可赋值类型，子类型查询结果会缓存。
+- `OnInitModel` 必须幂等。查询会确保初始化，但 `PMR_BaseModel` 构造时的自动注册当前也可能立刻触发它，因此不要依赖派生类字段初始化已完成。
+- `Save/Load` 依赖 `PMR_StorageMgr`；加载只复制具体 Model 自身声明的实例字段。
+- 内置 `Set/Get/TryGet` 数据仓库是运行时辅助状态，不应默认视为可持久化 schema。
+
+### Event
+
+`PMR_Event` 与 `PMR_Event<T>` 提供唯一订阅、限次触发、异常隔离和调试统计。
 
 ```csharp
-public class UIHudSystem : PMR_BaseSystem
-{
-    protected override void OnInitSystem()
-    {
-        GameEvent.OnGoldChanged.Register(RefreshGold);
-        GameEvent.OnLevelUp.Register(RefreshLevel);
-    }
-
-    void RefreshGold(int gold) { /* goldText.text = gold.ToString(); */ }
-    void RefreshLevel(int lv)  { /* levelText.text = lv.ToString(); */ }
-}
+GameEvents.GoldChanged.Register(OnGoldChanged);
+GameEvents.GoldChanged.Register(ShowTutorialOnce, 1);
+GameEvents.GoldChanged.UnRegister(OnGoldChanged);
 ```
 
-### 7. 外部调用
+事件调用使用监听器快照，一个监听器抛异常不会阻断后续监听器。已销毁的 Unity Object 目标会在调用时清理。`PMR_RegistrationScope` 是所有权和调试信息，不替代普通 C# 对象的显式注销。
+
+## 配置
+
+`PMR_Setting` 是运行时模块开关和联网参数的唯一入口。
+
+| 字段 | 作用 |
+| --- | --- |
+| `enableModelMgr` | 启用 Model Facade |
+| `enableSystemMgr` | 启用 System 注册、查询和统一更新 |
+| `enableFrameworkEvents` | 启用 System 注册事件桥；不是 `PMR_Event` 的总开关 |
+| `enableAudio` | 自动创建 `PMR_AudioMgr` |
+| `enableUI` | 自动创建 `PMR_UIMgr` |
+| `enableStorage` | 自动创建 `PMR_StorageMgr` |
+| `enableServerNet` | 自动创建 HTTP/WebSocket `PMR_NetMgr` |
+| `enableLocalNet` | 自动创建 `PMR_LocalNetMgr` 与 `PMR_NetworkSync` |
+| `transportMode` | `Tcp`、`Udp`、`Kcp` 或 `Ws` |
+| `syncMode` | `Auto` 自动生成玩家，或 `Manual` 手动 Spawn |
+| `storagePath` | JSON/Binary 根目录；空值使用 `persistentDataPath/PMR_Saves` |
+| `inventory` | Panel Database、Audio Config 和 UI 场景策略 |
+
+局域网模块还从 Setting 读取端口、心跳、房间发现、物理校准、压缩阈值和单帧批处理上限。关闭某个模块后，不要仅凭对应类存在就假设服务可用。
+
+## 功能模块
+
+### UI
+
+PMR 当前保留两套 UI 管理器，职责不同：
+
+| 管理器 | 状态 | 能力 |
+| --- | --- | --- |
+| `PMR_UIMgr` | `enableUI` 自动创建；当前项目实际使用 | 注册表、跨场景查找、Show/Hide、淡入淡出、Overlay Canvas、静态快捷 API |
+| `PMR_UIKitMgr` | 不自动创建，需要作为自定义 System 注册 | Normal/Popup/TopMost 三层 Canvas、Panel 栈、模态遮罩、过渡、LRU 面板池、`PMR_BasePanel` 生命周期 |
+
+当前项目代码使用轻量路径：
 
 ```csharp
-var player = PMR_Framework.GetSystem<PlayerSystem>();
-player.GainGold(100);
+PMR_UIMgr.Show("InventoryPanel");
+PMR_UIMgr.Hide("InventoryPanel");
+bool visible = PMR_UIMgr.IsVisible("InventoryPanel");
 ```
 
----
+高级 UIKit 面板继承 `PMR_BasePanel`，通过 `OnInit/OnOpen/OnShow/OnHide/OnClose/OnPoolReuse` 管理状态。两套管理器可以读取同一个 `PMR_Panel` 数据库，但不要让它们同时拥有同一个运行时面板实例。
 
-## 完整案例
+UIKit 的 Layer/Modal 同时存在于 Database Entry 与 `PMR_BasePanel` 组件配置中，使用前应保持两边一致。`PMR_UIMgr` 不要求面板继承 `PMR_BasePanel`。
 
-### 案例一：2D 恶魔城存档
+### Audio
+
+`PMR_AudioMgr` 从 `PMR_Inventory.audioConfig` 读取分组后的 SFX/BGM：
+
+- SFX 池化播放、3D 位置播放、音量与 Pitch 变化效果。
+- 连击音效序列。
+- BGM 播放、暂停、淡出、CrossFade、播放列表前后切换。
+- API 可按 `clipId`，或按 `groupId + clipId` 查找。
+
+配置入口：`PMR_Framework/Audio/音频配置`。
+
+AudioMgr 初始化时会在框架物体上添加 `AudioListener`；场景已有 Listener 时应检查并处理重复 Listener。
+
+### Storage
+
+`PMR_StorageMgr` 提供统一的 `Save/Load/Exists/Delete/ClearAll`：
 
 ```csharp
-[System.Serializable]
-public class SaveModel : PMR_BaseModel
+var storage = PMR_Framework.GetSystem<PMR_StorageMgr>();
+var playerData = new PlayerData();
+storage.Save("player", playerData, StorageBackend.Json);
+
+if (storage.Load("player", out PlayerData loaded, StorageBackend.Json))
 {
-    public string playerName;
-    public int hp;
-    public int maxHp;
-    public int atk;
-    public List<string> unlockedSkills = new();
-    public Dictionary<string, bool> defeatedBosses = new();
-    public Vector3 lastCheckpoint;
-    public float playTime;
-}
-
-public class SaveSystem : PMR_BaseSystem
-{
-    private SaveModel model;
-
-    protected override void OnInitSystem()
-    {
-        model = PMR_Framework.GetOrCreateModel<SaveModel>();
-    }
-
-    public void NewGame(string playerName)
-    {
-        model.playerName = playerName;
-        model.hp = 100;
-        model.maxHp = 100;
-        model.lastCheckpoint = Vector3.zero;
-        model.Save();
-    }
-
-    public void SaveAtCheckpoint(Vector3 pos)
-    {
-        model.lastCheckpoint = pos;
-        model.Save(StorageBackend.Binary);
-    }
-
-    public void LoadGame()
-    {
-        model.Load(StorageBackend.Binary);
-        GameEvent.OnGameLoaded.Invoke();
-    }
-
-    public void DefeatBoss(string bossId)
-    {
-        model.defeatedBosses[bossId] = true;
-        GameEvent.OnBossDefeated.Invoke(bossId);
-        model.Save();
-    }
+    // 使用 loaded
 }
 ```
 
-### 案例二：局域网联机坦克大战
+| 后端 | 实现 | 注意事项 |
+| --- | --- | --- |
+| `Json` | `JsonUtility` + `.json` 文件 | 人类可读，遵循 Unity 字段序列化规则 |
+| `Binary` | `BinaryFormatter` + `.bin` 文件 | 类型需可序列化；只用于可信本地数据，不读取不可信文件 |
+| `PlayerPrefs` | JSON 字符串 | 适合少量设置；当前 `ClearAll` 会调用 `PlayerPrefs.DeleteAll()` |
+
+带 `StorageBackend` 的重载会按后端创建并缓存 Provider。使用不带后端的重载前，必须先 `SwitchProvider` 或 `SetProvider`。
+
+`PMR_BaseModel.Save/Load` 默认选择 Binary，但只有满足二进制序列化要求的具体 Model 才能成功；保存失败只记录日志，不能把 `Save()` 调用本身视为成功确认。
+
+### ServerNet
+
+`PMR_NetMgr` 用于远程 HTTP/WebSocket 服务，不等同于局域网联机：
+
+- Fluent HTTP：GET/POST/PUT/DELETE、Header、Query、JSON/Form/Raw Body、Timeout 与 Retry。
+- WebSocket：多 URL 连接、二进制/文本发送、连接状态与事件回调。
+- 主线程调度由内部 Dispatcher 处理。
+
+### LocalNet 与 NetworkSync
+
+`PMR_LocalNetMgr` 负责 Host/Client、传输、心跳、类型化消息、房间发现和网络场景；`PMR_NetworkSync` 负责网络对象和状态同步。
+
+| 层 | 能力 |
+| --- | --- |
+| Transport | TCP、带可靠层的 UDP、KCP、WebSocket Client；当前 WebSocket Host 仍是占位实现 |
+| Message | `RegisterMsg<T>`、`Send/SendTo/Broadcast`、可靠或非可靠通道 |
+| Room | 创建/关闭房间、UDP 扫描、加入/离开、房间广告 |
+| Scene | Host 驱动 `LoadSceneNetwork`，Client 接收进度 |
+| Object | Prefab 注册、Spawn/Despawn、Owner、Interest 范围 |
+| Behaviour | Transform、客户端预测与调和、`SyncVar`、Server/Client/Target RPC |
+| Collection | `SyncList<T>`、`SyncDict<TKey,TValue>` |
+| Component | Animator、Rigidbody、Rigidbody2D、网络时间 |
+| Optimize | 消息合并、GZip 压缩、Byte Pool |
 
 ```csharp
-// Host 端
-public class TankHostSystem : PMR_BaseSystem
+[Serializable]
+public sealed class ReadyMessage
 {
-    private PMR_LocalNetMgr lan;
-
-    protected override void OnInitSystem()
-    {
-        lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
-        lan.StartHost(7777);
-    }
+    public string PlayerId;
 }
 
-// 玩家对象
-public class TankPlayer : PMR_NetMonoBehaviour
-{
-    [PMR_SyncVar] public int hp = 100;
-    [PMR_SyncVar] public string playerName;
-    public float moveSpeed = 5f;
-
-    protected override void LocalUpdate()
-    {
-        float h = Input.GetAxis("Horizontal");
-        float v = Input.GetAxis("Vertical");
-        transform.Translate(new Vector3(h, 0, v) * moveSpeed * Time.deltaTime);
-    }
-
-    [ServerRpc]
-    public void TakeDamage(int damage)
-    {
-        hp -= damage;
-        if (hp <= 0)
-            InvokeClientRpc("OnDestroyed");
-    }
-
-    [ClientRpc]
-    public void OnDestroyed()
-    {
-        // 播放爆炸动画
-    }
-}
-
-// Client 加入
-public class TankClientSystem : PMR_BaseSystem
-{
-    protected override void OnInitSystem()
-    {
-        var lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
-        lan.Connect("192.168.1.100", 7777);
-    }
-}
+var lan = PMR_Framework.GetSystem<PMR_LocalNetMgr>();
+lan.RegisterMsg<ReadyMessage>(100);
+lan.StartHost(7777); // Client 使用 lan.Connect(ip, 7777)
 ```
 
-### 案例三：RPG 背包 + 商店
+双方应为共享消息显式分配相同 ID；依赖自动 ID 时，注册顺序必须完全一致。项目消息应避开 NetworkSync 的 `10-14` 和框架控制段 `0xFFF0-0xFFFE`。`PMR_NetMonoBehaviour` 会自动补充 `PMR_NetworkIdentity`；需要稳定 Scene ID 的场景对象应预先配置 Identity。联网改动必须分别验证 Host 与 Client 路径。
+
+RPC 方法使用 `[PMR_ServerRpc]`、`[PMR_ClientRpc]` 或 `[PMR_TargetRpc]` 标记，并通过 `InvokeServerRpc/InvokeClientRpc/InvokeTargetRpc` 发送；属性本身不会织入或替换普通方法调用。
+
+网络消息优先使用带 `[Serializable]` 且包含 public instance fields 的 DTO。`PMR_NetSerializer` 与 Unity/Storage 序列化契约不同：private 字段、List/Dictionary 和本文的可序列化字典/元组不会自动成为可靠网络载荷；标量 RPC 参数和同步集合元素也应先做双端 round-trip 测试。多个长度前缀使用 `ushort`，单项数据保持在 65536 字节以内。
+
+## 基础设施与序列化
+
+### 序列化工具箱
+
+`PMR_SerializableDictionary<TKey,TValue>` 与 2/3/4 元 `PMR_SerializableTuple<T...>` 可直接用于 `MonoBehaviour`、`ScriptableObject` 和普通 `[Serializable]` 数据，并有专用 Inspector Drawer。
 
 ```csharp
-[System.Serializable]
-public class ItemData
+using System;
+using PMR;
+using UnityEngine;
+
+[Serializable]
+public sealed class PlayerData
 {
-    public string id;
-    public string name;
-    public int count;
-    public int price;
-}
-
-[System.Serializable]
-public class InventoryModel : PMR_BaseModel
-{
-    public List<ItemData> items = new();
-    public int maxSlots = 20;
-}
-
-[System.Serializable]
-public class GoldModel : PMR_BaseModel
-{
-    public int amount;
-}
-
-public class InventorySystem : PMR_BaseSystem
-{
-    private InventoryModel inventory;
-    private GoldModel gold;
-
-    protected override void OnInitSystem()
-    {
-        inventory = PMR_Framework.GetOrCreateModel<InventoryModel>();
-        gold = PMR_Framework.GetOrCreateModel<GoldModel>();
-        gold.Load();
-        inventory.Load();
-    }
-
-    public bool AddItem(ItemData item)
-    {
-        if (inventory.items.Count >= inventory.maxSlots) return false;
-        var exist = inventory.items.Find(i => i.id == item.id);
-        if (exist != null) { exist.count += item.count; }
-        else { inventory.items.Add(item); }
-
-        GameEvent.OnInventoryChanged.Invoke();
-        inventory.Save();
-        return true;
-    }
-
-    public bool BuyItem(ItemData item)
-    {
-        if (gold.amount < item.price) return false;
-        if (!AddItem(item)) return false;
-        gold.amount -= item.price;
-        GameEvent.OnGoldChanged.Invoke(gold.amount);
-        gold.Save();
-        return true;
-    }
-}
-
-// UI 面板脚本 (UIKit 生成器自动生成字段)
-public partial class ShopPanel : PMR_BasePanel
-{
-    private InventorySystem inventorySys;
-
-    public override void OnInit()
-    {
-        inventorySys = PMR_Framework.GetSystem<InventorySystem>();
-        btnBuy.onClick.AddListener(OnBuyClick);
-        btnSell.onClick.AddListener(OnSellClick);
-    }
-
-    public override void OnOpen(object userData) => RefreshUI();
-
-    void OnBuyClick()
-    {
-        var item = GetSelectedItem();
-        if (item != null) inventorySys.BuyItem(item);
-        RefreshUI();
-    }
-
-    void RefreshUI()
-    {
-        var gold = PMR_Framework.GetModel<GoldModel>();
-        txtGold.text = $"金币: {gold.amount}";
-    }
-
-    ItemData GetSelectedItem() => null;  // 实现略
+    public PMR_SerializableDictionary<string, int> Attributes = new();
+    public PMR_SerializableTuple<string, int, Color> Profile =
+        PMR_SerializableTuple.Create("Player", 1, Color.white);
 }
 ```
 
-### 案例四：异步初始化 (AssetBundle)
+- 字典实现 `IDictionary<TKey,TValue>`，支持索引器、增删、枚举和 `ToDictionary()`。
+- Inspector 会校验空键与重复键；反序列化时重复键以后项为准。
+- 元组支持属性访问、解构、值比较以及与 C# ValueTuple 的隐式转换。
+- 这些容器面向 Unity Inspector、JsonUtility 和 PMR Storage；用于 LocalNet 前需要转换为经过验证的 public-field DTO。
+
+### 通用设施
+
+| 工具 | 用途 |
+| --- | --- |
+| `PMR_ObjectPool<T>` | 托管对象池 |
+| `PMR_GameObjectPool` / `PMR_ComponentPool<T>` | GameObject/Component 预热、获取、归还和容量限制 |
+| `PMR_LRUCache<TKey,TValue>` | 固定容量 LRU 缓存 |
+| `PMR_Interpolator` | None、Linear、Spring 位置/旋转插值 |
+| `PMR_BinaryWriter/PMR_BinaryReader` | 池化 Writer 与基础二进制读写 |
+| `PMR_NetSerializer` | 网络对象序列化，缓存类型 Writer/Reader，未知结构回退 `JsonUtility` |
+| `PMR_ColorDebug` | 带条件编译的彩色日志 |
+| `[LogCall]` / `[ProfileCall]` | AOP 调用与耗时日志标记 |
+
+`PMR_BinaryWriter` 的静态池不是线程安全的，只应在主线程使用。
+
+## 编辑器工具
+
+### 菜单索引
+
+| 菜单 | 功能 |
+| --- | --- |
+| `PMR_Framework/Config/全局设置` | Setting 模块开关和参数 |
+| `PMR_Framework/Debug/系统面板` | System 类型、运行状态、Priority、Global/Scene 作用域 |
+| `PMR_Framework/Debug/事件统计` | 事件、订阅者、剩余次数、作用域和触发统计 |
+| `PMR_Framework/Audio/音频配置` | Audio Group 与 Clip 配置 |
+| `PMR_Framework/UI/UI面板配置` | Panel Database 搜索、校验和编辑 |
+| `PMR_Framework/UI/UIKit` | UIKit 脚本生成与配置 |
+| `PMR_Framework/UI/UI排序工具` | Sorting Layer 辅助 |
+| `PMR_Framework/Tools/CLI 命令行` | 框架查询、场景操作、Console 与编译日志 |
+| `PMR_Framework/Tools/Excel/SO 转 Excel` | 批量导出 ScriptableObject |
+| `PMR_Framework/Tools/Excel/Excel 转 SO` | 写回已有 ScriptableObject，支持 Undo |
+
+### PMR CLI
+
+CLI 是编辑器内的可脚本化入口。常用命令包括：
+
+- 查询：`fw`、`sys`、`mdl`、`pnl`、`panel`、`cfg`、`scn`、`find`。
+- 日志：`log`、`lc`、`cl`。
+- 场景编辑：`new`、`cube`、`sphere`、`del`、`mv`、`setpos`、`setrot`、`setscale`、`addcomp`、`setprop`、`save`。
+- 自动化：`PMR_CLIWindow.RunBatchCommand`、`RunCommand`、`RunCommands` 和 `RegisterCommand`。
+
+完整命令见 [Editor/PMR_CLI/README.md](Editor/PMR_CLI/README.md)。
+
+### Excel 双向转换
+
+SO/Excel 工具使用一个 Sheet 表示一个 ScriptableObject。首列通过 `$PMR`、`$SO`、`$CLASS`、`$LIST`、`$ITEM` 与 `$TEMPLATE` 表达层级；两个空格表示一级嵌套。
+
+- `SO 转 Excel` 可一次导出多个 SO，并控制隐藏字段、脚本引用和显示名。
+- `Excel 转 SO` 只写回已有资产，不生成新 C# 类型或 SO 资产。
+- `$SO` 路径决定导入目标 Sheet；对象引用优先按 `Assets/...` 路径解析。
+- 空 List 导出为不参与导入的 `$TEMPLATE`，复制并改为 `$ITEM` 后可增加元素。
+- Project 右键菜单 `Assets/PMR Excel` 提供选中资产的快捷导入/导出。
+
+格式细节见 [Tools/PMR_Excel/README.txt](Tools/PMR_Excel/README.txt)。
+
+### PMR Editor Toolkit
+
+`PMRFrameworkEditor` 提供 `PMR.Editor` 命名空间下的复用控件：
+
+- `PMR_InspectorGUI`：TabBar、Primary/Secondary/Tertiary 分级栏、Breadcrumb。
+- `PMR_SearchTreeNode<T>`：稳定键、分组、搜索文本和图标。
+- `PMR_SearchTreeEditorWindow<T>`：左侧搜索树、右侧 Inspector、可拖动分隔条、刷新、定位、双击、创建/删除和上下文菜单钩子。
 
 ```csharp
-public class AssetSystem : PMR_BaseSystem, IAsyncInitSystem
-{
-    private AssetBundle charBundle;
-
-    public IEnumerator OnAsyncInit(Action<float> onProgress)
-    {
-        onProgress?.Invoke(0f);
-        var req = AssetBundle.LoadFromFileAsync(
-            Path.Combine(Application.streamingAssetsPath, "characters"));
-        yield return req;
-        charBundle = req.assetBundle;
-        onProgress?.Invoke(1f);
-        GameEvent.OnAssetsReady.Invoke();
-    }
-
-    public T LoadAsset<T>(string name) where T : Object
-        => charBundle?.LoadAsset<T>(name);
-}
+selectedTab = PMR_InspectorGUI.TabBar(selectedTab, "基础", "高级");
+expanded = PMR_InspectorGUI.SectionBar(
+    expanded, "角色属性", PMR_InspectorSectionLevel.Primary);
 ```
 
-### 案例五：全局音量控制 (PlayerPrefs 持久化)
+树节点必须使用 Asset GUID 或数据库 ID 等稳定键。`BuildTree()` 保持只读，创建、删除、Undo 与保存放在明确的命令钩子中。完整示例见 [PMR Editor Toolkit API](Skills/pmr-editor-toolkit/references/api.md)。
 
-```csharp
-[System.Serializable]
-public class SettingsModel : PMR_BaseModel
-{
-    public float masterVolume = 1f;
-    public float sfxVolume = 1f;
-    public float bgmVolume = 1f;
-    public int resolutionIndex;
-    public bool fullscreen = true;
-}
+### AI 面板桥
 
-public class SettingsSystem : PMR_BaseSystem
-{
-    private SettingsModel model;
-    private PMR_AudioMgr audio;
+`PMR_UIAI.Execute(json)` 提供 Panel Database 的结构化 `status/list/get/validate/upsert/unregister` 操作。修改前应先 validate，并通过专用 [pmr-ui-ai Skill](Skills/pmr-ui-ai/SKILL.md) 获取请求契约。
 
-    protected override void OnInitSystem()
-    {
-        model = PMR_Framework.GetOrCreateModel<SettingsModel>();
-        audio = PMR_Framework.GetSystem<PMR_AudioMgr>();
-        model.Load(StorageBackend.PlayerPrefs);
-        ApplySettings();
-    }
+## 程序集与目录
 
-    public void SetMasterVolume(float value)
-    {
-        model.masterVolume = value;
-        audio.MasterVolume = value;
-        model.Save(StorageBackend.PlayerPrefs);
-    }
+| 程序集 | 路径 | 职责 |
+| --- | --- | --- |
+| `PMRFramework` | 根目录及 `Base/Core/Interfaces/Tools/*/Runtime/Utilities` | 全部运行时代码，无 `UnityEditor` 依赖 |
+| `PMRFrameworkEditor` | `Editor` | 框架配置、诊断、CLI、序列化 Drawer、Editor Toolkit |
+| `PMRUIEditor` | `Tools/PMR_UI/Editor` | Panel、UIKit 和 UI AI 工具；引用前两者 |
+| `PMRExcelEditor` | `Tools/PMR_Excel/Editor` | SO/Excel 双向转换 |
 
-    void ApplySettings()
-    {
-        audio.MasterVolume = model.masterVolume;
-        audio.SFXVolume = model.sfxVolume;
-        audio.BGMVolume = model.bgmVolume;
-    }
-}
+```text
+pmr_-framework/
+|-- Base/                 生命周期基类、事件、池、插值、网络序列化
+|-- Core/                 入口、管理器、Setting、Inventory、配置数据库
+|-- Interfaces/           System、Model、更新和存储契约
+|-- Tools/                Audio、LocalNet、Net、Storage、UI、Excel
+|-- Utilities/            日志与 Unity 可序列化容器
+|-- Editor/               核心编辑器工具
+`-- Skills/               AI 路由与领域知识
 ```
+
+消费项目的运行时 `.asmdef` 引用 `PMRFramework`。编辑器扩展同时引用自己的运行时程序集和所需 PMR Editor 程序集，禁止从运行时代码引用 `UnityEditor`。
+
+## AI Skills
+
+AI 处理框架任务时先读取 [Skill Bus](Skills/skill-bus/SKILL.md)，由它选择最小领域 Skill：
+
+| Skill | 用途 |
+| --- | --- |
+| `pmr-framework` | 生命周期、Model/System/Event、配置和所有运行时模块 |
+| `pmr-editor-toolkit` | Inspector Tab/分级栏和搜索树编辑器 |
+| `pmr-ui-ai` | 结构化查询、校验和修改 Panel Database |
+| `skill-accumulator` | 修复或沉淀可复用的 PMR Skill 知识 |
+
+源码优先于 README 和 Skill；当源码改变稳定契约时，应同步更新对应 Skill 参考。
+
+## 使用约束
+
+- 不要把 Model 当场景对象容器；Unity Scene 引用应由 System 或 View 持有。
+- 不要在需要框架排序时另写普通 Unity `Update`；实现 PMR 更新接口。
+- 不要混用 `PMR_UIMgr` 与 `PMR_UIKitMgr` 对同一面板的所有权。
+- 不要从不可信来源加载 Binary Storage；当前实现使用 `BinaryFormatter`。
+- 不要依赖 LocalNet 自动消息 ID 跨不同注册顺序保持一致。
+- 不要在 `PMR_SearchTreeEditorWindow.BuildTree()` 中修改资产。
+- 关闭 Setting 模块后，通过 Facade 获取对应 System 可能返回 `null`。
+- 不要在启动场景入口建立前过早访问 `PMR_Framework.Instance`；Singleton getter 会创建一个没有 Setting 的入口，可能抢占后续正确配置的实例。
+- 当前 `HasSystem` 只查询子类型缓存，不能作为可靠的类型去重判断；场景预放内置 System 时需要检查是否发生重复自动创建。
+- `Shutdown()` 调用已注册生命周期并清空注册表，但不会自动销毁所有 GameObject、清空所有静态事件或释放框架外资源。
+- 修改网络、持久化或生命周期后，至少验证初始化、查询、场景切换、重复注册和反向释放路径。
+
+## License
+
+见 [LICENSE](LICENSE)。
