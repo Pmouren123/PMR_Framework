@@ -26,12 +26,21 @@ namespace PMR
             Framework = GetComponent<PMR_Framework>();
             if (Current != null && Current != this)
             {
-                Debug.LogWarning("[PMR_MainEntry] A main entry already exists. The duplicate entry is disabled.", this);
+                Debug.Log(
+                    $"[PMR_MainEntry] 检测到重复主入口。保留：{DescribeLocation(Current.gameObject)}；禁用：{DescribeLocation(gameObject)}。",
+                    this);
                 enabled = false;
                 return;
             }
 
             Current = this;
+        }
+
+        private static string DescribeLocation(GameObject target)
+        {
+            var scene = target.scene;
+            string scenePath = string.IsNullOrEmpty(scene.path) ? "<runtime/unsaved>" : scene.path;
+            return $"Scene='{scene.name}', Path='{scenePath}', GameObject='{target.name}'";
         }
 
         private IEnumerator Start()

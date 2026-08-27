@@ -84,10 +84,19 @@ namespace PMR_Base
             }
             else if (_instance != this)
             {
-                Debug.LogWarning($"[{typeof(T).Name}] 重复实例，销毁多余的。");
+                Debug.Log(
+                    $"[{typeof(T).Name}] 重复实例。保留：{DescribeLocation(_instance.gameObject)}；销毁：{DescribeLocation(gameObject)}。",
+                    this);
                 Destroy(gameObject);
                 return; // 阻止子类 Awake 继续执行
             }
+        }
+
+        private static string DescribeLocation(GameObject target)
+        {
+            var scene = target.scene;
+            string scenePath = string.IsNullOrEmpty(scene.path) ? "<runtime/unsaved>" : scene.path;
+            return $"Scene='{scene.name}', Path='{scenePath}', GameObject='{target.name}'";
         }
         
         protected virtual void OnDestroy()
