@@ -12,6 +12,8 @@ namespace PMR
         private readonly Dictionary<Type, ModelEntry> modelsByType = new Dictionary<Type, ModelEntry>();
         private readonly Dictionary<object, ModelEntry> modelEntries =
             new Dictionary<object, ModelEntry>(ReferenceComparer.Instance);
+        private readonly Dictionary<object, PMR_SystemRegistrationInfo> registrations =
+            new Dictionary<object, PMR_SystemRegistrationInfo>(ReferenceComparer.Instance);
 
         /// <summary>子类型查询缓存，避免每次 TryGetModel 遍历全表 (key: 查询Type, value: 命中的ModelEntry)</summary>
         private readonly Dictionary<Type, ModelEntry> subTypeCache = new Dictionary<Type, ModelEntry>();
@@ -88,6 +90,7 @@ namespace PMR
             {
                 if (ReferenceEquals(oldEntry.Instance, model))
                 {
+                    registrations[model] = CurrentRegistration();
                     return false;
                 }
 
@@ -100,6 +103,7 @@ namespace PMR
             ModelEntry entry = GetOrCreateEntry(model);
             entry.RefCount++;
             modelsByType[type] = entry;
+            registrations[model] = CurrentRegistration();
             SubTypeCacheInvalidate(type);
             registerDepth--;
 
@@ -196,6 +200,30 @@ namespace PMR
             return true;
         }
 
+        public PMR_SystemRegistrationInfo GetRegistration(object model)
+        {
+            if (model != null && registrations.TryGetValue(model, out PMR_SystemRegistrationInfo info))
+                return info;
+            return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
+        }
+
+        public void ClearSceneModels(string sceneName)
+        {
+            var typesToRemove = new List<Type>();
+            foreach (KeyValuePair<Type, ModelEntry> pair in modelsByType)
+            {
+                PMR_SystemRegistrationInfo registration = GetRegistration(pair.Value.Instance);
+                if (registration.Scope == PMR_RegistrationScope.Scene &&
+                    (string.IsNullOrEmpty(sceneName) || registration.SceneName == sceneName))
+                {
+                    typesToRemove.Add(pair.Key);
+                }
+            }
+
+            for (int i = 0; i < typesToRemove.Count; i++)
+                UnRegisterModel(typesToRemove[i]);
+        }
+
         public void Clear()
         {
             foreach (ModelEntry entry in modelEntries.Values)
@@ -205,6 +233,7 @@ namespace PMR
 
             modelsByType.Clear();
             modelEntries.Clear();
+            registrations.Clear();
             subTypeCache.Clear();
         }
 
@@ -256,7 +285,16 @@ namespace PMR
             }
 
             DisposeEntry(entry);
+            registrations.Remove(entry.Instance);
             modelEntries.Remove(entry.Instance);
+        }
+
+        private static PMR_SystemRegistrationInfo CurrentRegistration()
+        {
+            return new PMR_SystemRegistrationInfo(PMR_RuntimeContext.CurrentScope,
+                PMR_RuntimeContext.CurrentScope == PMR_RegistrationScope.Scene
+                    ? PMR_RuntimeContext.CurrentSceneName
+                    : string.Empty);
         }
 
         private static void DisposeEntry(ModelEntry entry)

@@ -1,0 +1,58 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "com.pmr.framework.module-catalog.schema.json",
+    "title": "PMR Local Module Catalog",
+    "type": "object",
+    "required": [
+        "protocol",
+        "protocolVersion",
+        "modules"
+    ],
+    "properties": {
+        "protocol": {
+            "const": "com.pmr.framework.module-catalog"
+        },
+        "protocolVersion": {
+            "type": "string"
+        },
+        "updatedAtUtc": {
+            "type": "string"
+        },
+        "modules": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "moduleId": { "type": "string" },
+                    "registryId": { "type": "string" },
+                    "packageName": { "type": "string" },
+                    "displayName": { "type": "string" },
+                    "packageSummary": { "type": "string" },
+                    "packageDescription": { "type": "string" },
+                    "version": { "type": "string" },
+                    "gitPath": { "type": "string" },
+                    "codeType": { "type": "string" },
+                    "codeAssembly": { "type": "string" },
+                    "configPath": { "type": "string" },
+                    "workspacePath": { "type": "string" },
+                    "assetPath": { "type": "string" },
+                    "sourceId": { "type": "string" },
+                    "sourceType": { "type": "string" },
+                    "sourceRoot": { "type": "string" },
+                    "sourceGitUrl": { "type": "string" },
+                    "imageRefs": {
+                        "type": "array",
+                        "description": "Resolved image references collected from packageManager metadata.",
+                        "items": { "type": "string" }
+                    },
+                    "enabledInConfig": { "type": "boolean" },
+                    "hasCode": { "type": "boolean" },
+                    "hasAsset": { "type": "boolean" },
+                    "status": { "type": "string" }
+                },
+                "additionalProperties": false
+            }
+        }
+    },
+    "additionalProperties": false
+}

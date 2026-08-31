@@ -48,7 +48,7 @@ namespace PMR_Model
         /// <summary>保存此 Model 到存储系统</summary>
         public void Save(StorageBackend backend = StorageBackend.Binary)
         {
-            var storage = PMR_Framework.GetSystem<PMR_StorageMgr>();
+            var storage = PMR_Framework.Resolve<IPMR_PersistenceService>();
             if (storage == null)
             {
                 Debug.LogError($"[PMR_Model] Save 失败: PMR_StorageMgr 未启用");
@@ -61,7 +61,7 @@ namespace PMR_Model
         /// <returns>是否加载成功</returns>
         public bool Load(StorageBackend backend = StorageBackend.Binary)
         {
-            var storage = PMR_Framework.GetSystem<PMR_StorageMgr>();
+            var storage = PMR_Framework.Resolve<IPMR_PersistenceService>();
             if (storage == null)
             {
                 Debug.LogError($"[PMR_Model] Load 失败: PMR_StorageMgr 未启用");

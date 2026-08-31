@@ -1,0 +1,57 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "com.pmr.framework.package-registry.schema.json",
+    "title": "PMR Package Registry",
+    "type": "object",
+    "required": [
+        "protocol",
+        "protocolVersion",
+        "sources"
+    ],
+    "properties": {
+        "protocol": {
+            "const": "com.pmr.framework.package-registry"
+        },
+        "protocolVersion": {
+            "type": "string"
+        },
+        "displayName": {
+            "type": "string"
+        },
+        "sources": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "type"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "enum": [
+                            "local",
+                            "git"
+                        ]
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "gitUrl": {
+                        "type": "string"
+                    },
+                    "enabled": {
+                        "type": "boolean"
+                    }
+                },
+                "additionalProperties": false
+            }
+        }
+    },
+    "additionalProperties": false
+}

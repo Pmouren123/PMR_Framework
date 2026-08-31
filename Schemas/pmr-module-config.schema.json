@@ -1,0 +1,162 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "com.pmr.framework.module.config.schema.json",
+    "title": "PMR Module Config",
+    "type": "object",
+    "required": [
+        "protocol",
+        "protocolVersion",
+        "module",
+        "payloadFormat",
+        "payload"
+    ],
+    "properties": {
+        "protocol": {
+            "const": "com.pmr.framework.module"
+        },
+        "protocolVersion": {
+            "type": "string"
+        },
+        "module": {
+            "type": "object",
+            "required": [
+                "id",
+                "codeType"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "registryId": {
+                    "type": "string"
+                },
+                "packageName": {
+                    "type": "string"
+                },
+                "displayName": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "string"
+                },
+                "gitPath": {
+                    "type": "string"
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "ownership": {
+                    "type": "string",
+                    "enum": [
+                        "",
+                        "official",
+                        "user"
+                    ],
+                    "description": "Package-manager display ownership. Empty means the module does not declare an ownership override."
+                },
+                "codeType": {
+                    "type": "string"
+                },
+                "codeAssembly": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false
+        },
+        "packageManager": {
+            "type": "object",
+            "description": "Package-manager metadata for a module's self description and preview assets.",
+            "properties": {
+                "summary": {
+                    "type": "string",
+                    "description": "Short package summary shown in the package manager."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Longer package description shown in the package manager."
+                },
+                "documentationUrl": {
+                    "type": "string",
+                    "description": "External documentation URL."
+                },
+                "images": {
+                    "type": "array",
+                    "description": "Preview images or image links for the module package manager.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string",
+                                "description": "Stable image identifier."
+                            },
+                            "path": {
+                                "type": "string",
+                                "description": "Image path. Prefer a module-workspace relative path; the framework resolves it through Application dataPath and the Modules folder. Assets-relative and absolute paths are also allowed."
+                            },
+                            "url": {
+                                "type": "string",
+                                "description": "Optional remote image URL."
+                            },
+                            "alt": {
+                                "type": "string",
+                                "description": "Alternative text."
+                            },
+                            "caption": {
+                                "type": "string",
+                                "description": "Display caption."
+                            }
+                        },
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "additionalProperties": false
+        },
+        "dependencies": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "id"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "string"
+                    }
+                },
+                "additionalProperties": false
+            }
+        },
+        "tags": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        },
+        "unity": {
+            "type": "object",
+            "properties": {
+                "assetGuid": {
+                    "type": "string"
+                },
+                "assetPath": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false
+        },
+        "payloadFormat": {
+            "const": "UnityJsonUtility"
+        },
+        "payload": {
+            "type": "string"
+        }
+    },
+    "additionalProperties": false
+}

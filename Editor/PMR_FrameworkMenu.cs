@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using PMR;
 using UnityEditor;
 using UnityEngine;
@@ -11,9 +13,9 @@ public static class PMR_FrameworkMenu
     private static void CreateMainEntry()
     {
 #if UNITY_2023_1_OR_NEWER
-        PMR_MainEntry existing = Object.FindAnyObjectByType<PMR_MainEntry>();
+        PMR_MainEntry existing = UnityEngine.Object.FindAnyObjectByType<PMR_MainEntry>();
 #else
-        PMR_MainEntry existing = Object.FindObjectOfType<PMR_MainEntry>();
+        PMR_MainEntry existing = UnityEngine.Object.FindObjectOfType<PMR_MainEntry>();
 #endif
         if (existing != null)
         {
@@ -23,9 +25,8 @@ public static class PMR_FrameworkMenu
         }
 
         GameObject go = new GameObject("PMR_MainEntry");
-        var framework = Undo.AddComponent<PMR_Framework>(go);
+        Undo.AddComponent<PMR_Framework>(go);
         Undo.AddComponent<PMR_MainEntry>(go);
-        AssignDefaultSetting(framework);
         Undo.RegisterCreatedObjectUndo(go, "Create PMR Main Entry");
         Selection.activeGameObject = go;
     }
@@ -43,9 +44,9 @@ public static class PMR_FrameworkMenu
     private static void CreateFrameworkEntrance()
     {
 #if UNITY_2023_1_OR_NEWER
-        PMR_Framework existing = Object.FindAnyObjectByType<PMR_Framework>();
+        PMR_Framework existing = UnityEngine.Object.FindAnyObjectByType<PMR_Framework>();
 #else
-        PMR_Framework existing = Object.FindObjectOfType<PMR_Framework>();
+        PMR_Framework existing = UnityEngine.Object.FindObjectOfType<PMR_Framework>();
 #endif
         if (existing != null)
         {
@@ -56,29 +57,10 @@ public static class PMR_FrameworkMenu
         }
 
         GameObject go = new GameObject("PMR_Framework");
-        var framework = go.AddComponent<PMR_Framework>();
-
-        AssignDefaultSetting(framework);
+        go.AddComponent<PMR_Framework>();
 
         Undo.RegisterCreatedObjectUndo(go, "Create PMR_Framework Entrance");
         Selection.activeGameObject = go;
-    }
-
-    private static void AssignDefaultSetting(PMR_Framework framework)
-    {
-        string[] guids = AssetDatabase.FindAssets("t:PMR_Setting");
-        if (guids.Length > 0)
-        {
-            string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            var setting = AssetDatabase.LoadAssetAtPath<PMR_Setting>(path);
-            if (setting != null)
-            {
-                var serializedFramework = new SerializedObject(framework);
-                serializedFramework.FindProperty("setting").objectReferenceValue = setting;
-                serializedFramework.ApplyModifiedPropertiesWithoutUndo();
-            }
-        }
-
     }
 
     #region 网络组件
@@ -86,10 +68,17 @@ public static class PMR_FrameworkMenu
     [MenuItem(NetMenu + "添加 NetworkIdentity", false, 0)]
     private static void AddNetworkIdentity()
     {
+        Type identityType = FindType("PMR_NetworkIdentity");
+        if (identityType == null)
+        {
+            Debug.LogWarning("[PMR_Framework] LocalNet module is not installed.");
+            return;
+        }
+
         foreach (var go in Selection.gameObjects)
         {
-            if (go.GetComponent<PMR_NetworkIdentity>() == null)
-                Undo.AddComponent<PMR_NetworkIdentity>(go);
+            if (go.GetComponent(identityType) == null)
+                Undo.AddComponent(go, identityType);
         }
     }
 
@@ -100,4 +89,33 @@ public static class PMR_FrameworkMenu
     }
 
     #endregion
+
+    private static Type FindType(string typeName)
+    {
+        Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        for (int i = 0; i < assemblies.Length; i++)
+        {
+            Type type = assemblies[i].GetType(typeName);
+            if (type != null) return type;
+
+            Type[] types;
+            try
+            {
+                types = assemblies[i].GetTypes();
+            }
+            catch (ReflectionTypeLoadException exception)
+            {
+                types = exception.Types;
+            }
+
+            if (types == null) continue;
+            for (int j = 0; j < types.Length; j++)
+            {
+                if (types[j] != null && types[j].Name == typeName)
+                    return types[j];
+            }
+        }
+
+        return null;
+    }
 }

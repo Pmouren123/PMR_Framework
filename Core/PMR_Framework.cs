@@ -1,4 +1,7 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
 using PMR_Base;
 using PMR_System;
 using UnityEngine;
@@ -8,37 +11,26 @@ namespace PMR
 {
     public class PMR_Framework : PMR_MonoSingleton<PMR_Framework>
     {
-        [SerializeField] private PMR_Setting setting;
         private PMR_ModelMgr modelMgr;
         private PMR_SystemMgr systemMgr;
+        private PMR_ServiceContainer services;
+        private PMR_SceneRuntime activeSceneRuntime;
         private bool initialized;
 
         public PMR_ModelMgr ModelMgr => modelMgr;
         public PMR_SystemMgr SystemMgr => systemMgr;
-        public PMR_Setting Setting => setting;
+        public PMR_ServiceContainer Services => services;
+        public PMR_SceneRuntime ActiveSceneRuntime => activeSceneRuntime;
         public bool IsInitialized => initialized;
 
-        #region 场景生命周期事件
-
-        /// <summary>场景加载前触发</summary>
         public static event System.Action<Scene, LoadSceneMode> OnBeforeSceneLoad;
-
-        /// <summary>场景加载完成后触发</summary>
         public static event System.Action<Scene, LoadSceneMode> OnAfterSceneLoad;
-
-        /// <summary>场景卸载前触发</summary>
         public static event System.Action<Scene> OnBeforeSceneUnload;
-
-        /// <summary>场景卸载后触发</summary>
         public static event System.Action<Scene> OnAfterSceneUnload;
-
-        #endregion
 
         protected override void Awake()
         {
             base.Awake();
-
-            // 重复实例已被 base.Awake() 销毁，跳过后续初始化
             if (Instance != this) return;
 
             DontDestroyOnLoad(gameObject);
@@ -46,11 +38,6 @@ namespace PMR
             SceneManager.sceneLoaded += OnSceneLoaded;
             SceneManager.sceneUnloaded += OnSceneUnloaded;
 
-            if (setting == null)
-            {
-                Debug.LogWarning("[PMR_Framework] 未配置 Setting，跳过初始化。");
-                return;
-            }
             Initialize();
         }
 
@@ -58,41 +45,45 @@ namespace PMR
         {
             if (initialized) return;
 
-            if (setting.enableModelMgr)
-                modelMgr = PMR_ModelMgr.Instance;
+            services = new PMR_ServiceContainer();
+            services.RegisterInstance(this);
+            modelMgr = PMR_ModelMgr.Instance;
+            if (modelMgr != null)
+                services.RegisterInstance(modelMgr);
 
-            if (setting.enableSystemMgr)
-            {
-                systemMgr = PMR_SystemMgr.Instance;
-                systemMgr.Initialize(setting.enableFrameworkEvents);
-            }
+            systemMgr = new PMR_SystemMgr();
+            services.RegisterInstance(systemMgr);
+            systemMgr.Initialize(true);
 
             initialized = true;
-            PMR_ColorDebug.Success("PMR_Framework 同步初始化完成");
+            PMR_ColorDebug.Success("PMR_Framework initialized.");
 
-            // 按配置自动创建内置 System
-            AutoCreate<PMR_AudioMgr>(setting.enableAudio);
-            AutoCreate<PMR_UIMgr>(setting.enableUI);
-            AutoCreate<PMR_StorageMgr>(setting.enableStorage);
-            AutoCreate<PMR_NetMgr>(setting.enableServerNet);
-            AutoCreate<PMR_LocalNetMgr>(setting.enableLocalNet);
-            AutoCreate<PMR_NetworkSync>(setting.enableLocalNet);
+            using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, services))
+            {
+                services.RegisterAttributedServices(PMR_RegistrationScope.Global);
+                CreateGlobalSystems();
+                InitializeGlobalSystems();
+            }
 
             if (systemMgr != null)
                 StartCoroutine(systemMgr.AsyncInitSystems(this));
         }
 
-        private void AutoCreate<T>(bool enabled) where T : Component, ISystem
+        public void RegisterSceneRuntime(PMR_SceneRuntime sceneRuntime)
         {
-            if (!enabled || systemMgr == null) return;
-            if (systemMgr.HasSystem<T>()) return;
+            if (sceneRuntime == null) return;
 
-            var go = new GameObject(typeof(T).Name);
-            var comp = go.AddComponent<T>();
-            go.transform.SetParent(transform);
-            systemMgr.RegisterSystem(comp);
-            comp.InitSystem();
-            PMR_ColorDebug.Info($"[PMR] 自动创建 {typeof(T).Name}");
+            if (activeSceneRuntime != null && activeSceneRuntime != sceneRuntime)
+                activeSceneRuntime.ExitFromGlobalRuntime(true);
+
+            activeSceneRuntime = sceneRuntime;
+            sceneRuntime.EnterFromGlobalRuntime(this);
+        }
+
+        public void UnregisterSceneRuntime(PMR_SceneRuntime sceneRuntime)
+        {
+            if (activeSceneRuntime == sceneRuntime)
+                activeSceneRuntime = null;
         }
 
         private void Update()
@@ -117,12 +108,17 @@ namespace PMR
         {
             if (!initialized) return;
 
+            if (activeSceneRuntime != null)
+            {
+                activeSceneRuntime.ExitFromGlobalRuntime(false);
+                activeSceneRuntime = null;
+            }
+
             systemMgr?.Dispose();
             modelMgr?.Clear();
+            services?.Clear();
             initialized = false;
         }
-
-        #region 静态快捷API
 
         public static T GetSystem<T>() where T : class, ISystem
         {
@@ -130,6 +126,14 @@ namespace PMR
             if (framework == null || framework.systemMgr == null)
                 return null;
             return framework.systemMgr.GetSystem<T>();
+        }
+
+        public static T GetSystem<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class, ISystem
+        {
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.systemMgr == null)
+                return null;
+            return framework.systemMgr.GetSystem<T>(scope, sceneName);
         }
 
         public static bool TryGetSystem<T>(out T system) where T : class, ISystem
@@ -140,7 +144,21 @@ namespace PMR
                 system = null;
                 return false;
             }
+
             return framework.systemMgr.TryGetSystem(out system);
+        }
+
+        public static bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system)
+            where T : class, ISystem
+        {
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.systemMgr == null)
+            {
+                system = null;
+                return false;
+            }
+
+            return framework.systemMgr.TryGetSystem(scope, sceneName, out system);
         }
 
         public static T GetModel<T>() where T : class
@@ -159,6 +177,7 @@ namespace PMR
                 model = null;
                 return false;
             }
+
             return framework.modelMgr.TryGetModel(out model);
         }
 
@@ -170,7 +189,118 @@ namespace PMR
             return framework.modelMgr.GetOrCreateModel<T>();
         }
 
-        #endregion
+        private void CreateGlobalSystems()
+        {
+            if (systemMgr == null)
+                return;
+
+            Type[] types = GetConcreteSystemTypes();
+            for (int i = 0; i < types.Length; i++)
+            {
+                Type systemType = types[i];
+                if (systemType == null || !typeof(Component).IsAssignableFrom(systemType))
+                    continue;
+
+                if (HasAnySystem(systemType))
+                    continue;
+
+                if (PMR_FrameworkTagUtility.TryGetSystemScope(systemType, out PMR_RegistrationScope taggedScope) &&
+                    taggedScope == PMR_RegistrationScope.Scene)
+                {
+                    continue;
+                }
+
+                GameObject go = new GameObject(systemType.Name);
+                go.transform.SetParent(transform, false);
+                go.AddComponent(systemType);
+            }
+        }
+
+        private bool HasAnySystem(Type systemType)
+        {
+            if (systemMgr == null || systemType == null)
+                return false;
+
+            IReadOnlyList<ISystem> systems = systemMgr.Systems;
+            for (int i = 0; i < systems.Count; i++)
+            {
+                ISystem system = systems[i];
+                if (system != null && systemType.IsInstanceOfType(system))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void InitializeGlobalSystems()
+        {
+            if (systemMgr == null)
+                return;
+
+            IReadOnlyList<ISystem> systems = systemMgr.Systems;
+            for (int i = 0; i < systems.Count; i++)
+            {
+                ISystem system = systems[i];
+                if (system == null)
+                    continue;
+
+                PMR_SystemRegistrationInfo registration = systemMgr.GetRegistration(system);
+                if (registration.Scope != PMR_RegistrationScope.Global)
+                    continue;
+
+                services.RegisterAttributedInstance(system, PMR_RegistrationScope.Global);
+                services.Inject(system);
+                system.InitSystem(true);
+            }
+        }
+
+        private static Type[] GetConcreteSystemTypes()
+        {
+            var result = new List<Type>();
+            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                Type[] types;
+                try
+                {
+                    types = assemblies[i].GetTypes();
+                }
+                catch (ReflectionTypeLoadException exception)
+                {
+                    types = exception.Types;
+                }
+
+                if (types == null) continue;
+                for (int j = 0; j < types.Length; j++)
+                {
+                    Type type = types[j];
+                    if (type == null || type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
+                        continue;
+                    if (!typeof(PMR_BaseSystem).IsAssignableFrom(type))
+                        continue;
+                    result.Add(type);
+                }
+            }
+
+            return result.ToArray();
+        }
+
+        public static bool TryResolve<T>(out T service)
+        {
+            PMR_Framework framework = Instance;
+            if (framework == null || framework.services == null)
+            {
+                service = default;
+                return false;
+            }
+
+            return framework.services.TryResolve(out service);
+        }
+
+        public static T Resolve<T>() where T : class
+        {
+            return TryResolve(out T service) ? service : null;
+        }
 
         protected override void OnDestroy()
         {
@@ -182,8 +312,6 @@ namespace PMR
             base.OnDestroy();
         }
 
-        #region Scene Events
-
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             OnAfterSceneLoad?.Invoke(scene, mode);
@@ -194,7 +322,6 @@ namespace PMR
             OnAfterSceneUnload?.Invoke(scene);
         }
 
-        /// <summary>异步加载场景 (进度回调)</summary>
         public static void LoadSceneAsync(string sceneName, System.Action<float> onProgress = null,
             System.Action onComplete = null, LoadSceneMode mode = LoadSceneMode.Single)
         {
@@ -205,7 +332,7 @@ namespace PMR
         private static IEnumerator LoadSceneRoutine(string sceneName, LoadSceneMode mode,
             System.Action<float> onProgress, System.Action onComplete)
         {
-            var op = SceneManager.LoadSceneAsync(sceneName, mode);
+            AsyncOperation op = SceneManager.LoadSceneAsync(sceneName, mode);
             if (op == null) yield break;
 
             op.allowSceneActivation = true;
@@ -214,21 +341,20 @@ namespace PMR
                 onProgress?.Invoke(op.progress);
                 yield return null;
             }
+
             onProgress?.Invoke(1f);
             onComplete?.Invoke();
         }
 
-        /// <summary>同步加载场景</summary>
         public static void LoadScene(string sceneName, LoadSceneMode mode = LoadSceneMode.Single)
         {
             OnBeforeSceneLoad?.Invoke(default, mode);
             SceneManager.LoadScene(sceneName, mode);
         }
 
-        /// <summary>卸载场景</summary>
         public static void UnloadScene(string sceneName)
         {
-            var scene = SceneManager.GetSceneByName(sceneName);
+            Scene scene = SceneManager.GetSceneByName(sceneName);
             if (scene.isLoaded)
             {
                 OnBeforeSceneUnload?.Invoke(scene);
@@ -236,19 +362,15 @@ namespace PMR
             }
         }
 
-        /// <summary>叠加加载场景</summary>
         public static void AddScene(string sceneName, System.Action<float> onProgress = null,
             System.Action onComplete = null)
         {
             LoadSceneAsync(sceneName, onProgress, onComplete, LoadSceneMode.Additive);
         }
 
-        /// <summary>移除叠加场景</summary>
         public static void RemoveScene(string sceneName)
         {
             UnloadScene(sceneName);
         }
-
-        #endregion
     }
 }

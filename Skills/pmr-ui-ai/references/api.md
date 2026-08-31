@@ -1,6 +1,6 @@
 # PMR UI AI API
 
-Source: `Tools/PMR_UI/Editor/PMR_UIAI.cs`.
+Source: `Modules/PMR_UI/Editor/PMR_UIAI.cs`.
 
 Call the public static method:
 

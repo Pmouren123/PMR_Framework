@@ -17,11 +17,11 @@ Work from the implementation in `pmr_-framework/`; treat `README.md` as orientat
 
 ## Framework Boundaries
 
-- Runtime framework code belongs in `pmr_-framework/Base`, `Core`, `Interfaces`, `Tools/*/Runtime`, or `Utilities`. Unity editor-only code belongs below an `Editor` directory and must not leak into `PMRFramework.asmdef`.
+- Runtime framework code belongs in `pmr_-framework/Base`, `Core`, `Interfaces`, `Modules/*/Runtime`, or `Utilities`. Unity editor-only code belongs below an `Editor` directory and must not leak into `PMRFramework.asmdef`.
 - Game-specific data and behavior belong in the consuming project, not in `pmr_-framework`, unless the request explicitly changes the reusable framework.
 - Prefer the public facade `PMR_Framework.GetSystem<T>()`, `TryGetSystem`, `GetModel`, `TryGetModel`, and `GetOrCreateModel` in consumers. Use manager singletons directly only for registration, diagnostics, or framework internals.
 - Keep Model as state and persistence, System as behavior and Unity lifecycle, and static event-center classes as cross-module notifications. Do not put scene references into pure Models.
-- Preserve optional-module behavior. A disabled manager must fail predictably or return `null`; do not silently instantiate modules outside `PMR_Framework.Initialize`.
+- Runtime modules are selected by loaded assemblies and concrete `PMR_BaseSystem` types, not by module JSON. `PMR_Framework.Initialize` creates every missing non-Scene System; pre-place a component before framework initialization when it needs serialized project configuration.
 - Preserve Unity serialization compatibility when renaming serialized fields or types. Use `FormerlySerializedAs` or a migration where required.
 - Check `.asmdef` references whenever code crosses assembly boundaries. The game runtime assembly currently references `PMRFramework`; editor assemblies must reference both their game/editor dependencies explicitly.
 

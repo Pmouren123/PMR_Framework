@@ -4,16 +4,27 @@ using UnityEditor;
 using UnityEditor.IMGUI.Controls;
 using UnityEngine;
 
+#if UNITY_6000_0_OR_NEWER
+using PMRTreeViewBase = UnityEditor.IMGUI.Controls.TreeView<int>;
+using PMRTreeViewItem = UnityEditor.IMGUI.Controls.TreeViewItem<int>;
+using PMRTreeViewState = UnityEditor.IMGUI.Controls.TreeViewState<int>;
+#else
+using PMRTreeViewBase = UnityEditor.IMGUI.Controls.TreeView;
+using PMRTreeViewItem = UnityEditor.IMGUI.Controls.TreeViewItem;
+using PMRTreeViewState = UnityEditor.IMGUI.Controls.TreeViewState;
+#endif
+
 namespace PMR.Editor
 {
-    internal sealed class PMR_SearchTreeView<T> : TreeView<int> where T : class
+    internal sealed class PMR_SearchTreeView<T> : PMRTreeViewBase where T : class
     {
         private readonly Dictionary<int, PMR_SearchTreeNode<T>> nodesById =
             new Dictionary<int, PMR_SearchTreeNode<T>>();
         private readonly HashSet<int> usedIds = new HashSet<int>();
         private IReadOnlyList<PMR_SearchTreeNode<T>> roots = Array.Empty<PMR_SearchTreeNode<T>>();
+        private GUIStyle statusStyle;
 
-        public PMR_SearchTreeView(TreeViewState<int> state) : base(state)
+        public PMR_SearchTreeView(PMRTreeViewState state) : base(state)
         {
             rowHeight = 20f;
             showBorder = true;
@@ -52,14 +63,14 @@ namespace PMR.Editor
             return 0;
         }
 
-        protected override TreeViewItem<int> BuildRoot()
+        protected override PMRTreeViewItem BuildRoot()
         {
             nodesById.Clear();
             usedIds.Clear();
 
-            var root = new TreeViewItem<int>(0, -1, "Root")
+            var root = new PMRTreeViewItem(0, -1, "Root")
             {
-                children = new List<TreeViewItem<int>>()
+                children = new List<PMRTreeViewItem>()
             };
 
             for (int i = 0; i < roots.Count; i++)
@@ -73,7 +84,7 @@ namespace PMR.Editor
             return root;
         }
 
-        protected override bool DoesItemMatchSearch(TreeViewItem<int> item, string search)
+        protected override bool DoesItemMatchSearch(PMRTreeViewItem item, string search)
         {
             if (string.IsNullOrWhiteSpace(search)) return true;
             if (!nodesById.TryGetValue(item.id, out PMR_SearchTreeNode<T> node)) return false;
@@ -102,17 +113,49 @@ namespace PMR.Editor
             NodeContextClicked?.Invoke(GetNode(id));
         }
 
-        protected override bool CanMultiSelect(TreeViewItem<int> item)
+        protected override void RowGUI(RowGUIArgs args)
+        {
+            if (args.item != null && nodesById.TryGetValue(args.item.id, out PMR_SearchTreeNode<T> rowNode) &&
+                rowNode != null && rowNode.RowBackground.a > 0f)
+            {
+                EditorGUI.DrawRect(args.rowRect, rowNode.RowBackground);
+            }
+
+            base.RowGUI(args);
+
+            if (args.item == null) return;
+            if (!nodesById.TryGetValue(args.item.id, out PMR_SearchTreeNode<T> node)) return;
+            if (node == null || string.IsNullOrWhiteSpace(node.StatusText)) return;
+
+            GUIStyle style = StatusLabelStyle();
+            Vector2 size = style.CalcSize(new GUIContent(node.StatusText));
+            float width = Mathf.Min(size.x + 16f, Mathf.Max(72f, args.rowRect.width * 0.35f));
+            Rect rect = new Rect(
+                args.rowRect.xMax - width - 6f,
+                args.rowRect.y + 1f,
+                width,
+                args.rowRect.height - 2f);
+
+            Color background = node.StatusBackground.a > 0f
+                ? node.StatusBackground
+                : (EditorGUIUtility.isProSkin
+                    ? new Color(0.24f, 0.25f, 0.27f, 1f)
+                    : new Color(0.86f, 0.88f, 0.90f, 1f));
+            EditorGUI.DrawRect(rect, background);
+            GUI.Label(rect, node.StatusText, style);
+        }
+
+        protected override bool CanMultiSelect(PMRTreeViewItem item)
         {
             return false;
         }
 
-        private TreeViewItem<int> BuildItem(PMR_SearchTreeNode<T> node, int depth, string path)
+        private PMRTreeViewItem BuildItem(PMR_SearchTreeNode<T> node, int depth, string path)
         {
             int id = CreateStableId(path);
             nodesById[id] = node;
 
-            var item = new TreeViewItem<int>(id, depth, node.DisplayName)
+            var item = new PMRTreeViewItem(id, depth, node.DisplayName)
             {
                 icon = node.Icon != null
                     ? node.Icon
@@ -123,7 +166,7 @@ namespace PMR.Editor
 
             if (node.Children.Count == 0) return item;
 
-            item.children = new List<TreeViewItem<int>>(node.Children.Count);
+            item.children = new List<PMRTreeViewItem>(node.Children.Count);
             for (int i = 0; i < node.Children.Count; i++)
             {
                 PMR_SearchTreeNode<T> child = node.Children[i];
@@ -164,6 +207,25 @@ namespace PMR.Editor
         {
             return !string.IsNullOrEmpty(source) &&
                    source.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private GUIStyle StatusLabelStyle()
+        {
+            if (statusStyle == null)
+            {
+                statusStyle = new GUIStyle(EditorStyles.miniLabel)
+                {
+                    alignment = TextAnchor.MiddleCenter,
+                    fontStyle = FontStyle.Bold,
+                    clipping = TextClipping.Clip,
+                    padding = new RectOffset(8, 8, 1, 1)
+                };
+            }
+
+            statusStyle.normal.textColor = EditorGUIUtility.isProSkin
+                ? new Color(0.94f, 0.96f, 0.98f, 1f)
+                : new Color(0.16f, 0.17f, 0.18f, 1f);
+            return statusStyle;
         }
     }
 }

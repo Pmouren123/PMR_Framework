@@ -24,6 +24,9 @@ namespace PMR.Editor
 
         public string DisplayName { get; set; }
         public string SearchText { get; set; }
+        public string StatusText { get; set; }
+        public Color StatusBackground { get; set; }
+        public Color RowBackground { get; set; }
         public T Value { get; }
         public bool IsGroup { get; }
         public Texture2D Icon { get; set; }

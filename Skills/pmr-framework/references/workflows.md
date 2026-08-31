@@ -51,8 +51,8 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 Choose ownership deliberately:
 
 - Scene System: place the component in a scene; it registers in `Awake` and is discovered during framework initialization.
-- Persistent custom System: create and parent it from an existing project bootstrap, then initialize it, or extend PMR configuration only when it is a reusable optional framework module.
-- Built-in optional System: add a Setting flag, editor UI support, auto-creation, disposal behavior, and documentation together.
+- Persistent custom System: a concrete non-Scene `PMR_BaseSystem` is auto-created by `PMR_Framework`; pre-place and configure it before framework initialization when it needs serialized references or non-default values.
+- Optional module System: keep it in its module runtime assembly. Runtime inclusion follows assembly/type availability; module JSON is editor package metadata and does not gate initialization.
 
 Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
 
@@ -78,15 +78,15 @@ For `PMR_UIKitMgr`:
 
 1. Derive the prefab controller from `PMR_BasePanel` and ensure it has a `CanvasGroup`.
 2. Give the panel a stable ID and set its `PMR_PanelLayer` and modal behavior.
-3. Register the prefab in the `PMR_Panel` database referenced by `PMR_Setting.inventory`.
+3. Register the prefab in a `PMR_Panel` database and assign that database directly to the manager component used by the project.
 4. Open through `PMR_UIKitMgr.OpenPanel(id, userData, animate)` and close through the manager so stacks, masks, and pooling remain consistent.
 5. Treat `OnInit` as once per instantiated object, `OnOpen`/`OnShow` as repeatable, `OnHide`/`OnClose` as repeatable, and `OnPoolReuse` as state reset.
 
-For `PMR_UIMgr`, inspect `Tools/PMR_UI/Runtime/PMR_UIMgr.cs` and existing consumers; do not mix panel ownership between the two managers.
+For `PMR_UIMgr`, inspect `Modules/PMR_UI/Runtime/PMR_UIMgr.cs` and existing consumers; do not mix panel ownership between the two managers.
 
 ## Add Persistence
 
-- Enable storage in `PMR_Setting` and acquire `PMR_StorageMgr` from the framework.
+- Acquire `PMR_StorageMgr` from the framework. Pre-place the component only when its serialized path or PlayerPrefs prefix must differ from defaults.
 - Choose `Json`, `Binary`, or `PlayerPrefs` per data shape and migration needs.
 - Use stable keys. Changing a Model class name changes the default `StorageKey`; override it before shipping if the type may be renamed.
 - Use `SetProvider` for a custom `IPMR_StorageProvider` rather than branching the manager at every call site.
@@ -97,7 +97,7 @@ For `PMR_UIMgr`, inspect `Tools/PMR_UI/Runtime/PMR_UIMgr.cs` and existing consum
 Before editing a manager or lifecycle base:
 
 1. Search framework and game consumers for the affected API or type.
-2. Trace initialization, lookup, disposal, scene reload, and disabled-setting paths.
+2. Trace initialization, lookup, disposal, scene reload, reflected auto-creation, and Scene-scope paths.
 3. Preserve subtype lookup and cache invalidation behavior unless the change explicitly replaces it.
 4. Check duplicate registration and repeated initialization/disposal.
 5. Compile both `PMRFramework` and consuming assemblies; then exercise at least one real project flow.
@@ -106,6 +106,7 @@ Before editing a manager or lifecycle base:
 
 - `PMRFramework.asmdef`: reusable runtime code, no `UnityEditor` dependency.
 - `Editor/PMRFrameworkEditor.asmdef`: core editor tooling.
+- Module metadata types (`BaseModule`, module JSON protocol/path helpers, package manager, and creator) belong in Editor assemblies and must not leak into `PMRFramework`.
 - Tool-specific editor assemblies, such as Excel and UI editor tooling, remain under their tool's `Editor` folder.
 - Consuming runtime code adds `PMRFramework` to its `.asmdef` references. Consuming editor code also references the relevant runtime assembly.
 

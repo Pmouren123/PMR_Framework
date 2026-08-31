@@ -1,10 +1,10 @@
-# PMR Framework
+# Per Module Rendezvous (PMR)
 
 <p align="center">
-  <img src="Branding/PMR_Logo.svg" alt="PMR Framework Logo" width="168" />
+  <img src="Branding/PMR_Logo.svg" alt="Per Module Rendezvous Logo" width="168" />
 </p>
 
-PMR 是一个面向 Unity 项目的模块化运行时与编辑器工具框架。它以 `Model` 管理状态、`System` 管理行为、`PMR_Event` 负责跨模块通知，并按配置组合 UI、音频、存储、服务器网络和局域网同步能力。
+Per Module Rendezvous（简称 PMR）是一个面向 Unity 项目的模块化运行时与编辑器工具框架。它以 `Model` 管理状态、`System` 管理行为、`PMR_Event` 负责跨模块通知，并通过程序集和 System 组合 UI、音频、存储、服务器网络和局域网同步能力。
 
 当前项目环境：Unity `6000.5.3f1`、UGUI `2.5.0`。运行时代码位于 `PMRFramework` 程序集，编辑器代码与运行时隔离。
 
@@ -32,16 +32,14 @@ flowchart TB
     Main[PMR_MainEntry<br/>应用级入口与 Ready]
     Framework[PMR_Framework<br/>持久化引导器与公共 Facade]
     Scene[PMR_SceneEntry<br/>场景级 System 所有权]
-    Setting[(PMR_Setting)]
-    Inventory[(PMR_Inventory)]
+    Services[PMR_ServiceContainer]
     ModelMgr[PMR_ModelMgr]
     SystemMgr[PMR_SystemMgr]
 
     Main --> Framework
-    Framework --> Setting
-    Setting --> Inventory
     Framework --> ModelMgr
     Framework --> SystemMgr
+    Framework --> Services
     Scene --> SystemMgr
 
     SystemMgr --> GameSystems[项目 System]
@@ -60,15 +58,15 @@ flowchart TB
 
 | 层级 | 类型 | 职责 |
 | --- | --- | --- |
-| 应用级 | `PMR_MainEntry` + `PMR_Framework` | 建立唯一持久化入口、初始化管理器、创建启用的内置 System |
+| 应用级 | `PMR_MainEntry` + `PMR_Framework` | 建立唯一持久化入口、初始化管理器与服务容器、创建已加载的 Global System |
 | 场景级 | `PMR_SceneEntry` | 收集本场景的 `PMR_BaseSystem`，按场景作用域注册，并在场景退出时反向注销 |
 | 数据级 | `PMR_ModelMgr` | 按具体类型或契约保存纯 C# Model，负责生命周期、引用计数和释放 |
 
 ## 框架优势
 
-### 模块按需组合
+### 模块按程序集组合
 
-Model、System、事件、UI、音频、存储、ServerNet 与 LocalNet 由 `PMR_Setting` 独立控制。项目可以只启用需要的能力，公共调用仍统一经过 `PMR_Framework` Facade，不需要让业务代码直接依赖各管理器单例。
+`PMR_Framework` 会发现所有已加载程序集中的具体 `PMR_BaseSystem` 类型，并为尚未存在且未标记为 Scene 作用域的类型创建 Global 实例。可选能力由项目实际包含的程序集和 System 类型决定；模块 JSON 只服务于编辑器包目录，不参与运行时启停。公共调用仍统一经过 `PMR_Framework` Facade。
 
 ### 生命周期与所有权清晰
 
@@ -84,11 +82,11 @@ Model 保存纯数据，System 持有行为和 Unity 生命周期，Event 负责
 
 ### 编辑器工作流完整
 
-全局配置、System/Event 诊断、Panel Database、音频配置、SO/Excel 双向转换和 PMR CLI 都有可视化入口。`PMR_InspectorGUI` 与搜索树编辑器基类还能直接复用到项目工具，减少重复搭建 Inspector Tab、分级栏和左树右编辑窗口。
+模块包管理、System/Event 诊断、Panel Database、音频配置和 SO/Excel 双向转换都有可视化入口。`PMR_InspectorGUI` 与搜索树编辑器基类还能直接复用到项目工具，减少重复搭建 Inspector Tab、分级栏和左树右编辑窗口。
 
 ### 面向自动化与 AI
 
-CLI 提供批处理命令和外部命令注册，UI 面板数据库提供结构化 AI 桥；仓库内的 Skill Bus 会把任务路由到框架、Editor Toolkit 或 UI AI 的最小知识域。自动化不需要从非结构化 Inspector 状态重新猜测项目模型。
+UI 面板数据库提供结构化 AI 桥；仓库内的 Skill Bus 会把任务路由到框架、Editor Toolkit 或 UI AI 的最小知识域。自动化不需要从非结构化 Inspector 状态重新猜测项目模型。
 
 ### 可扩展而不强绑实现
 
@@ -115,13 +113,13 @@ Hierarchy 菜单：
 ### 启动顺序
 
 1. `PMR_Framework.Awake` 建立单例、进入 `DontDestroyOnLoad` 并订阅 Unity Scene 事件。
-2. 若未绑定 `PMR_Setting`，框架只保留入口并跳过初始化。
-3. 按 `enableModelMgr` 和 `enableSystemMgr` 建立 Model/System 管理器。
-4. `PMR_SystemMgr` 收集已存在的 `PMR_BaseSystem`，并按 Priority 从小到大排序。
-5. 框架按开关自动创建 Audio、轻量 UI、Storage、ServerNet、LocalNet 和 NetworkSync System。
+2. 建立 Model 管理器、框架拥有的 System 管理器和全局服务容器。
+3. `PMR_SystemMgr` 收集已存在的 `PMR_BaseSystem`，并按 Priority 从小到大排序。
+4. 服务容器发现带 `[PMR_Service]` 的 Global 服务并执行依赖注入。
+5. 框架反射发现具体 `PMR_BaseSystem` 类型，为缺失的 Global System 创建子物体；标记为 Scene 作用域的类型跳过。随后按管理器顺序为 Global System 注册实例服务、注入并同步初始化。
 6. 所有 `IAsyncInitSystem` 按 System 顺序逐个执行，进度暴露为 `AsyncInitProgress`。
 7. 框架将 `Update/LateUpdate/FixedUpdate` 转发给对应 PMR 更新接口。
-8. `Shutdown` 反向释放 System，随后清空 Model。
+8. `Shutdown` 反向释放 System、清空 Model 和服务容器。
 
 `PMR_Framework.OnBeforeSceneLoad/OnAfterSceneLoad/OnBeforeSceneUnload/OnAfterSceneUnload` 提供场景通知。`OnBefore...` 仅在通过 `PMR_Framework.LoadScene*` 或 `UnloadScene` 时触发；直接调用 `SceneManager` 不会补发这些前置事件。
 
@@ -135,24 +133,19 @@ Hierarchy 菜单：
 
 ## 快速开始
 
-### 1. 创建配置资源
+### 1. 创建应用入口
 
-在 Project 窗口创建：
+使用 `GameObject/PMR_Framework/创建框架入口` 创建 `PMR_Framework`。需要 `PMR_MainEntry.Current/Ready` 时使用 `创建主入口（兼容模式）`；两者都由 `PMR_Framework` 执行真正初始化，不需要绑定全局配置资产。
 
-- `Create/PMR_Framework/Setting`
-- `Create/PMR_Framework/Inventory`
-- UI 启用时创建 `Create/PMR_Framework/Panel Database`
-- Audio 启用时创建 `Create/PMR_Framework/Audio Config`
+### 2. 配置需要的 System
 
-将 Panel Database 与 Audio Config 放入 Inventory，再把 Inventory 赋给 Setting。框架不会因为项目中存在某个资源就自动选择它，实际使用的是入口上绑定的 Setting。
+只使用默认值时无需额外操作。需要绑定资源或覆盖序列化参数时，在启动场景预先放置对应 System 组件；框架初始化会复用已有实例，不再自动创建同类型组件。
 
-当前项目的配置资产位于 `Assets/PMRProjectSettings/{Core,UI,Audio}`，不再由框架目录内的 `Configs` 提供默认实例。
+- `PMR_UIMgr` 直接引用 `PMR_Panel`。
+- `PMR_AudioMgr` 直接引用 `PMR_AudioConfig`。
+- `PMR_StorageMgr`、`PMR_LocalNetMgr` 与 `PMR_NetworkSync` 的参数直接序列化在组件上。
 
-也可以从 `PMR_Framework/Config/全局设置` 创建和编辑 Setting。
-
-### 2. 创建应用入口
-
-现有项目可继续使用 `GameObject/PMR_Framework/创建框架入口`。需要 `PMR_MainEntry.Current/Ready` 时使用 `创建主入口（兼容模式）`；两者都由 `PMR_Framework` 执行真正初始化。菜单会自动绑定项目中找到的第一个 `PMR_Setting`，存在多个 Setting 时应在 Inspector 中显式确认。
+Panel Database 和 Audio Config 可分别通过 `Create/PMR_Framework/Panel Database` 与 `Create/PMR_Framework/Audio Config` 创建。对应编辑器窗口会直接查找这些资产，不经过中央资产注册表。
 
 ### 3. 编写 Model、事件和 System
 
@@ -243,26 +236,19 @@ GameEvents.GoldChanged.UnRegister(OnGoldChanged);
 
 事件调用使用监听器快照，一个监听器抛异常不会阻断后续监听器。已销毁的 Unity Object 目标会在调用时清理。`PMR_RegistrationScope` 是所有权和调试信息，不替代普通 C# 对象的显式注销。
 
-## 配置
+## 组件配置
 
-`PMR_Setting` 是运行时模块开关和联网参数的唯一入口。
+运行时没有全局模块配置对象。所有具体 `PMR_BaseSystem` 都会在其类型所在程序集已加载时参与 Global 自动创建，除非类型标记为 Scene 作用域。模块 JSON 中的 `enabled` 仅是编辑器包目录元数据，不会关闭运行时 System。
 
-| 字段 | 作用 |
+| 组件 | 主要配置 |
 | --- | --- |
-| `enableModelMgr` | 启用 Model Facade |
-| `enableSystemMgr` | 启用 System 注册、查询和统一更新 |
-| `enableFrameworkEvents` | 启用 System 注册事件桥；不是 `PMR_Event` 的总开关 |
-| `enableAudio` | 自动创建 `PMR_AudioMgr` |
-| `enableUI` | 自动创建 `PMR_UIMgr` |
-| `enableStorage` | 自动创建 `PMR_StorageMgr` |
-| `enableServerNet` | 自动创建 HTTP/WebSocket `PMR_NetMgr` |
-| `enableLocalNet` | 自动创建 `PMR_LocalNetMgr` 与 `PMR_NetworkSync` |
-| `transportMode` | `Tcp`、`Udp`、`Kcp` 或 `Ws` |
-| `syncMode` | `Auto` 自动生成玩家，或 `Manual` 手动 Spawn |
-| `storagePath` | JSON/Binary 根目录；空值使用 `persistentDataPath/PMR_Saves` |
-| `inventory` | Panel Database、Audio Config 和 UI 场景策略 |
+| `PMR_AudioMgr` | Audio Config、SFX 池容量、音量与静音状态 |
+| `PMR_UIMgr` | Panel Database、缺失 Canvas 时是否自动创建 |
+| `PMR_StorageMgr` | PlayerPrefs 前缀与存储根目录 |
+| `PMR_LocalNetMgr` | Transport、端口、心跳、房间发现、压缩与批处理上限 |
+| `PMR_NetworkSync` | 玩家/相机 Prefab、自动或手动 Spawn、Interest 与同步参数 |
 
-局域网模块还从 Setting 读取端口、心跳、房间发现、物理校准、压缩阈值和单帧批处理上限。关闭某个模块后，不要仅凭对应类存在就假设服务可用。
+自动创建的 System 使用源码默认值。需要项目资产或非默认参数时，应在入口初始化前预放并配置组件。若项目不需要某个可选模块，应从项目程序集依赖中移除该模块代码，而不是修改模块 JSON。
 
 ## 功能模块
 
@@ -272,8 +258,8 @@ PMR 当前保留两套 UI 管理器，职责不同：
 
 | 管理器 | 状态 | 能力 |
 | --- | --- | --- |
-| `PMR_UIMgr` | `enableUI` 自动创建；当前项目实际使用 | 注册表、跨场景查找、Show/Hide、淡入淡出、Overlay Canvas、静态快捷 API |
-| `PMR_UIKitMgr` | 不自动创建，需要作为自定义 System 注册 | Normal/Popup/TopMost 三层 Canvas、Panel 栈、模态遮罩、过渡、LRU 面板池、`PMR_BasePanel` 生命周期 |
+| `PMR_UIMgr` | 类型加载后作为 Global System 自动创建；可预放组件绑定数据库 | 注册表、跨场景查找、Show/Hide、淡入淡出、Overlay Canvas、静态快捷 API |
+| `PMR_UIKitMgr` | 同为具体 System，会参与 Global 自动创建 | Normal/Popup/TopMost 三层 Canvas、Panel 栈、模态遮罩、过渡、LRU 面板池、`PMR_BasePanel` 生命周期 |
 
 当前项目代码使用轻量路径：
 
@@ -289,7 +275,7 @@ UIKit 的 Layer/Modal 同时存在于 Database Entry 与 `PMR_BasePanel` 组件�
 
 ### Audio
 
-`PMR_AudioMgr` 从 `PMR_Inventory.audioConfig` 读取分组后的 SFX/BGM：
+`PMR_AudioMgr` 从组件自身序列化的 `config` 字段读取 `PMR_AudioConfig` 中分组后的 SFX/BGM：
 
 - SFX 池化播放、3D 位置播放、音量与 Pitch 变化效果。
 - 连击音效序列。
@@ -413,27 +399,16 @@ public sealed class PlayerData
 
 | 菜单 | 功能 |
 | --- | --- |
-| `PMR_Framework/Config/全局设置` | Setting 模块开关和参数 |
+| `PMR_Framework/模块/包管理器` | 浏览本地、Git 与官方模块包元数据 |
+| `PMR_Framework/模块/创建器` | 在 `Modules` 下生成 Editor 模块元数据骨架 |
 | `PMR_Framework/Debug/系统面板` | System 类型、运行状态、Priority、Global/Scene 作用域 |
 | `PMR_Framework/Debug/事件统计` | 事件、订阅者、剩余次数、作用域和触发统计 |
 | `PMR_Framework/Audio/音频配置` | Audio Group 与 Clip 配置 |
 | `PMR_Framework/UI/UI面板配置` | Panel Database 搜索、校验和编辑 |
 | `PMR_Framework/UI/UIKit` | UIKit 脚本生成与配置 |
 | `PMR_Framework/UI/UI排序工具` | Sorting Layer 辅助 |
-| `PMR_Framework/Tools/CLI 命令行` | 框架查询、场景操作、Console 与编译日志 |
 | `PMR_Framework/Tools/Excel/SO 转 Excel` | 批量导出 ScriptableObject |
 | `PMR_Framework/Tools/Excel/Excel 转 SO` | 写回已有 ScriptableObject，支持 Undo |
-
-### PMR CLI
-
-CLI 是编辑器内的可脚本化入口。常用命令包括：
-
-- 查询：`fw`、`sys`、`mdl`、`pnl`、`panel`、`cfg`、`scn`、`find`。
-- 日志：`log`、`lc`、`cl`。
-- 场景编辑：`new`、`cube`、`sphere`、`del`、`mv`、`setpos`、`setrot`、`setscale`、`addcomp`、`setprop`、`save`。
-- 自动化：`PMR_CLIWindow.RunBatchCommand`、`RunCommand`、`RunCommands` 和 `RegisterCommand`。
-
-完整命令见 [Editor/PMR_CLI/README.md](Editor/PMR_CLI/README.md)。
 
 ### Excel 双向转换
 
@@ -445,7 +420,7 @@ SO/Excel 工具使用一个 Sheet 表示一个 ScriptableObject。首列通过 `
 - 空 List 导出为不参与导入的 `$TEMPLATE`，复制并改为 `$ITEM` 后可增加元素。
 - Project 右键菜单 `Assets/PMR Excel` 提供选中资产的快捷导入/导出。
 
-格式细节见 [Tools/PMR_Excel/README.txt](Tools/PMR_Excel/README.txt)。
+格式细节见 [Modules/PMR_Excel/README.txt](Modules/PMR_Excel/README.txt)。
 
 ### PMR Editor Toolkit
 
@@ -471,19 +446,19 @@ expanded = PMR_InspectorGUI.SectionBar(
 
 | 程序集 | 路径 | 职责 |
 | --- | --- | --- |
-| `PMRFramework` | 根目录及 `Base/Core/Interfaces/Tools/*/Runtime/Utilities` | 全部运行时代码，无 `UnityEditor` 依赖 |
-| `PMRFrameworkEditor` | `Editor` | 框架配置、诊断、CLI、序列化 Drawer、Editor Toolkit |
-| `PMRUIEditor` | `Tools/PMR_UI/Editor` | Panel、UIKit 和 UI AI 工具；引用前两者 |
-| `PMRExcelEditor` | `Tools/PMR_Excel/Editor` | SO/Excel 双向转换 |
+| `PMRFramework` | 根目录及 `Base/Core/Interfaces/Modules/*/Runtime/Utilities` | 全部运行时代码，无 `UnityEditor` 依赖 |
+| `PMRFrameworkEditor` | `Editor` | 模块元数据/包管理、诊断、序列化 Drawer、Editor Toolkit |
+| `PMRUIEditor` | `Modules/PMR_UI/Editor` | Panel、UIKit 和 UI AI 工具；引用前两者 |
+| `PMRExcelEditor` | `Modules/PMR_Excel/Editor` | SO/Excel 双向转换 |
 
 ```text
 pmr_-framework/
 |-- Base/                 生命周期基类、事件、池、插值、网络序列化
-|-- Core/                 入口、管理器、Setting、Inventory、配置数据库
+|-- Core/                 入口、管理器、运行时上下文和服务容器
 |-- Interfaces/           System、Model、更新和存储契约
-|-- Tools/                Audio、LocalNet、Net、Storage、UI、Excel
+|-- Modules/              Audio、LocalNet、Net、Storage、UI、Excel
 |-- Utilities/            日志与 Unity 可序列化容器
-|-- Editor/               核心编辑器工具
+|-- Editor/               模块元数据、包管理和核心编辑器工具
 `-- Skills/               AI 路由与领域知识
 ```
 
@@ -510,9 +485,9 @@ AI 处理框架任务时先读取 [Skill Bus](Skills/skill-bus/SKILL.md)，由�
 - 不要从不可信来源加载 Binary Storage；当前实现使用 `BinaryFormatter`。
 - 不要依赖 LocalNet 自动消息 ID 跨不同注册顺序保持一致。
 - 不要在 `PMR_SearchTreeEditorWindow.BuildTree()` 中修改资产。
-- 关闭 Setting 模块后，通过 Facade 获取对应 System 可能返回 `null`。
-- 不要在启动场景入口建立前过早访问 `PMR_Framework.Instance`；Singleton getter 会创建一个没有 Setting 的入口，可能抢占后续正确配置的实例。
-- 当前 `HasSystem` 只查询子类型缓存，不能作为可靠的类型去重判断；场景预放内置 System 时需要检查是否发生重复自动创建。
+- 模块 JSON 是 Editor 包目录协议，不是运行时配置或启停机制。
+- 不要在启动场景入口建立前过早访问 `PMR_Framework.Instance`；Singleton getter 可能创建入口并抢占后续场景中配置好的实例。
+- 框架会复用初始化时已经注册的同类型 System；需要自定义序列化配置时，必须在入口初始化前预放组件。
 - `Shutdown()` 调用已注册生命周期并清空注册表，但不会自动销毁所有 GameObject、清空所有静态事件或释放框架外资源。
 - 修改网络、持久化或生命周期后，至少验证初始化、查询、场景切换、重复注册和反向释放路径。
 

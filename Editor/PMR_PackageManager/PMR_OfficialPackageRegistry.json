@@ -1,0 +1,67 @@
+{
+    "protocol": "com.pmr.framework.package-registry",
+    "protocolVersion": "1.1.0",
+    "displayName": "PMR Official Registry",
+    "sources": [
+        {
+            "id": "pmr-audio",
+            "moduleId": "PMR.Audio",
+            "registryId": "PMR.Audio",
+            "displayName": "PMR Audio",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Audio",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-audio.git",
+            "enabled": true
+        },
+        {
+            "id": "pmr-excel",
+            "moduleId": "PMR.Excel",
+            "registryId": "PMR.Excel",
+            "displayName": "PMR Excel",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Excel",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-excel.git",
+            "enabled": true
+        },
+        {
+            "id": "pmr-localnet",
+            "moduleId": "PMR.LocalNet",
+            "registryId": "PMR.LocalNet",
+            "displayName": "PMR LocalNet",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_LocalNet",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-local-net.git",
+            "enabled": true
+        },
+        {
+            "id": "pmr-net",
+            "moduleId": "PMR.Net",
+            "registryId": "PMR.Net",
+            "displayName": "PMR Net",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-net",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-net.git",
+            "enabled": true
+        },
+        {
+            "id": "pmr-storage",
+            "moduleId": "PMR.Storage",
+            "registryId": "PMR.Storage",
+            "displayName": "PMR Storage",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Storage",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-storage.git",
+            "enabled": true
+        },
+        {
+            "id": "pmr-ui",
+            "moduleId": "PMR.UI",
+            "registryId": "PMR.UI",
+            "displayName": "PMR UI",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_UI",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-ui.git",
+            "enabled": true
+        }
+    ]
+}

@@ -6,11 +6,11 @@
 
 `PMR_Framework` remains the actual persistent bootstrap, singleton, compatibility entry, and public facade. Projects that place `PMR_Framework` directly continue to work without `PMR_MainEntry`.
 
-1. `PMR_Framework.Awake` establishes the `PMR_MonoSingleton`, calls `DontDestroyOnLoad`, subscribes to Unity scene events, and requires a serialized `PMR_Setting` before initialization can proceed.
-2. `Initialize` acquires the Model and System manager singletons according to the setting, then sets `PMR_Framework.IsInitialized` before built-in auto-creation and asynchronous initialization.
-3. `PMR_SystemMgr.Initialize` optionally subscribes to framework registration events and discovers loaded `PMR_BaseSystem` components.
-4. The framework auto-creates enabled built-in systems as children of the framework object: `PMR_AudioMgr`, `PMR_UIMgr`, `PMR_StorageMgr`, `PMR_NetMgr`, `PMR_LocalNetMgr`, and `PMR_NetworkSync`.
-5. Auto-created systems are registered as `Global` and initialized immediately. The manager then runs all `IAsyncInitSystem` implementations sequentially in priority order.
+1. `PMR_Framework.Awake` establishes the `PMR_MonoSingleton`, calls `DontDestroyOnLoad`, subscribes to Unity scene events, and initializes without a project-wide configuration asset.
+2. `Initialize` creates the global service container, acquires the Model manager singleton, and creates a framework-owned `PMR_SystemMgr`, then sets `PMR_Framework.IsInitialized` before System auto-creation and asynchronous initialization.
+3. `PMR_SystemMgr.Initialize` optionally subscribes to framework registration events and discovers loaded `PMR_BaseSystem` components. It is not an independent singleton; resolve it through the active `PMR_Framework` or runtime services.
+4. The global service container registers `[PMR_Service]` classes, then the framework reflects all loaded assemblies for concrete `PMR_BaseSystem` types. It creates every missing type as a framework child except types tagged with Scene scope.
+5. The framework registers Global System instances with the service container, injects them, and initializes them in manager order. It then runs all `IAsyncInitSystem` implementations sequentially in priority order.
 6. Unity `Update`, `LateUpdate`, and `FixedUpdate` are forwarded to systems implementing the matching PMR interfaces.
 7. `Shutdown` disposes systems in reverse order, then clears Models.
 
@@ -21,7 +21,6 @@ Primary sources:
 - `pmr_-framework/Core/PMR_Framework.cs`
 - `pmr_-framework/Core/PMR_MainEntry.cs`
 - `pmr_-framework/Core/PMR_SceneEntry.cs`
-- `pmr_-framework/Core/PMR_Setting.cs`
 - `pmr_-framework/Core/PMR_SystemMgr.cs`
 - `pmr_-framework/Core/PMR_ModelMgr.cs`
 
@@ -44,15 +43,25 @@ In the PF sample project, `StartInterface` owns the persistent `PMR_MainEntry` a
 `PMR_BaseSystem` is a `MonoBehaviour` implementing `ISystem`.
 
 - `Awake` registers the component. Registration alone does not guarantee initialization.
-- `GetSystem` and `TryGetSystem` lazily call `InitSystem` if necessary.
+- `GetSystem` and `TryGetSystem` lazily call `InitSystem` if necessary. Default lookups return `Global` systems; scene-owned instances use `PMR_SceneRuntime.GetSystem<T>()` or the scope-aware `PMR_SystemMgr`/`PMR_Framework` overloads.
 - Built-in systems are explicitly initialized during auto-creation.
 - `Priority` is serialized; lower values are inserted earlier. Equal priorities retain registration order.
-- `RegisterSystem(system)` is the `Global` shorthand. The scoped overload records `PMR_SystemRegistrationInfo` before duplicate detection, so a `PMR_SceneEntry` can reclassify an already discovered System.
+- `RegisterSystem(system)` is the `Global` shorthand. The scoped overload records `PMR_SystemRegistrationInfo` before duplicate detection, so a `PMR_SceneEntry` can reclassify an already discovered System. Type caches and duplicate checks are separated by `Global` and `Scene` scope, allowing the same System type to exist once globally and once per scene.
 - A System opts into framework-driven ticks by implementing `IUpdateSystem`, `ILateUpdateSystem`, or `IFixedUpdateSystem`. Do not add ordinary Unity `Update` methods when framework ordering matters.
 - `IAsyncInitSystem.OnAsyncInit` runs after synchronous setup. Async systems are processed sequentially, not concurrently.
 - `OnDestroy` unregisters the System, and unregistration disposes it.
 
 Important source files: `Base/PMR_BaseSystem.cs`, `Interfaces/ISystem.cs`, `Interfaces/IUpdateSystem.cs`, and `Interfaces/IAsyncInitSystem.cs`.
+
+## DI and Flow Tags
+
+Runtime tags live in `Core/PMR_FrameworkTags.cs`.
+
+- `[PMR_Service]` marks a non-Unity class for automatic service registration in the active global or scene service container. Use `ServiceType`, `Lifetime`, `Scope`, and `RegisterConcrete` to declare the DI contract.
+- `[PMR_Service]` on Unity objects is instance-only. `PMR_BaseSystem` registers its existing instance into the current service container when it enters the framework.
+- `[PMR_Inject]` works on fields and settable properties. Set `Required = true` or use `[PMR_Inject(true)]` when missing dependencies should warn.
+- `[PMR_SystemScope]` and `[PMR_SystemOrder]` provide class-level defaults for System ownership and ordering. Explicit runtime context or manager registration remains authoritative when code registers a System with a concrete scope.
+- `[PMR_Flow]`, `[PMR_FlowBefore]`, and `[PMR_FlowAfter]` are metadata for flow scheduling. Read them through `PMR_FlowMetadata`; do not hand-roll duplicate reflection readers.
 
 ## Model Contract
 
@@ -87,13 +96,16 @@ Project convention is a small static event-center class per domain. Events signa
 
 ## Configuration and Assets
 
-`PMR_Setting` gates managers and optional built-in systems. `PMR_Inventory` links shared asset databases, currently panel and audio configuration plus UI ownership behavior. Create these project assets explicitly and bind the active instances on the framework entry; this project stores them under `Assets/PMRProjectSettings`, not `pmr_-framework/Configs`.
+Runtime configuration is owned by the concrete component or asset that consumes it. `PMR_AudioMgr` serializes its `PMR_AudioConfig`, `PMR_UIMgr` serializes its `PMR_Panel` database, and Storage/LocalNet configuration lives directly on their System components. Auto-created Systems use source defaults; pre-place configured components before `PMR_Framework.Awake` when a project needs asset references or overridden values.
 
-Do not assume a feature is available because its class exists. Check the serialized Setting and Inventory references used by the active framework prefab or scene object.
+Module metadata is editor-only. `Editor/PMR_ModuleJsonProtocol.cs` defines the `com.pmr.framework.module` protocol (`1.2.0`), while `Editor/PMR_BaseModule.cs` and `Editor/PMR_ModulePath.cs` support module creation and package discovery. JSON records stable module IDs, representative `codeType`/`codeAssembly` values, package-manager description, dependencies, tags, image references, and optional Unity asset identity. It does not configure, install, enable, or disable runtime Systems.
+
+Keep each module JSON in its owning `Modules/<module>` workspace. `PMR_ModulePath` accepts workspace-relative, `Assets/...`, and absolute paths for editor package previews. The package manager derives `ProjectSettings/PMRModuleCatalog.json` from discovered JSON; do not hand-maintain catalog entries.
+
+Runtime inclusion is controlled by assembly references and available concrete System types. The presence of a concrete `PMR_BaseSystem` causes Global auto-creation unless it is tagged Scene scope, so removing or excluding the assembly is the way to omit an optional runtime module.
 
 ## Known Naming Traps
 
-- The framework auto-creates `PMR_UIMgr`, not `PMR_UIKitMgr`. A separate, richer `PMR_UIKitMgr` and `PMR_BasePanel` stack exists but must be acquired and owned explicitly. Inspect project call sites before choosing either API.
+- Both `PMR_UIMgr` and the richer `PMR_UIKitMgr` are concrete Systems and therefore participate in Global auto-creation when their assembly is loaded. Inspect project call sites before choosing either API, and do not let both own the same panel instance.
 - `PMR_UIPanel` is a metadata/fade component; `PMR_BasePanel` is the lifecycle base used by `PMR_UIKitMgr`.
-- `enableServerNet` controls `PMR_NetMgr` for HTTP/WebSocket server communication. `enableLocalNet` controls LAN transport and synchronization systems.
 - The folder is named `pmr_-framework`, including the underscore and hyphen. Do not normalize the path in generated references.

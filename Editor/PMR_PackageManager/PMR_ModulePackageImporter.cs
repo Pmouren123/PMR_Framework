@@ -1,0 +1,531 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace PMR.Editor
+{
+    public sealed class PMR_ModulePackageImportResult
+    {
+        public bool Succeeded;
+        public bool RequiresOverwrite;
+        public string Error = string.Empty;
+        public string GitOutput = string.Empty;
+        public readonly List<string> ImportedWorkspacePaths = new List<string>();
+        public readonly List<string> ConflictingWorkspacePaths = new List<string>();
+    }
+
+    /// <summary>Imports module workspaces into the current project's Modules directory.</summary>
+    public static class PMR_ModulePackageImporter
+    {
+        private const string GitDirectoryName = ".git";
+        private const string StagingPrefix = ".pmr-import-";
+
+        public static PMR_ModulePackageImportResult ImportFromDisk(string sourcePath, bool overwriteExisting)
+        {
+            return ImportPreparedSource(sourcePath, string.Empty, string.Empty, overwriteExisting);
+        }
+
+        public static PMR_ModulePackageImportResult ImportFromGit(string gitUrl, bool overwriteExisting)
+        {
+            var result = new PMR_ModulePackageImportResult();
+            gitUrl = NormalizeGitInput(gitUrl);
+            if (string.IsNullOrWhiteSpace(gitUrl))
+            {
+                result.Error = PMR_Text.PackageManagerImportGitUrlEmpty;
+                return result;
+            }
+
+            var source = new PMR_ModulePackageSourceStore.GitSource
+            {
+                gitUrl = gitUrl,
+                cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(gitUrl)
+            };
+
+            if (!PMR_ModulePackageGit.PullOrClone(source, out string gitOutput))
+            {
+                result.Error = PMR_Text.PackageManagerImportGitCloneFailed;
+                result.GitOutput = gitOutput ?? string.Empty;
+                return result;
+            }
+
+            string workingPath = NormalizeFullPath(PMR_ModulePackageGit.GetWorkingPath(source));
+            string cachePath = NormalizeFullPath(source.cachePath);
+            string preferredRootName = string.Equals(workingPath, cachePath, StringComparison.OrdinalIgnoreCase)
+                ? GetGitRepositoryName(gitUrl)
+                : string.Empty;
+            result = ImportPreparedSource(workingPath, preferredRootName, gitUrl, overwriteExisting);
+            result.GitOutput = gitOutput ?? string.Empty;
+            return result;
+        }
+
+        private static PMR_ModulePackageImportResult ImportPreparedSource(
+            string sourcePath,
+            string preferredRootName,
+            string sourceGitUrl,
+            bool overwriteExisting)
+        {
+            var result = new PMR_ModulePackageImportResult();
+
+            try
+            {
+                string sourceRoot = NormalizeFullPath(sourcePath);
+                if (string.IsNullOrWhiteSpace(sourceRoot) || !Directory.Exists(sourceRoot))
+                {
+                    result.Error = PMR_Text.PackageManagerImportSourceMissing;
+                    return result;
+                }
+
+                string modulesRoot = NormalizeFullPath(PMR_ModulePath.ModulesRootPath);
+                if (string.IsNullOrWhiteSpace(modulesRoot))
+                {
+                    result.Error = PMR_Text.PackageManagerImportModulesRootMissing;
+                    return result;
+                }
+
+                List<string> workspaceRoots = FindWorkspaceRoots(sourceRoot);
+                if (workspaceRoots.Count == 0)
+                {
+                    result.Error = PMR_Text.PackageManagerImportNoModules;
+                    return result;
+                }
+
+                Directory.CreateDirectory(modulesRoot);
+                if (!TryBuildPlans(sourceRoot, preferredRootName, sourceGitUrl, modulesRoot, workspaceRoots,
+                        out List<WorkspaceImportPlan> plans, out string planError))
+                {
+                    result.Error = planError;
+                    return result;
+                }
+
+                for (int i = 0; i < plans.Count; i++)
+                {
+                    WorkspaceImportPlan plan = plans[i];
+                    if (!plan.AlreadyLocal && Directory.Exists(plan.DestinationPath))
+                        result.ConflictingWorkspacePaths.Add(PMR_ModulePath.ToAssetPath(plan.DestinationPath));
+                }
+
+                if (result.ConflictingWorkspacePaths.Count > 0 && !overwriteExisting)
+                {
+                    result.RequiresOverwrite = true;
+                    return result;
+                }
+
+                return ExecutePlans(plans, modulesRoot, overwriteExisting);
+            }
+            catch (Exception exception)
+            {
+                result.Error = exception.Message;
+                return result;
+            }
+        }
+
+        private static bool TryBuildPlans(
+            string selectedRoot,
+            string preferredRootName,
+            string sourceGitUrl,
+            string modulesRoot,
+            List<string> workspaceRoots,
+            out List<WorkspaceImportPlan> plans,
+            out string error)
+        {
+            plans = new List<WorkspaceImportPlan>();
+            error = string.Empty;
+            var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < workspaceRoots.Count; i++)
+            {
+                string workspaceRoot = workspaceRoots[i];
+                string workspaceName = string.Equals(workspaceRoot, selectedRoot, StringComparison.OrdinalIgnoreCase) &&
+                                       !string.IsNullOrWhiteSpace(preferredRootName)
+                    ? preferredRootName
+                    : Path.GetFileName(workspaceRoot.TrimEnd('/', '\\'));
+                workspaceName = SanitizeWorkspaceName(workspaceName);
+                if (string.IsNullOrWhiteSpace(workspaceName))
+                {
+                    error = PMR_Text.PackageManagerImportInvalidWorkspaceName;
+                    return false;
+                }
+
+                string destination = NormalizeFullPath(Path.Combine(modulesRoot, workspaceName));
+                if (!IsDirectChild(destination, modulesRoot))
+                {
+                    error = PMR_Text.PackageManagerImportUnsafeDestination;
+                    return false;
+                }
+
+                if (!destinations.Add(destination))
+                {
+                    error = PMR_Text.PackageManagerImportDuplicateWorkspacePrefix + workspaceName;
+                    return false;
+                }
+
+                plans.Add(new WorkspaceImportPlan
+                {
+                    SourcePath = workspaceRoot,
+                    DestinationPath = destination,
+                    AlreadyLocal = string.Equals(workspaceRoot, destination, StringComparison.OrdinalIgnoreCase),
+                    Ownership = PMR_ModulePackageReader.ResolveImportOwnership(workspaceRoot, sourceGitUrl),
+                    SourceGitUrl = sourceGitUrl ?? string.Empty
+                });
+            }
+
+            return true;
+        }
+
+        private static PMR_ModulePackageImportResult ExecutePlans(
+            List<WorkspaceImportPlan> plans,
+            string modulesRoot,
+            bool overwriteExisting)
+        {
+            var result = new PMR_ModulePackageImportResult();
+            var stagedPlans = new List<WorkspaceImportPlan>();
+
+            try
+            {
+                for (int i = 0; i < plans.Count; i++)
+                {
+                    WorkspaceImportPlan plan = plans[i];
+                    if (plan.AlreadyLocal)
+                        continue;
+
+                    plan.StagingPath = NormalizeFullPath(Path.Combine(
+                        modulesRoot,
+                        StagingPrefix + Guid.NewGuid().ToString("N")));
+                    CopyDirectory(plan.SourcePath, plan.StagingPath);
+                    stagedPlans.Add(plan);
+                }
+
+                for (int i = 0; i < plans.Count; i++)
+                {
+                    WorkspaceImportPlan plan = plans[i];
+                    if (!plan.AlreadyLocal)
+                    {
+                        if (Directory.Exists(plan.DestinationPath))
+                        {
+                            if (!overwriteExisting)
+                                throw new InvalidOperationException(PMR_Text.PackageManagerImportOverwriteRequired);
+
+                            EnsureSafeDestination(plan.DestinationPath, modulesRoot);
+                            Directory.Delete(plan.DestinationPath, true);
+                        }
+
+                        Directory.Move(plan.StagingPath, plan.DestinationPath);
+                        plan.StagingPath = string.Empty;
+                    }
+
+                    string assetPath = PMR_ModulePath.ToAssetPath(plan.DestinationPath);
+                    PMR_ModulePackageSourceStore.RemoveUserSource(plan.DestinationPath);
+                    if (!string.IsNullOrWhiteSpace(assetPath))
+                        PMR_ModulePackageSourceStore.RemoveUserSource(assetPath);
+                    if (!PMR_ModulePackageImportOriginStore.Set(
+                            plan.DestinationPath,
+                            plan.Ownership,
+                            PMR_ModulePackageAcquisition.ExternalImport,
+                            plan.SourceGitUrl))
+                    {
+                        throw new IOException("Failed to record the imported module source: " + assetPath);
+                    }
+                    result.ImportedWorkspacePaths.Add(assetPath);
+                }
+
+                result.Succeeded = true;
+                return result;
+            }
+            catch (Exception exception)
+            {
+                result.Error = exception.Message;
+                return result;
+            }
+            finally
+            {
+                for (int i = 0; i < stagedPlans.Count; i++)
+                {
+                    string stagingPath = stagedPlans[i].StagingPath;
+                    if (!string.IsNullOrWhiteSpace(stagingPath) && Directory.Exists(stagingPath))
+                    {
+                        try
+                        {
+                            Directory.Delete(stagingPath, true);
+                        }
+                        catch (IOException)
+                        {
+                            // The import result is more useful than a secondary staging cleanup failure.
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            // The import result is more useful than a secondary staging cleanup failure.
+                        }
+                    }
+                }
+            }
+        }
+
+        private static List<string> FindWorkspaceRoots(string sourceRoot)
+        {
+            var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pending = new Stack<string>();
+            pending.Push(sourceRoot);
+
+            while (pending.Count > 0)
+            {
+                string directory = pending.Pop();
+                bool hasModuleConfig = false;
+                string[] jsonFiles = Directory.GetFiles(directory, "*.json", SearchOption.TopDirectoryOnly);
+                for (int i = 0; i < jsonFiles.Length; i++)
+                {
+                    if (!IsModuleConfig(jsonFiles[i])) continue;
+                    hasModuleConfig = true;
+                    break;
+                }
+
+                if (hasModuleConfig)
+                    candidates.Add(NormalizeFullPath(directory));
+
+                string[] children = Directory.GetDirectories(directory, "*", SearchOption.TopDirectoryOnly);
+                for (int i = 0; i < children.Length; i++)
+                {
+                    var info = new DirectoryInfo(children[i]);
+                    if (ShouldSkipDirectory(info)) continue;
+                    pending.Push(NormalizeFullPath(info.FullName));
+                }
+            }
+
+            var ordered = new List<string>(candidates);
+            ordered.Sort((left, right) =>
+            {
+                int length = left.Length.CompareTo(right.Length);
+                return length != 0 ? length : string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
+            });
+
+            var roots = new List<string>();
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                bool nested = false;
+                for (int j = 0; j < roots.Count; j++)
+                {
+                    if (!IsWithin(ordered[i], roots[j])) continue;
+                    nested = true;
+                    break;
+                }
+
+                if (!nested)
+                    roots.Add(ordered[i]);
+            }
+
+            return roots;
+        }
+
+        private static bool IsModuleConfig(string path)
+        {
+            try
+            {
+                return PMR_ModuleJsonProtocol.TryParse(File.ReadAllText(path), out PMR_ModuleJsonDocument document) &&
+                       document != null &&
+                       document.module != null;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        private static void CopyDirectory(string sourcePath, string destinationPath)
+        {
+            Directory.CreateDirectory(destinationPath);
+
+            string[] files = Directory.GetFiles(sourcePath, "*", SearchOption.TopDirectoryOnly);
+            for (int i = 0; i < files.Length; i++)
+            {
+                var fileInfo = new FileInfo(files[i]);
+                if ((fileInfo.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                File.Copy(fileInfo.FullName, Path.Combine(destinationPath, fileInfo.Name), true);
+            }
+
+            string[] directories = Directory.GetDirectories(sourcePath, "*", SearchOption.TopDirectoryOnly);
+            for (int i = 0; i < directories.Length; i++)
+            {
+                var directoryInfo = new DirectoryInfo(directories[i]);
+                if (ShouldSkipDirectory(directoryInfo)) continue;
+                CopyDirectory(directoryInfo.FullName, Path.Combine(destinationPath, directoryInfo.Name));
+            }
+        }
+
+        private static bool ShouldSkipDirectory(DirectoryInfo directory)
+        {
+            return directory == null ||
+                   string.Equals(directory.Name, GitDirectoryName, StringComparison.OrdinalIgnoreCase) ||
+                   (directory.Attributes & FileAttributes.ReparsePoint) != 0;
+        }
+
+        private static string GetGitRepositoryName(string gitUrl)
+        {
+            string value = gitUrl ?? string.Empty;
+            int query = value.IndexOf('?');
+            int fragment = value.IndexOf('#');
+            int end = -1;
+            if (query >= 0 && fragment >= 0)
+                end = Math.Min(query, fragment);
+            else if (query >= 0)
+                end = query;
+            else if (fragment >= 0)
+                end = fragment;
+            if (end >= 0)
+                value = value.Substring(0, end);
+
+            value = value.TrimEnd('/', '\\');
+            int slash = Math.Max(value.LastIndexOf('/'), value.LastIndexOf('\\'));
+            if (slash >= 0 && slash < value.Length - 1)
+                value = value.Substring(slash + 1);
+            if (value.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+                value = value.Substring(0, value.Length - 4);
+            return SanitizeWorkspaceName(value);
+        }
+
+        private static string NormalizeGitInput(string value)
+        {
+            value = string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
+            const string clonePrefix = "git clone";
+            if (!value.StartsWith(clonePrefix, StringComparison.OrdinalIgnoreCase))
+                return value;
+
+            string arguments = value.Substring(clonePrefix.Length).Trim();
+            List<string> tokens = TokenizeCommandLine(arguments);
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                string token = tokens[i];
+                if (token.IndexOf("://", StringComparison.Ordinal) >= 0 ||
+                    token.StartsWith("git@", StringComparison.OrdinalIgnoreCase) ||
+                    token.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+                {
+                    return token;
+                }
+            }
+
+            return tokens.Count > 0 ? tokens[0] : string.Empty;
+        }
+
+        private static List<string> TokenizeCommandLine(string value)
+        {
+            var tokens = new List<string>();
+            if (string.IsNullOrWhiteSpace(value))
+                return tokens;
+
+            var current = new System.Text.StringBuilder();
+            char quote = '\0';
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (quote != '\0')
+                {
+                    if (c == quote)
+                        quote = '\0';
+                    else
+                        current.Append(c);
+                    continue;
+                }
+
+                if (c == '\'' || c == '"')
+                {
+                    quote = c;
+                    continue;
+                }
+
+                if (char.IsWhiteSpace(c))
+                {
+                    if (current.Length == 0) continue;
+                    tokens.Add(current.ToString());
+                    current.Length = 0;
+                    continue;
+                }
+
+                current.Append(c);
+            }
+
+            if (current.Length > 0)
+                tokens.Add(current.ToString());
+            return tokens;
+        }
+
+        private static string SanitizeWorkspaceName(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return string.Empty;
+
+            char[] invalid = Path.GetInvalidFileNameChars();
+            var chars = value.Trim().ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+            {
+                if (Array.IndexOf(invalid, chars[i]) >= 0)
+                    chars[i] = '_';
+            }
+
+            return new string(chars).Trim().Trim('.', ' ');
+        }
+
+        private static void EnsureSafeDestination(string destination, string modulesRoot)
+        {
+            if (!IsDirectChild(destination, modulesRoot))
+                throw new InvalidOperationException(PMR_Text.PackageManagerImportUnsafeDestination);
+        }
+
+        private static bool IsDirectChild(string path, string parent)
+        {
+            path = NormalizeFullPath(path);
+            parent = NormalizeFullPath(parent);
+            if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(parent))
+                return false;
+
+            string directory = NormalizeFullPath(Path.GetDirectoryName(path));
+            return string.Equals(directory, parent, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsWithin(string path, string parent)
+        {
+            path = NormalizeFullPath(path);
+            parent = NormalizeFullPath(parent);
+            if (string.Equals(path, parent, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return path.StartsWith(parent.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string NormalizeFullPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return string.Empty;
+            return PMR_ModulePath.NormalizePath(Path.GetFullPath(path)).TrimEnd('/');
+        }
+
+        private sealed class WorkspaceImportPlan
+        {
+            public string SourcePath;
+            public string DestinationPath;
+            public string StagingPath;
+            public bool AlreadyLocal;
+            public PMR_ModulePackageOwnership Ownership;
+            public string SourceGitUrl;
+        }
+
+        public static void MarkCreatorWorkspace(string workspacePath)
+        {
+            PMR_ModulePackageAcquisition acquisition =
+                PMR_ModulePackageImportOriginStore.GetAcquisition(workspacePath);
+            string gitUrl = PMR_ModulePackageImportOriginStore.GetGitUrl(workspacePath);
+            if (acquisition != PMR_ModulePackageAcquisition.ExternalImport)
+            {
+                acquisition = PMR_ModulePackageAcquisition.Creator;
+                gitUrl = string.Empty;
+            }
+
+            PMR_ModulePackageImportOriginStore.Set(
+                workspacePath,
+                PMR_ModulePackageOwnership.User,
+                acquisition,
+                gitUrl);
+        }
+    }
+}

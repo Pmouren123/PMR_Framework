@@ -6,6 +6,12 @@ using UnityEditor.IMGUI.Controls;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
+#if UNITY_6000_0_OR_NEWER
+using PMRTreeViewState = UnityEditor.IMGUI.Controls.TreeViewState<int>;
+#else
+using PMRTreeViewState = UnityEditor.IMGUI.Controls.TreeViewState;
+#endif
+
 namespace PMR.Editor
 {
     /// <summary>
@@ -18,7 +24,7 @@ namespace PMR.Editor
         private const float SplitterWidth = 4f;
         private const float DefaultLeftPaneWidth = 260f;
 
-        [SerializeField] private TreeViewState<int> treeState;
+        [SerializeField] private PMRTreeViewState treeState;
         [SerializeField] private string searchText = string.Empty;
         [SerializeField] private float leftPaneWidth = DefaultLeftPaneWidth;
         [SerializeField] private bool hasInitializedTree;
@@ -38,6 +44,8 @@ namespace PMR.Editor
         protected virtual float MinimumRightPaneWidth => 260f;
         protected virtual bool AutoReloadOnProjectChange => true;
         protected virtual bool ExpandTreeOnFirstLoad => true;
+        protected virtual bool ShowPingButton => true;
+        protected virtual bool ShowDeleteButton => true;
 
         /// <summary>Builds root nodes. Keys must remain stable to preserve selection across reloads.</summary>
         protected abstract IEnumerable<PMR_SearchTreeNode<T>> BuildTree();
@@ -211,7 +219,7 @@ namespace PMR.Editor
 
         private void EnsureTree()
         {
-            if (treeState == null) treeState = new TreeViewState<int>();
+            if (treeState == null) treeState = new PMRTreeViewState();
             if (searchField == null) searchField = new SearchField();
             if (treeView != null) return;
 
@@ -272,25 +280,30 @@ namespace PMR.Editor
 
             DrawDetailsToolbar(selectedNode);
 
-            Object selectedObject = SelectedItem as Object;
-            using (new EditorGUI.DisabledScope(selectedObject == null))
+            if (ShowPingButton)
             {
-                GUIContent pingContent = EditorGUIUtility.IconContent("d_FrameSelected");
-                pingContent.tooltip = "Locate object";
-                if (GUILayout.Button(pingContent, EditorStyles.toolbarButton, GUILayout.Width(26f)))
+                Object selectedObject = SelectedItem as Object;
+                using (new EditorGUI.DisabledScope(selectedObject == null))
                 {
-                    Selection.activeObject = selectedObject;
-                    EditorGUIUtility.PingObject(selectedObject);
+                    var pingContent = new GUIContent("Ping", "Locate object");
+                    if (GUILayout.Button(pingContent, EditorStyles.toolbarButton, GUILayout.Width(42f)))
+                    {
+                        Selection.activeObject = selectedObject;
+                        EditorGUIUtility.PingObject(selectedObject);
+                    }
                 }
             }
 
-            bool canDelete = SelectedItem != null && CanDeleteItem(SelectedItem);
-            using (new EditorGUI.DisabledScope(!canDelete))
+            if (ShowDeleteButton)
             {
-                GUIContent deleteContent = EditorGUIUtility.IconContent("TreeEditor.Trash");
-                deleteContent.tooltip = "Delete item";
-                if (GUILayout.Button(deleteContent, EditorStyles.toolbarButton, GUILayout.Width(26f)))
-                    RequestDelete();
+                bool canDelete = SelectedItem != null && CanDeleteItem(SelectedItem);
+                using (new EditorGUI.DisabledScope(!canDelete))
+                {
+                    GUIContent deleteContent = EditorGUIUtility.IconContent("TreeEditor.Trash");
+                    deleteContent.tooltip = "Delete item";
+                    if (GUILayout.Button(deleteContent, EditorStyles.toolbarButton, GUILayout.Width(26f)))
+                        RequestDelete();
+                }
             }
 
             EditorGUILayout.EndHorizontal();
