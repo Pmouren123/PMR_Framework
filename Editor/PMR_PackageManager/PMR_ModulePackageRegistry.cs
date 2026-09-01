@@ -28,6 +28,7 @@ namespace PMR.Editor
         public string scope;
         public string summary;
         public string description;
+        public List<string> descriptionParagraphs = new List<string>();
         public string documentationUrl;
         public string codeType;
         public string codeAssembly;
@@ -44,7 +45,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageRegistry
     {
         public const string Protocol = "com.pmr.framework.package-registry";
-        public const string ProtocolVersion = "1.1.0";
+        public const string ProtocolVersion = "1.2.0";
         public const string LocalSourceType = "local";
         public const string GitSourceType = "git";
         public const string FrameworkRootToken = "${PMR_FRAMEWORK_ROOT}";
@@ -215,7 +216,9 @@ namespace PMR.Editor
                 entry.scope,
                 PMR_ModuleJsonProtocol.OfficialOwnership);
             module.packageManager.summary = entry.summary ?? string.Empty;
-            module.packageManager.description = entry.description ?? string.Empty;
+            List<string> descriptionParagraphs = GetDescriptionParagraphs(entry);
+            module.packageManager.description = string.Join(Environment.NewLine + Environment.NewLine,
+                descriptionParagraphs.ToArray());
             module.packageManager.documentationUrl = entry.documentationUrl ?? string.Empty;
             module.packageManager.images = entry.images ?? new List<PMR_ModuleJsonImageReference>();
             module.dependencies = entry.dependencies ?? new List<PMR_ModuleJsonDependency>();
@@ -232,8 +235,28 @@ namespace PMR.Editor
                 LocalOwnership = PMR_ModulePackageOwnership.Unknown,
                 LocalAcquisition = PMR_ModulePackageAcquisition.Unknown,
                 ImportGitUrl = entry.gitUrl ?? string.Empty,
+                RegistryDescriptionParagraphs = descriptionParagraphs,
                 IsRegistryRegistration = true
             };
+        }
+
+        private static List<string> GetDescriptionParagraphs(PMR_ModulePackageRegistrySource entry)
+        {
+            var result = new List<string>();
+            if (entry?.descriptionParagraphs != null)
+            {
+                for (int i = 0; i < entry.descriptionParagraphs.Count; i++)
+                {
+                    string paragraph = entry.descriptionParagraphs[i];
+                    if (!string.IsNullOrWhiteSpace(paragraph))
+                        result.Add(paragraph.Trim());
+                }
+            }
+
+            if (result.Count == 0 && !string.IsNullOrWhiteSpace(entry?.description))
+                result.Add(entry.description.Trim());
+
+            return result;
         }
 
         private static string ExpandPath(string path)

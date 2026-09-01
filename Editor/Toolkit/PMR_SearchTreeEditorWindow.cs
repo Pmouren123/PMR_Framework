@@ -40,12 +40,33 @@ namespace PMR.Editor
         protected PMR_SearchTreeNode<T> SelectedNode => selectedNode;
         protected T SelectedItem => selectedNode != null ? selectedNode.Value : null;
 
+        protected IReadOnlyList<PMR_SearchTreeNode<T>> SelectedNodes =>
+            treeView != null ? treeView.GetSelectedNodes() : Array.Empty<PMR_SearchTreeNode<T>>();
+
+        protected IReadOnlyList<T> SelectedItems
+        {
+            get
+            {
+                var result = new List<T>();
+                IReadOnlyList<PMR_SearchTreeNode<T>> nodes = SelectedNodes;
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    if (nodes[i] != null && nodes[i].Value != null)
+                        result.Add(nodes[i].Value);
+                }
+
+                return result;
+            }
+        }
+
         protected virtual float MinimumLeftPaneWidth => 170f;
         protected virtual float MinimumRightPaneWidth => 260f;
         protected virtual bool AutoReloadOnProjectChange => true;
         protected virtual bool ExpandTreeOnFirstLoad => true;
         protected virtual bool ShowPingButton => true;
         protected virtual bool ShowDeleteButton => true;
+        protected virtual bool ShowDeleteForMultiSelection => false;
+        protected virtual bool ShowDefaultContextItemsForMultiSelection => true;
 
         /// <summary>Builds root nodes. Keys must remain stable to preserve selection across reloads.</summary>
         protected abstract IEnumerable<PMR_SearchTreeNode<T>> BuildTree();
@@ -396,7 +417,9 @@ namespace PMR.Editor
             if (node == null) return;
 
             var menu = new GenericMenu();
-            if (!node.IsGroup && node.Value is Object unityObject && unityObject != null)
+            bool hasMultiSelection = SelectedNodes.Count > 1;
+            bool showDefaultItems = !hasMultiSelection || ShowDefaultContextItemsForMultiSelection;
+            if (showDefaultItems && !node.IsGroup && node.Value is Object unityObject && unityObject != null)
             {
                 menu.AddItem(new GUIContent("Locate"), false, () =>
                 {
@@ -404,20 +427,24 @@ namespace PMR.Editor
                     EditorGUIUtility.PingObject(unityObject);
                 });
             }
-            else
+            else if (showDefaultItems)
             {
                 menu.AddDisabledItem(new GUIContent("Locate"));
             }
 
-            if (CanCreateItem(node))
-                menu.AddItem(new GUIContent("Create"), false, RequestCreate);
-            else
-                menu.AddDisabledItem(new GUIContent("Create"));
+            if (showDefaultItems)
+            {
+                if (CanCreateItem(node))
+                    menu.AddItem(new GUIContent("Create"), false, RequestCreate);
+                else
+                    menu.AddDisabledItem(new GUIContent("Create"));
 
-            if (!node.IsGroup && node.Value != null && CanDeleteItem(node.Value))
-                menu.AddItem(new GUIContent("Delete"), false, RequestDelete);
-            else
-                menu.AddDisabledItem(new GUIContent("Delete"));
+                if (!node.IsGroup && node.Value != null && CanDeleteItem(node.Value) &&
+                    (!hasMultiSelection || ShowDeleteForMultiSelection))
+                    menu.AddItem(new GUIContent("Delete"), false, RequestDelete);
+                else
+                    menu.AddDisabledItem(new GUIContent("Delete"));
+            }
 
             BuildItemContextMenu(menu, node);
             menu.ShowAsContext();

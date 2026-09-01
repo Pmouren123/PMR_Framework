@@ -30,7 +30,45 @@
                     "id": {
                         "type": "string"
                     },
+                    "moduleId": {
+                        "type": "string"
+                    },
+                    "registryId": {
+                        "type": "string"
+                    },
+                    "packageName": {
+                        "type": "string"
+                    },
                     "displayName": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "string"
+                    },
+                    "scope": {
+                        "type": "string"
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Legacy single-block description used when descriptionParagraphs is empty."
+                    },
+                    "descriptionParagraphs": {
+                        "type": "array",
+                        "description": "Ordered description paragraphs rendered by the package manager for an official registration.",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "documentationUrl": {
+                        "type": "string"
+                    },
+                    "codeType": {
+                        "type": "string"
+                    },
+                    "codeAssembly": {
                         "type": "string"
                     },
                     "type": {
@@ -44,6 +82,57 @@
                     },
                     "gitUrl": {
                         "type": "string"
+                    },
+                    "gitPath": {
+                        "type": "string"
+                    },
+                    "dependencies": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": [
+                                "id"
+                            ],
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "version": {
+                                    "type": "string"
+                                }
+                            },
+                            "additionalProperties": false
+                        }
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "images": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "path": {
+                                    "type": "string"
+                                },
+                                "url": {
+                                    "type": "string"
+                                },
+                                "alt": {
+                                    "type": "string"
+                                },
+                                "caption": {
+                                    "type": "string"
+                                }
+                            },
+                            "additionalProperties": false
+                        }
                     },
                     "enabled": {
                         "type": "boolean"

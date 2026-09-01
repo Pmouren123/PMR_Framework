@@ -1,6 +1,6 @@
 {
     "protocol": "com.pmr.framework.package-registry",
-    "protocolVersion": "1.1.0",
+    "protocolVersion": "1.2.0",
     "displayName": "PMR Official Registry",
     "sources": [
         {
@@ -8,6 +8,11 @@
             "moduleId": "PMR.Audio",
             "registryId": "PMR.Audio",
             "displayName": "PMR Audio",
+            "summary": "音效与背景音乐播放、分组配置及音源池管理。",
+            "descriptionParagraphs": [
+                "PMR Audio 提供统一的音效与背景音乐播放能力，支持分组查找、音量与音调控制、淡入淡出以及播放列表切换。",
+                "运行时由 PMR_AudioMgr 负责播放与音源池管理；需要可视化配置时，可创建 PMR_AudioConfig 资源并由系统组件引用。"
+            ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Audio",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-audio.git",
@@ -18,6 +23,11 @@
             "moduleId": "PMR.Excel",
             "registryId": "PMR.Excel",
             "displayName": "PMR Excel",
+            "summary": "ScriptableObject 与 Excel 的双向数据工作流。",
+            "descriptionParagraphs": [
+                "PMR Excel 可将 ScriptableObject 数据导出为 Excel 工作簿，也能把编辑后的工作簿数据重新导入 Unity 资源。",
+                "该编辑器工作流便于策划维护表格数据，同时保留 ScriptableObject 作为 Unity 项目代码直接使用的数据来源。"
+            ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Excel",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-excel.git",
@@ -28,6 +38,11 @@
             "moduleId": "PMR.LocalNet",
             "registryId": "PMR.LocalNet",
             "displayName": "PMR LocalNet",
+            "summary": "局域网主机与客户端、房间、RPC 及对象同步。",
+            "descriptionParagraphs": [
+                "PMR LocalNet 面向局域网多人连接，提供主机与客户端生命周期、传输层、房间发现、心跳和消息处理能力。",
+                "NetworkSync、RPC 与 SyncVar 用于协调网络对象生成和状态复制，并支持配置可见性范围及同步行为。"
+            ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_LocalNet",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-local-net.git",
@@ -38,6 +53,11 @@
             "moduleId": "PMR.Net",
             "registryId": "PMR.Net",
             "displayName": "PMR Net",
+            "summary": "远程 HTTP 与 WebSocket 客户端工具。",
+            "descriptionParagraphs": [
+                "PMR Net 提供可复用的远程 HTTP 请求与 WebSocket 连接客户端，并与局域网多人联机模块保持独立。",
+                "适用于服务端 API 和持久远程消息通道，为请求处理与连接生命周期提供统一的 PMR 调用入口。"
+            ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-net",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-net.git",
@@ -48,6 +68,11 @@
             "moduleId": "PMR.Storage",
             "registryId": "PMR.Storage",
             "displayName": "PMR Storage",
+            "summary": "统一管理 JSON、二进制、PlayerPrefs 与自定义存储。",
+            "descriptionParagraphs": [
+                "PMR Storage 在内置 JSON、二进制和 PlayerPrefs 后端之上提供统一的 Save、Load、Exists、Delete 与 ClearAll 接口。",
+                "项目可以选择存储根目录并接入自定义后端，使业务代码无需依赖具体的持久化实现。"
+            ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Storage",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-storage.git",
@@ -58,6 +83,11 @@
             "moduleId": "PMR.UI",
             "registryId": "PMR.UI",
             "displayName": "PMR UI",
+            "summary": "面板注册、分层显示、对象池与编辑器工具。",
+            "descriptionParagraphs": [
+                "PMR UI 通过 Panel Database 资源提供轻量的面板查找，并支持显示、隐藏、层级、排序和过渡流程。",
+                "可选的 UIKit 方案进一步提供模态处理、面板栈、LRU 对象池和更完整的面板生命周期，适合需要结构化 UI 运行时的项目。"
+            ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_UI",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-ui.git",

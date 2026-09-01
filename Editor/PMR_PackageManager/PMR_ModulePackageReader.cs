@@ -33,6 +33,7 @@ namespace PMR.Editor
         public PMR_ModulePackageOwnership LocalOwnership;
         public PMR_ModulePackageAcquisition LocalAcquisition;
         public string ImportGitUrl;
+        public List<string> RegistryDescriptionParagraphs = new List<string>();
         public bool IsRegistryRegistration;
 
         public string ModuleId => Document?.module?.id ?? string.Empty;

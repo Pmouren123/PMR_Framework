@@ -27,6 +27,9 @@ namespace PMR.Editor
         private GUIStyle headerSubTitleStyle;
         private GUIStyle sectionTitleStyle;
         private GUIStyle chipStyle;
+        private readonly Queue<PackageQueueOperation> packageQueue = new Queue<PackageQueueOperation>();
+        private bool packageQueueRunning;
+        private bool packageQueueRefreshPending;
 
         [MenuItem(PMR_Text.MenuPackageManager)]
         private static void OpenChinese()
@@ -51,8 +54,18 @@ namespace PMR.Editor
             }
         }
 
+        protected override void OnDisable()
+        {
+            packageQueue.Clear();
+            packageQueueRunning = false;
+            packageQueueRefreshPending = false;
+            base.OnDisable();
+        }
+
         protected override bool ShowPingButton => false;
         protected override bool ShowDeleteButton => false;
+        protected override bool ShowDeleteForMultiSelection => false;
+        protected override bool ShowDefaultContextItemsForMultiSelection => false;
 
         protected override bool CanDeleteItem(PMR_ModulePackageInfo item)
         {
@@ -161,13 +174,16 @@ namespace PMR.Editor
             if (GUILayout.Button(PMR_Text.PackageManagerSync, EditorStyles.toolbarButton, GUILayout.Width(54f)))
                 SyncCatalog(true);
 
-            PMR_ModulePackageInfo item = node != null && !node.IsGroup ? node.Value : null;
-            using (new EditorGUI.DisabledScope(!CanLocateConfig(item)))
+            if (SelectedNodes.Count <= 1)
             {
-                GUIContent locateContent = EditorGUIUtility.IconContent("d_Search Icon");
-                locateContent.tooltip = PMR_Text.PackageManagerLocate;
-                if (GUILayout.Button(locateContent, EditorStyles.toolbarButton, GUILayout.Width(26f)))
-                    RevealConfig(item);
+                PMR_ModulePackageInfo item = node != null && !node.IsGroup ? node.Value : null;
+                using (new EditorGUI.DisabledScope(!CanLocateConfig(item)))
+                {
+                    GUIContent locateContent = EditorGUIUtility.IconContent("d_Search Icon");
+                    locateContent.tooltip = PMR_Text.PackageManagerLocate;
+                    if (GUILayout.Button(locateContent, EditorStyles.toolbarButton, GUILayout.Width(26f)))
+                        RevealConfig(item);
+                }
             }
         }
 
@@ -216,6 +232,35 @@ namespace PMR.Editor
             PMR_ModulePackageInfo item = node?.Value;
             if (item == null) return;
 
+            IReadOnlyList<PMR_SearchTreeNode<PMR_ModulePackageInfo>> selectedNodes = SelectedNodes;
+            List<PMR_ModulePackageInfo> selectedItems = GetSelectedPackageItems(selectedNodes);
+            bool hasMultiple = selectedNodes.Count > 1;
+
+            if (hasMultiple)
+            {
+                List<PMR_ModulePackageInfo> cloneItems = GetQuickCloneItems(selectedItems);
+                if (cloneItems.Count > 0)
+                    menu.AddItem(new GUIContent(PMR_Text.PackageManagerQuickClone), false,
+                        () => QueueQuickClone(cloneItems));
+                else
+                    menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerQuickClone));
+
+                List<PMR_ModulePackageInfo> pullItems = GetPullItems(selectedItems);
+                if (pullItems.Count > 0)
+                    menu.AddItem(new GUIContent(PMR_Text.PackageManagerPullGit), false,
+                        () => QueuePullGit(pullItems));
+                else
+                    menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerPullGit));
+
+                List<PMR_ModulePackageInfo> deleteItems = GetDeletableItems(selectedItems);
+                if (deleteItems.Count > 0)
+                    menu.AddItem(new GUIContent(PMR_Text.PackageManagerDeleteLocal), false,
+                        () => QueueDelete(deleteItems));
+                else
+                    menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerDeleteLocal));
+                return;
+            }
+
             menu.AddItem(new GUIContent(PMR_Text.PackageManagerCopyModuleId), false,
                 () => EditorGUIUtility.systemCopyBuffer = item.ModuleId);
             menu.AddItem(new GUIContent(PMR_Text.PackageManagerCopyConfigPath), false,
@@ -250,7 +295,12 @@ namespace PMR.Editor
                 return;
 
             List<PMR_ModuleJsonImageReference> images = info.images;
+            List<string> registryParagraphs = item.IsRegistryRegistration
+                ? item.RegistryDescriptionParagraphs
+                : null;
+            bool hasRegistryParagraphs = registryParagraphs != null && registryParagraphs.Count > 0;
             bool hasText = !string.IsNullOrWhiteSpace(info.summary) ||
+                           hasRegistryParagraphs ||
                            !string.IsNullOrWhiteSpace(info.description) ||
                            !string.IsNullOrWhiteSpace(info.documentationUrl);
             bool hasImages = images != null && images.Count > 0;
@@ -262,7 +312,9 @@ namespace PMR.Editor
             if (!string.IsNullOrWhiteSpace(info.summary))
                 EditorGUILayout.LabelField(info.summary, EditorStyles.boldLabel);
 
-            if (!string.IsNullOrWhiteSpace(info.description))
+            if (hasRegistryParagraphs)
+                DrawDescriptionParagraphs(registryParagraphs);
+            else if (!string.IsNullOrWhiteSpace(info.description))
                 EditorGUILayout.HelpBox(info.description, MessageType.None);
 
             if (!string.IsNullOrWhiteSpace(info.documentationUrl))
@@ -276,6 +328,17 @@ namespace PMR.Editor
             }
 
             DrawPackageImages(item, images);
+        }
+
+        private static void DrawDescriptionParagraphs(IReadOnlyList<string> paragraphs)
+        {
+            for (int i = 0; i < paragraphs.Count; i++)
+            {
+                string paragraph = paragraphs[i];
+                if (string.IsNullOrWhiteSpace(paragraph)) continue;
+                if (i > 0) EditorGUILayout.Space(4f);
+                EditorGUILayout.LabelField(paragraph, EditorStyles.wordWrappedLabel);
+            }
         }
 
         private void DrawPackageImages(PMR_ModulePackageInfo item, List<PMR_ModuleJsonImageReference> images)
@@ -554,6 +617,291 @@ namespace PMR.Editor
                 return;
 
             RunImport(overwrite => PMR_ModulePackageImporter.ImportFromGit(gitUrl, overwrite));
+        }
+
+        private List<PMR_ModulePackageInfo> GetSelectedPackageItems(
+            IReadOnlyList<PMR_SearchTreeNode<PMR_ModulePackageInfo>> nodes)
+        {
+            var result = new List<PMR_ModulePackageInfo>();
+            if (nodes == null) return result;
+
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                PMR_SearchTreeNode<PMR_ModulePackageInfo> node = nodes[i];
+                if (node == null || node.IsGroup || node.Value == null) continue;
+                if (!result.Contains(node.Value)) result.Add(node.Value);
+            }
+
+            return result;
+        }
+
+        private void QueueQuickClone(IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            if (items == null) return;
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                if (item == null || !item.IsRegistryRegistration) continue;
+                string gitUrl = GetCloneGitUrl(item);
+                if (!string.IsNullOrWhiteSpace(gitUrl))
+                    packageQueue.Enqueue(PackageQueueOperation.Clone(gitUrl, item));
+            }
+
+            StartPackageQueue();
+        }
+
+        private void QueuePullGit(IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            if (items == null) return;
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                if (item != null && item.Source != null && item.Source.IsOfficial &&
+                    !string.IsNullOrWhiteSpace(item.GitPath))
+                {
+                    packageQueue.Enqueue(PackageQueueOperation.Pull(item));
+                }
+            }
+
+            StartPackageQueue();
+        }
+
+        private void QueueDelete(IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            if (items == null) return;
+            List<PMR_ModulePackageInfo> deletable = GetDeletableItems(items);
+
+            if (deletable.Count == 0) return;
+            string message = PMR_Text.PackageManagerDeleteLocalConfirmPrefix +
+                             string.Join(Environment.NewLine, GetPackageLabels(deletable).ToArray());
+            if (!EditorUtility.DisplayDialog(
+                    PMR_Text.PackageManagerDeleteLocalTitle,
+                    message,
+                    PMR_Text.PackageManagerDeleteLocal,
+                    PMR_Text.PackageManagerCancel))
+            {
+                return;
+            }
+
+            for (int i = 0; i < deletable.Count; i++)
+                packageQueue.Enqueue(PackageQueueOperation.Delete(deletable[i]));
+            StartPackageQueue();
+        }
+
+        private static List<PMR_ModulePackageInfo> GetQuickCloneItems(
+            IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            var result = new List<PMR_ModulePackageInfo>();
+            if (items == null) return result;
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                if (item != null && item.IsRegistryRegistration && !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
+                    result.Add(item);
+            }
+            return result;
+        }
+
+        private static List<PMR_ModulePackageInfo> GetPullItems(
+            IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            var result = new List<PMR_ModulePackageInfo>();
+            if (items == null) return result;
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                if (item != null && item.Source != null && item.Source.IsOfficial &&
+                    !string.IsNullOrWhiteSpace(item.GitPath))
+                {
+                    result.Add(item);
+                }
+            }
+            return result;
+        }
+
+        private List<PMR_ModulePackageInfo> GetDeletableItems(
+            IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            var result = new List<PMR_ModulePackageInfo>();
+            if (items == null) return result;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (CanDeleteItem(items[i])) result.Add(items[i]);
+            }
+            return result;
+        }
+
+        private static List<string> GetPackageLabels(IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            var labels = new List<string>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                labels.Add(string.IsNullOrWhiteSpace(item.DisplayName) ? item.ModuleId : item.DisplayName);
+            }
+
+            return labels;
+        }
+
+        private void StartPackageQueue()
+        {
+            if (packageQueueRunning || packageQueue.Count == 0)
+                return;
+
+            packageQueueRunning = true;
+            packageQueueRefreshPending = false;
+            EditorApplication.delayCall += ProcessNextPackageQueueOperation;
+        }
+
+        private void ProcessNextPackageQueueOperation()
+        {
+            if (this == null) return;
+            if (packageQueue.Count == 0)
+            {
+                FinishPackageQueue();
+                return;
+            }
+
+            PackageQueueOperation operation = packageQueue.Dequeue();
+            switch (operation.Kind)
+            {
+                case PackageQueueOperationKind.Delete:
+                    ProcessQueuedDelete(operation.Item);
+                    EditorApplication.delayCall += ProcessNextPackageQueueOperation;
+                    break;
+                case PackageQueueOperationKind.Clone:
+                    ProcessQueuedClone(operation);
+                    break;
+                case PackageQueueOperationKind.Pull:
+                    ProcessQueuedPull(operation.Item);
+                    EditorApplication.delayCall += ProcessNextPackageQueueOperation;
+                    break;
+            }
+        }
+
+        private void ProcessQueuedDelete(PMR_ModulePackageInfo item)
+        {
+            if (item == null || !CanDeleteItem(item)) return;
+            string deletePath = item.WorkspacePath;
+            bool deleted = !string.IsNullOrWhiteSpace(deletePath) && AssetDatabase.DeleteAsset(deletePath);
+            if (!deleted && !string.IsNullOrWhiteSpace(item.ConfigPath))
+                deleted = AssetDatabase.DeleteAsset(item.ConfigPath);
+
+            if (!deleted)
+            {
+                operationStatus = PMR_Text.PackageManagerDeleteLocalFailedPrefix +
+                                  (item.DisplayName ?? item.ModuleId);
+                Debug.LogWarning(operationStatus);
+                return;
+            }
+
+            PMR_ModulePackageImportOriginStore.Remove(deletePath);
+            packageQueueRefreshPending = true;
+            operationStatus = PMR_Text.PackageManagerDeleteLocalSuccessPrefix +
+                              (item.DisplayName ?? item.ModuleId);
+        }
+
+        private void ProcessQueuedClone(PackageQueueOperation operation)
+        {
+            PMR_ModulePackageImportResult result = PMR_ModulePackageImporter.ImportFromGit(
+                operation.GitUrl, false);
+            if (result.RequiresOverwrite)
+            {
+                string conflicts = string.Join(Environment.NewLine, result.ConflictingWorkspacePaths.ToArray());
+                bool overwrite = EditorUtility.DisplayDialog(
+                    PMR_Text.PackageManagerImportOverwriteTitle,
+                    PMR_Text.PackageManagerImportOverwriteMessage + Environment.NewLine + conflicts,
+                    PMR_Text.PackageManagerImportOverwrite,
+                    PMR_Text.PackageManagerCancel);
+                if (overwrite)
+                    result = PMR_ModulePackageImporter.ImportFromGit(operation.GitUrl, true);
+            }
+
+            if (!result.Succeeded)
+            {
+                string detail = string.IsNullOrWhiteSpace(result.GitOutput)
+                    ? result.Error
+                    : result.Error + Environment.NewLine + result.GitOutput;
+                operationStatus = PMR_Text.PackageManagerImportFailedPrefix + detail;
+                Debug.LogWarning(operationStatus);
+            }
+            else
+            {
+                packageQueueRefreshPending = true;
+                operationStatus = PMR_Text.PackageManagerQuickClone + ": " + operation.GitUrl;
+            }
+
+            EditorApplication.delayCall += ProcessNextPackageQueueOperation;
+        }
+
+        private void ProcessQueuedPull(PMR_ModulePackageInfo item)
+        {
+            if (item == null) return;
+            var source = new PMR_ModulePackageSourceStore.GitSource
+            {
+                gitUrl = item.GitPath,
+                cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(item.GitPath)
+            };
+
+            if (!PMR_ModulePackageGit.PullOrClone(source, out string output))
+            {
+                operationStatus = PMR_Text.PackageManagerPullGitFailedPrefix + Environment.NewLine + output;
+                Debug.LogWarning(operationStatus);
+                return;
+            }
+
+            packageQueueRefreshPending = true;
+            operationStatus = PMR_Text.PackageManagerPullGitSuccessPrefix + item.GitPath;
+        }
+
+        private void FinishPackageQueue()
+        {
+            packageQueueRunning = false;
+            if (packageQueueRefreshPending)
+            {
+                packageQueueRefreshPending = false;
+                AssetDatabase.SaveAssets();
+                PMR_ModuleCatalogStore.SyncFromCurrentProject();
+                SessionState.SetBool(PendingImportSyncKey, true);
+                AssetDatabase.Refresh();
+            }
+
+            ReloadTree();
+            Repaint();
+        }
+
+        private enum PackageQueueOperationKind
+        {
+            Delete,
+            Clone,
+            Pull
+        }
+
+        private sealed class PackageQueueOperation
+        {
+            public PackageQueueOperationKind Kind;
+            public PMR_ModulePackageInfo Item;
+            public string GitUrl;
+
+            public static PackageQueueOperation Delete(PMR_ModulePackageInfo item)
+            {
+                return new PackageQueueOperation { Kind = PackageQueueOperationKind.Delete, Item = item };
+            }
+
+            public static PackageQueueOperation Clone(string gitUrl, PMR_ModulePackageInfo item)
+            {
+                return new PackageQueueOperation
+                {
+                    Kind = PackageQueueOperationKind.Clone,
+                    Item = item,
+                    GitUrl = gitUrl
+                };
+            }
+
+            public static PackageQueueOperation Pull(PMR_ModulePackageInfo item)
+            {
+                return new PackageQueueOperation { Kind = PackageQueueOperationKind.Pull, Item = item };
+            }
         }
 
         private static string GetCloneGitUrl(PMR_ModulePackageInfo item)

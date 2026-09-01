@@ -272,12 +272,14 @@ GameEvents.GoldChanged.UnRegister(OnGoldChanged);
 
 包管理器区分两类数据：
 
-- **官方注册项**来自内置注册表，描述模块身份、本地候选路径和 Git 来源；显示在列表中不代表已经安装。
+- **官方注册项**来自内置注册表，描述模块身份、本地候选路径、Git 来源和分段详情；包管理器直接引用注册项的 `descriptionParagraphs` 逐段显示，列表中出现不代表已经安装。旧的单字符串 `description` 仍可作为兼容回退。
 - **本地模块实例**来自 `Modules/` 直属子目录中的 `PMR.<Name>Module.json`；包管理器可从官方 Git、其他 Git 地址或磁盘目录导入完整工作区。
 
 导入后，包管理器会根据本地模块实例生成 `ProjectSettings/PMRModuleCatalog.json`。这个目录文件是派生数据，不应手工维护。模块 JSON 的 `enabled` 是包目录元数据；一个模块是否参与运行时，由其程序集是否存在、是否被加载以及是否执行显式 Runtime 注册决定。
 
 AI 自动化通过 `PMR_ModulePackageAI.Execute(json)` 查询和操作包管理器。它提供 `status/list/get/sync/install/import/uninstall`，所有写操作都需要显式确认；卸载还会校验导入来源与工作区路径。完整契约见 [pmr-package-ai Skill](Skills/pmr-package-ai/SKILL.md)。
+
+包管理器窗口支持多选删除、快速克隆和拉取 Git；这些操作按选择顺序进入串行队列，队列完成后统一刷新 AssetDatabase 和模块目录。
 
 ## 组件配置
 

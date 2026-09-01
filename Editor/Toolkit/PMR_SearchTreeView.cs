@@ -50,6 +50,21 @@ namespace PMR.Editor
             return node;
         }
 
+        public List<PMR_SearchTreeNode<T>> GetSelectedNodes()
+        {
+            var result = new List<PMR_SearchTreeNode<T>>();
+            IList<int> selectedIds = GetSelection();
+            if (selectedIds == null) return result;
+
+            for (int i = 0; i < selectedIds.Count; i++)
+            {
+                PMR_SearchTreeNode<T> node = GetNode(selectedIds[i]);
+                if (node != null) result.Add(node);
+            }
+
+            return result;
+        }
+
         public int FindId(T value)
         {
             if (ReferenceEquals(value, null)) return 0;
@@ -109,7 +124,22 @@ namespace PMR.Editor
 
         protected override void ContextClickedItem(int id)
         {
-            SetSelection(new[] { id }, TreeViewSelectionOptions.FireSelectionChanged);
+            IList<int> selected = GetSelection();
+            bool alreadySelected = false;
+            if (selected != null)
+            {
+                for (int i = 0; i < selected.Count; i++)
+                {
+                    if (selected[i] == id)
+                    {
+                        alreadySelected = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!alreadySelected)
+                SetSelection(new[] { id }, TreeViewSelectionOptions.FireSelectionChanged);
             NodeContextClicked?.Invoke(GetNode(id));
         }
 
@@ -147,7 +177,7 @@ namespace PMR.Editor
 
         protected override bool CanMultiSelect(PMRTreeViewItem item)
         {
-            return false;
+            return true;
         }
 
         private PMRTreeViewItem BuildItem(PMR_SearchTreeNode<T> node, int depth, string path)
