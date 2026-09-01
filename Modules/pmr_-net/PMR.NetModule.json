@@ -1,0 +1,30 @@
+{
+    "protocol": "com.pmr.framework.module",
+    "protocolVersion": "1.2.0",
+    "module": {
+        "id": "PMR.Net",
+        "registryId": "PMR.Net",
+        "packageName": "",
+        "displayName": "PMR Net",
+        "enabled": true,
+        "version": "",
+        "gitPath": "",
+        "scope": "Global",
+        "codeType": "PMR.PMR_NetMgr",
+        "codeAssembly": "PMRFramework"
+    },
+    "packageManager": {
+        "summary": "HTTP 与 WebSocket 网络模块。",
+        "description": "注册 PMR_NetMgr，负责请求构建、响应处理和 WebSocket 协调。",
+        "documentationUrl": "",
+        "images": []
+    },
+    "dependencies": [],
+    "tags": [],
+    "unity": {
+        "assetGuid": "",
+        "assetPath": ""
+    },
+    "payloadFormat": "UnityJsonUtility",
+    "payload": "{}"
+}
