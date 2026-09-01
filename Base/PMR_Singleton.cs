@@ -1,5 +1,3 @@
-using System;
-
 namespace PMR_Base
 {
     /// <summary>
@@ -7,7 +5,7 @@ namespace PMR_Base
     /// 使用反射调用私有构造函数，确保无法从外部直接 new 实例。
     /// </summary>
     /// <typeparam name="T">单例类型，必须为 class</typeparam>
-    public class PMR_Singleton<T> where T : class
+    public class PMR_Singleton<T> where T : class, new()
     {
         private static T _instance;
         private static readonly object _lock = new object();
@@ -26,7 +24,7 @@ namespace PMR_Base
                         if (_instance == null)
                         {
                             // 使用反射创建实例，允许调用私有构造器
-                            _instance = (T)Activator.CreateInstance(typeof(T), true);
+                            _instance = new T();
                         }
                     }
                 }
@@ -44,7 +42,7 @@ namespace PMR_Base
                 if (_instance != null)
                 {
                     // 若实例实现了 IDisposable，则调用 Dispose
-                    if (_instance is IDisposable disposable)
+                    if (_instance is System.IDisposable disposable)
                     {
                         disposable.Dispose();
                     }

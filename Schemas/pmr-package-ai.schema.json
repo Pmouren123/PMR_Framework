@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pmr-framework.dev/schemas/pmr-package-ai.schema.json",
+  "title": "PMR Module Package AI Request",
+  "type": "object",
+  "required": [
+    "action"
+  ],
+  "properties": {
+    "protocol": {
+      "const": "com.pmr.framework.package-ai"
+    },
+    "action": {
+      "enum": [
+        "status",
+        "list",
+        "get",
+        "sync",
+        "install",
+        "import",
+        "uninstall"
+      ]
+    },
+    "scope": {
+      "enum": [
+        "all",
+        "official",
+        "local",
+        "custom"
+      ]
+    },
+    "query": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "enum": [
+        "disk",
+        "git"
+      ]
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "gitUrl": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspacePath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confirm": {
+      "type": "boolean",
+      "default": false
+    },
+    "overwrite": {
+      "type": "boolean",
+      "default": false
+    },
+    "pretty": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": [
+              "get",
+              "install",
+              "uninstall"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "import"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "source"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "import"
+          },
+          "source": {
+            "const": "disk"
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "then": {
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "import"
+          },
+          "source": {
+            "const": "git"
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "then": {
+        "required": [
+          "gitUrl"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "uninstall"
+          },
+          "confirm": {
+            "const": true
+          }
+        },
+        "required": [
+          "confirm"
+        ]
+      },
+      "then": {
+        "required": [
+          "workspacePath"
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace PMR_Model
 {
-    public abstract class PMR_BaseModel : IModel, System.IDisposable
+    public abstract class PMR_BaseModel : IModel, IPMR_ModelLifecycle
     {
         private readonly Dictionary<string, object> dataStore = new Dictionary<string, object>();
 
@@ -13,12 +13,7 @@ namespace PMR_Model
         /// <summary>存储键 (默认类型名)</summary>
         protected virtual string StorageKey => GetType().Name;
 
-        protected PMR_BaseModel()
-        {
-            PMR_ModelMgr.Instance.RegisterModel(GetType(), this);
-        }
-
-        public void InitModel()
+        void IPMR_ModelLifecycle.InitModel()
         {
             if (IsInitialized) return;
 
@@ -26,7 +21,7 @@ namespace PMR_Model
             IsInitialized = true;
         }
 
-        public void DisposeModel()
+        void IPMR_ModelLifecycle.DisposeModel()
         {
             if (!IsInitialized) return;
 
@@ -37,11 +32,6 @@ namespace PMR_Model
 
         protected virtual void OnInitModel() { }
         protected virtual void OnDisposeModel() { }
-
-        public void Dispose()
-        {
-            DisposeModel();
-        }
 
         #region 存储
 
@@ -78,7 +68,8 @@ namespace PMR_Model
             }
 
             // 反射复制字段值
-            CopyFieldsFrom(loadedData);
+            if (!ApplyLoadedState(loadedData))
+                return false;
             OnLoadComplete();
             return true;
         }
@@ -86,21 +77,20 @@ namespace PMR_Model
         /// <summary>加载完成后回调</summary>
         protected virtual void OnLoadComplete() { }
 
-        private void CopyFieldsFrom(object source)
+        protected virtual bool ApplyLoadedState(object source)
         {
-            var type = GetType();
-            var fields = type.GetFields(System.Reflection.BindingFlags.Public |
-                System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Instance |
-                System.Reflection.BindingFlags.DeclaredOnly);
+            if (PMR_RuntimeRegistry.TryCopyModel(this, source))
+                return true;
 
-            foreach (var f in fields)
+            try
             {
-                try
-                {
-                    f.SetValue(this, f.GetValue(source));
-                }
-                catch { }
+                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(source), this);
+                return true;
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogWarning($"[PMR_Model] Failed to apply loaded state: {exception.Message}");
+                return false;
             }
         }
 

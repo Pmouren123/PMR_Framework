@@ -7,72 +7,26 @@ Read the matching source before changing a module. This map is for routing, not 
 | Concern | Entry points | Source |
 | --- | --- | --- |
 | Framework bootstrap and scenes | `PMR_Framework` | `Core/PMR_Framework.cs` |
-| Service discovery and DI | `PMR_ServiceContainer`, `[PMR_Service]`, `[PMR_Inject]` | `Core/PMR_FrameworkTags.cs` |
+| Explicit services and DI | `PMR_ServiceContainer`, `PMR_RuntimeRegistry.RegisterService/RegisterInjector` | `Core/PMR_FrameworkTags.cs`, `Core/PMR_RuntimeRegistry.cs` |
 | System registry and ticks | `PMR_SystemMgr`, `PMR_BaseSystem` | `Core/PMR_SystemMgr.cs`, `Base/PMR_BaseSystem.cs` |
 | Model registry and persistence hooks | `PMR_ModelMgr`, `PMR_BaseModel` | `Core/PMR_ModelMgr.cs`, `Base/PMR_BaseModel.cs` |
 | Events | `PMR_Event`, `PMR_Event<T>` | `Base/PMR_Event.cs` |
 
-## UI
+## Optional Modules
 
-Sources are under `Modules/PMR_UI`.
+Installed modules own their implementation guidance. Load the matching Skill instead of expanding module details here:
 
-- `PMR_UIMgr`: lightweight registry, lookup, visibility, fades, and overlay Canvas. It is auto-created as a Global System when its type is loaded.
-- `PMR_UIKitMgr`: layered canvases, stack, modal mask, transitions, and panel pooling. It is also a concrete auto-created Global System.
-- `PMR_BasePanel`: lifecycle contract for UIKit panels.
-- `PMR_Panel` and `PMR_PanelEntry`: ScriptableObject registry assigned directly to a UI manager component. Editor tools locate the database directly.
-- `PMR_UIPanel`: panel metadata and fade settings.
-- Editor folder: panel registry, locator, sorting, and UIKit configuration tools.
-- `PMR_UIAI.Execute(json)`: editor-only structured AI bridge for panel discovery, validation, and safe registry mutations. See the `pmr-ui-ai` Skill for its contract.
+| Module | Skill |
+| --- | --- |
+| Audio | [pmr-audio](../../../Modules/pmr_-audio/Skills/pmr-audio/SKILL.md) |
+| Excel | [pmr-excel](../../../Modules/pmr_-excel/Skills/pmr-excel/SKILL.md) |
+| LocalNet | [pmr-local-net](../../../Modules/pmr_-local-net/Skills/pmr-local-net/SKILL.md) |
+| Net | [pmr-net](../../../Modules/pmr_-net/Skills/pmr-net/SKILL.md) |
+| Storage | [pmr-storage](../../../Modules/pmr_-storage/Skills/pmr-storage/SKILL.md) |
+| UI | [pmr-ui](../../../Modules/pmr_-ui/Skills/pmr-ui/SKILL.md) |
+| UI structured automation | [pmr-ui-ai](../../../Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md) |
 
-Search both manager names before modifying shared panel resources.
-
-## Audio
-
-Sources are under `Modules/pmr_-audio/Runtime`. Audio-only editor tools, including `PMR_AudioConfigPanel`, belong under `Modules/pmr_-audio/Editor` and compile in `PMRAudioEditor`; core `PMRFrameworkEditor` code must not reference Audio runtime types so removing the optional module removes both sides of the dependency.
-
-- `PMR_AudioMgr`: BGM/SFX playback and agents.
-- `PMR_AudioAgent`: pooled playback component.
-- `PMR_AudioConfig`: audio asset/configuration database serialized directly on `PMR_AudioMgr`.
-
-Check the manager component's serialized configuration, pooling, and cross-scene ownership. An auto-created manager has no Audio Config unless one is assigned through a pre-placed component.
-
-## Storage
-
-Sources are under `Modules/PMR_Storage/Runtime`.
-
-- `PMR_StorageMgr`: provider selection and facade.
-- `IPMR_StorageProvider`: custom backend contract.
-- `PMR_Storage_Json`, `PMR_Storage_Binary`, `PMR_Storage_PlayerPrefs`: built-in backends.
-- `StorageBackend`: backend selector.
-
-Storage paths default to `Application.persistentDataPath/PMR_Saves` unless overridden.
-The manager does not select a default Provider during initialization. Call `SwitchProvider` or `SetProvider` before using overloads without an explicit `StorageBackend`; explicit-backend overloads create and cache their Provider. Binary currently uses `BinaryFormatter` and must not read untrusted data. PlayerPrefs `ClearAll` calls application-wide `PlayerPrefs.DeleteAll`.
-
-## Server Network
-
-Sources are under `Modules/PMR_Net/Runtime`.
-
-- `PMR_NetMgr`: request and WebSocket coordination.
-- `PMR_WebSocketClient`: WebSocket transport.
-- `PMR_NetEventTypes`: event payload definitions.
-
-This module is included when its runtime assembly/type is available; it is distinct from LAN multiplayer.
-
-## LocalNet and Synchronization
-
-Sources are under `Modules/PMR_LocalNet/Runtime`.
-
-- `PMR_LocalNetMgr`: host/client lifecycle and message routing.
-- `PMR_NetworkSync`: network identity, spawn, SyncVar, RPC, and interest flow.
-- `PMR_NetMonoBehaviour`, `PMR_NetworkIdentity`: synchronized behavior and identity.
-- `SyncList<T>`, `SyncDict<TKey, TValue>`: synchronized collections.
-- `PMR_NetAnimator`, `PMR_SyncRigidbody`, `PMR_SyncRigidbody2D`, `PMR_TimeSync`: component synchronization.
-- `Transport/ITransport` with TCP, UDP, KCP, and WebSocket implementations. The WebSocket transport currently supports Client only; its Host path is a placeholder.
-- `Room/*` and `PMR_LanDiscovery`: room lifecycle and LAN discovery.
-- `Optimize/*`: batching, compression, and byte pooling.
-
-Inspect authority, host/client branches, message IDs, serialization, and cleanup together. Network changes normally require two-process PlayMode verification.
-Prefer explicit shared message IDs and avoid NetworkSync IDs `10-14` plus framework control IDs `0xFFF0-0xFFFE`. `PMR_NetSerializer` is not the Unity/Storage contract: network DTOs should be `[Serializable]` roots with tested public instance fields, and scalar RPC arguments or synchronized scalar collection elements require explicit round-trip verification.
+The core contract is that loaded concrete `PMR_BaseSystem` types participate in framework discovery. Module JSON is Editor package metadata, not runtime enablement. Pre-place a module System before framework initialization when it needs serialized assets or non-default settings.
 
 ## Infrastructure
 
@@ -98,10 +52,8 @@ Prefer explicit shared message IDs and avoid NetworkSync IDs `10-14` plus framew
 - `Editor/PMR_SystemRegister.cs`: runtime System diagnostics.
 - `Editor/PMR_EventRegister.cs`: event diagnostics.
 - `Editor/PMR_FrameworkMenu.cs`: framework entrance creation.
-- `Modules/PMR_Excel` is an official editor-only module. `PMR.ExcelModule.json` identifies `PMR.Editor.PMR_ExcelReader` from `PMRExcelEditor` as its representative code type. Its Editor tools provide bidirectional ScriptableObject/Excel conversion: `PMR_SOToExcelPanel` exports one or more SO assets into one Sheet per SO; column A uses indented `$SO/$CLASS/$LIST/$ITEM/$TEMPLATE` domains. `PMR_ExcelToSOPanel` imports the Sheet whose `$SO` path matches the existing asset; `PMR_SOExcelReflection` owns this mapping contract.
-- `Modules/PMR_UI/Editor`: panel and sorting tools.
 
-When adding a runtime module, put runtime Systems and services under its Runtime assembly and place serialized runtime configuration on the consuming component or asset. Keep package metadata in an adjacent `PMR.<Name>Module.json` using the `com.pmr.framework.module` protocol; `codeType` should identify a representative type so the package manager can detect installed code. The schema lives at `Schemas/pmr-module-config.schema.json`.
+When adding a runtime module, put runtime Systems and services under its `Runtime` directory and place serialized runtime configuration on the consuming component or asset. Add a dedicated runtime assembly only when the dependency boundary requires one. Keep package metadata in an adjacent `PMR.<Name>Module.json` using the `com.pmr.framework.module` protocol; `codeType` should identify a representative type so the package manager can detect installed code. The schema lives at `Schemas/pmr-module-config.schema.json`.
 
 The module creator exposes the commonly edited JSON fields: module and registry IDs, package name, display name, enabled state, version, Git path, scope, ownership, code type/assembly, summary, description, documentation URL, dependencies, tags, and package-manager images. Its options APIs are `GenerateModuleWithOptions` and `BuildModuleJsonWithOptions`; the older string-based overloads remain available without `null` overload ambiguity.
 

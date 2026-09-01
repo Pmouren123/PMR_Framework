@@ -52,6 +52,44 @@ namespace PMR
             return systemManager.TryGetSystem(PMR_RegistrationScope.Scene, gameObject.scene.name, out system);
         }
 
+        public T GetModel<T>() where T : class
+        {
+            return CanAccessModels()
+                ? framework.ModelMgr.GetModel<T>(PMR_RegistrationScope.Scene, gameObject.scene.name)
+                : null;
+        }
+
+        public bool TryGetModel<T>(out T model) where T : class
+        {
+            if (!CanAccessModels())
+            {
+                model = null;
+                return false;
+            }
+
+            return framework.ModelMgr.TryGetModel(
+                PMR_RegistrationScope.Scene, gameObject.scene.name, out model);
+        }
+
+        public T GetOrCreateModel<T>() where T : class
+        {
+            if (!CanAccessModels())
+            {
+                Debug.LogWarning(
+                    $"[PMR_SceneRuntime] Scene '{gameObject.scene.name}' is not ready to own Models.", this);
+                return null;
+            }
+
+            return framework.ModelMgr.GetOrCreateModel<T>(
+                PMR_RegistrationScope.Scene, gameObject.scene.name);
+        }
+
+        public bool DestroyModel<T>() where T : class
+        {
+            return CanAccessModels() && framework.ModelMgr.DestroyModel<T>(
+                PMR_RegistrationScope.Scene, gameObject.scene.name);
+        }
+
         public static PMR_SceneRuntime GetRuntime(Scene scene)
         {
             return scene.IsValid() && runtimesByScene.TryGetValue(scene.handle, out PMR_SceneRuntime runtime)
@@ -114,7 +152,7 @@ namespace PMR
 
             using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, gameObject.scene.name, services))
             {
-                services.RegisterAttributedServices(PMR_RegistrationScope.Scene, gameObject.scene.name);
+                PMR_RuntimeRegistry.ApplyServices(services, PMR_RegistrationScope.Scene);
 
                 ownedSystems.Clear();
                 CollectSceneSystems(gameObject.scene, ownedSystems);
@@ -122,14 +160,15 @@ namespace PMR
                 {
                     PMR_BaseSystem system = ownedSystems[i];
                     if (system == null) continue;
-                    if (PMR_FrameworkTagUtility.TryGetSystemScope(system.GetType(), out PMR_RegistrationScope taggedScope) &&
-                        taggedScope == PMR_RegistrationScope.Global)
+                    if (PMR_RuntimeRegistry.TryGetSystemDefaults(
+                            system, out PMR_RegistrationScope registeredScope, out _) &&
+                        registeredScope == PMR_RegistrationScope.Global)
                     {
                         continue;
                     }
 
                     systemManager.RegisterSystem(system, PMR_RegistrationScope.Scene, gameObject.scene.name);
-                    services.RegisterAttributedInstance(system, PMR_RegistrationScope.Scene, gameObject.scene.name);
+                    PMR_RuntimeRegistry.ApplySystemBinding(services, system);
                     services.Inject(system);
                     if (initializeSystemsOnEnter && !system.IsInitialized)
                         system.InitSystem(false);
@@ -189,6 +228,11 @@ namespace PMR
         protected virtual void OnDestroy()
         {
             ExitFromGlobalRuntime(false);
+        }
+
+        private bool CanAccessModels()
+        {
+            return framework != null && framework.ModelMgr != null && services != null;
         }
 
         private void CollectSceneSystems(Scene scene, ICollection<PMR_BaseSystem> result)

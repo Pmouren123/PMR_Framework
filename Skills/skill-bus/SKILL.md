@@ -13,6 +13,7 @@ This Skill is a router, not a framework manual. Keep routing cheap and load doma
 2. Read [references/catalog.md](references/catalog.md).
 3. Match the request against catalog triggers and exclusions.
 4. Load the smallest set of matching `SKILL.md` files. One domain Skill is the normal case.
+   Module-owned Skills may live below `Modules/<module>/Skills`; use the catalog entry path exactly.
 5. If no Skill matches, inspect source directly. Do not force an unrelated Skill.
 6. Add `skill-accumulator` only when the user asks to create/manage Skills, or the completed work establishes durable knowledge that makes an existing Skill materially inaccurate or incomplete.
 

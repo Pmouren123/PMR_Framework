@@ -18,9 +18,18 @@ public sealed class PlayerProgressModel : PMR_BaseModel
 }
 ```
 
-Acquire it through `PMR_Framework.GetOrCreateModel<PlayerProgressModel>()`. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
+Acquire a Global instance through `PMR_Framework.GetOrCreateModel<PlayerProgressModel>()`. Acquire Scene state through the owning runtime's `GetOrCreateModel<T>()`; never use direct construction as a managed instance. Destroy explicitly through the same owner when its lifetime should end early, otherwise Scene exit or Framework shutdown performs cleanup. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
 
-Before changing persistence, inspect `PMR_BaseModel.CopyFieldsFrom` and the selected provider. Base-class fields, polymorphism, dictionaries, Unity objects, and schema evolution need explicit verification.
+Register construction metadata for every managed Model before the first Framework `Awake`:
+
+```csharp
+PMR_RuntimeRegistry.RegisterModelFactory<PlayerProgressModel>(
+    () => new PlayerProgressModel());
+```
+
+The registry stores no Model instance and does not choose its owner; the Framework creates and owns a Global or Scene instance according to the `GetOrCreateModel` entry used. Supply the optional `copyState` callback when loaded state needs explicit migration or copying; otherwise `PMR_BaseModel` falls back to a `JsonUtility` overwrite of the existing managed instance.
+
+Before changing persistence, inspect `PMR_BaseModel.ApplyLoadedState` and the selected provider. Base-class fields, polymorphism, dictionaries, Unity objects, and schema evolution need explicit verification.
 
 ## Add a System
 
@@ -51,8 +60,8 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 Choose ownership deliberately:
 
 - Scene System: place the component in a scene; it registers in `Awake` and is discovered during framework initialization.
-- Persistent custom System: a concrete non-Scene `PMR_BaseSystem` is auto-created by `PMR_Framework`; pre-place and configure it before framework initialization when it needs serialized references or non-default values.
-- Optional module System: keep it in its module runtime assembly. Runtime inclusion follows assembly/type availability; module JSON is editor package metadata and does not gate initialization.
+- Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` before the first Framework `Awake`. Pre-place and configure it instead when it needs serialized references or non-default values.
+- Optional module System: keep its `BeforeSceneLoad` registration beside the module runtime source. Module JSON is editor package metadata and does not gate initialization.
 
 Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
 
@@ -82,7 +91,7 @@ For `PMR_UIKitMgr`:
 4. Open through `PMR_UIKitMgr.OpenPanel(id, userData, animate)` and close through the manager so stacks, masks, and pooling remain consistent.
 5. Treat `OnInit` as once per instantiated object, `OnOpen`/`OnShow` as repeatable, `OnHide`/`OnClose` as repeatable, and `OnPoolReuse` as state reset.
 
-For `PMR_UIMgr`, inspect `Modules/PMR_UI/Runtime/PMR_UIMgr.cs` and existing consumers; do not mix panel ownership between the two managers.
+For `PMR_UIMgr`, inspect `Modules/pmr_-ui/Runtime/PMR_UIMgr.cs` and existing consumers; do not mix panel ownership between the two managers.
 
 ## Add Persistence
 
@@ -97,7 +106,7 @@ For `PMR_UIMgr`, inspect `Modules/PMR_UI/Runtime/PMR_UIMgr.cs` and existing cons
 Before editing a manager or lifecycle base:
 
 1. Search framework and game consumers for the affected API or type.
-2. Trace initialization, lookup, disposal, scene reload, reflected auto-creation, and Scene-scope paths.
+2. Trace initialization, lookup, disposal, scene reload, explicit registrations, and Scene-scope paths.
 3. Preserve subtype lookup and cache invalidation behavior unless the change explicitly replaces it.
 4. Check duplicate registration and repeated initialization/disposal.
 5. Compile both `PMRFramework` and consuming assemblies; then exercise at least one real project flow.

@@ -75,7 +75,6 @@ namespace PMR
         {
             if (system == null) return;
 
-            bool hadRegistration = registrations.TryGetValue(system, out PMR_SystemRegistrationInfo previousRegistration);
             var registration = new PMR_SystemRegistrationInfo(scope, NormalizeSceneName(scope, sceneName));
             registrations[system] = registration;
 
@@ -85,21 +84,18 @@ namespace PMR
                 systems.Insert(insertIndex, system);
             }
 
-            if (hadRegistration)
-                InvalidateCache(system.GetType(), previousRegistration);
-            InvalidateCache(system.GetType(), registration);
+            InvalidateCache();
         }
 
         public void UnRegisterSystem(ISystem system)
         {
             if (system == null) return;
 
-            PMR_SystemRegistrationInfo registration = GetRegistration(system);
             if (systems.Remove(system))
                 system.DisposeSystem();
 
             registrations.Remove(system);
-            InvalidateCache(system.GetType(), registration);
+            InvalidateCache();
         }
 
         public void UnRegisterSceneSystems(string sceneName, bool notifySceneRuntimeDestroying = true)
@@ -218,7 +214,7 @@ namespace PMR
             var key = new SystemLookupKey(type, scope, NormalizeSceneName(scope, sceneName));
             if (subTypeCache.TryGetValue(key, out ISystem cached) &&
                 cached != null &&
-                type.IsInstanceOfType(cached) &&
+                cached.GetType() == type &&
                 IsRegisteredInScope(cached, key.Scope, key.SceneName))
             {
                 return true;
@@ -226,7 +222,8 @@ namespace PMR
 
             for (int i = 0; i < systems.Count; i++)
             {
-                if (type.IsInstanceOfType(systems[i]) && IsRegisteredInScope(systems[i], key.Scope, key.SceneName))
+                if (systems[i] != null && systems[i].GetType() == type &&
+                    IsRegisteredInScope(systems[i], key.Scope, key.SceneName))
                 {
                     subTypeCache[key] = systems[i];
                     return true;
@@ -259,12 +256,14 @@ namespace PMR
                 PMR_BaseSystem system = sceneSystems[i];
                 if (system == null) continue;
 
-                if (PMR_FrameworkTagUtility.TryGetSystemScope(system.GetType(), out PMR_RegistrationScope taggedScope) &&
-                    taggedScope == PMR_RegistrationScope.Global)
+                bool hasDefaults = PMR_RuntimeRegistry.TryGetSystemDefaults(
+                    system, out PMR_RegistrationScope registeredScope, out _);
+                if (hasDefaults && registeredScope == PMR_RegistrationScope.Global)
                 {
                     RegisterSystem(system, PMR_RegistrationScope.Global, string.Empty);
                 }
-                else if (taggedScope == PMR_RegistrationScope.Scene || PMR_SceneRuntime.IsSceneManaged(system.gameObject.scene))
+                else if ((hasDefaults && registeredScope == PMR_RegistrationScope.Scene) ||
+                         PMR_SceneRuntime.IsSceneManaged(system.gameObject.scene))
                 {
                     RegisterSystem(system, PMR_RegistrationScope.Scene, system.gameObject.scene.name);
                 }
@@ -358,13 +357,14 @@ namespace PMR
 
         private PMR_SystemRegistrationInfo ResolveDefaultRegistration(ISystem system)
         {
-            if (PMR_FrameworkTagUtility.TryGetSystemScope(system.GetType(), out PMR_RegistrationScope taggedScope) &&
-                taggedScope == PMR_RegistrationScope.Global)
+            bool hasDefaults = PMR_RuntimeRegistry.TryGetSystemDefaults(
+                system, out PMR_RegistrationScope registeredScope, out _);
+            if (hasDefaults && registeredScope == PMR_RegistrationScope.Global)
             {
                 return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
             }
 
-            if (taggedScope == PMR_RegistrationScope.Scene && system is Component taggedComponent)
+            if (hasDefaults && registeredScope == PMR_RegistrationScope.Scene && system is Component taggedComponent)
                 return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, taggedComponent.gameObject.scene.name);
 
             if (system is Component component && PMR_SceneRuntime.IsSceneManaged(component.gameObject.scene))
@@ -373,25 +373,9 @@ namespace PMR
             return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
         }
 
-        private void InvalidateCache(System.Type systemType, PMR_SystemRegistrationInfo registration)
+        private void InvalidateCache()
         {
-            if (systemType == null)
-            {
-                subTypeCache.Clear();
-                return;
-            }
-
-            var targets = new List<SystemLookupKey>();
-            foreach (SystemLookupKey key in subTypeCache.Keys)
-            {
-                if (key.Scope != registration.Scope) continue;
-                if (registration.Scope == PMR_RegistrationScope.Scene && key.SceneName != registration.SceneName) continue;
-                if (key.QueryType.IsAssignableFrom(systemType) || systemType.IsAssignableFrom(key.QueryType))
-                    targets.Add(key);
-            }
-
-            for (int i = 0; i < targets.Count; i++)
-                subTypeCache.Remove(targets[i]);
+            subTypeCache.Clear();
         }
 
         private int BinarySearchInsertIndex(int priority)

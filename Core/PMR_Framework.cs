@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using PMR_Base;
 using PMR_System;
 using UnityEngine;
@@ -17,7 +16,7 @@ namespace PMR
         private PMR_SceneRuntime activeSceneRuntime;
         private bool initialized;
 
-        public PMR_ModelMgr ModelMgr => modelMgr;
+        internal PMR_ModelMgr ModelMgr => modelMgr;
         public PMR_SystemMgr SystemMgr => systemMgr;
         public PMR_ServiceContainer Services => services;
         public PMR_SceneRuntime ActiveSceneRuntime => activeSceneRuntime;
@@ -47,9 +46,8 @@ namespace PMR
 
             services = new PMR_ServiceContainer();
             services.RegisterInstance(this);
-            modelMgr = PMR_ModelMgr.Instance;
-            if (modelMgr != null)
-                services.RegisterInstance(modelMgr);
+            modelMgr = new PMR_ModelMgr();
+            services.RegisterInstance(modelMgr);
 
             systemMgr = new PMR_SystemMgr();
             services.RegisterInstance(systemMgr);
@@ -60,7 +58,7 @@ namespace PMR
 
             using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, services))
             {
-                services.RegisterAttributedServices(PMR_RegistrationScope.Global);
+                PMR_RuntimeRegistry.ApplyServices(services, PMR_RegistrationScope.Global);
                 CreateGlobalSystems();
                 InitializeGlobalSystems();
             }
@@ -163,30 +161,58 @@ namespace PMR
 
         public static T GetModel<T>() where T : class
         {
+            return GetModel<T>(PMR_RegistrationScope.Global);
+        }
+
+        public static T GetModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        {
             PMR_Framework framework = Instance;
-            if (framework == null || framework.modelMgr == null)
+            if (!CanAccessModelOwner(framework, scope, sceneName, true))
                 return null;
-            return framework.modelMgr.GetModel<T>();
+            return framework.modelMgr.GetModel<T>(scope, sceneName);
         }
 
         public static bool TryGetModel<T>(out T model) where T : class
         {
+            return TryGetModel(PMR_RegistrationScope.Global, string.Empty, out model);
+        }
+
+        public static bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
+            where T : class
+        {
             PMR_Framework framework = Instance;
-            if (framework == null || framework.modelMgr == null)
+            if (!CanAccessModelOwner(framework, scope, sceneName, false))
             {
                 model = null;
                 return false;
             }
 
-            return framework.modelMgr.TryGetModel(out model);
+            return framework.modelMgr.TryGetModel(scope, sceneName, out model);
         }
 
         public static T GetOrCreateModel<T>() where T : class
         {
+            return GetOrCreateModel<T>(PMR_RegistrationScope.Global);
+        }
+
+        public static T GetOrCreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        {
             PMR_Framework framework = Instance;
-            if (framework == null || framework.modelMgr == null)
+            if (!CanAccessModelOwner(framework, scope, sceneName, true))
                 return null;
-            return framework.modelMgr.GetOrCreateModel<T>();
+            return framework.modelMgr.GetOrCreateModel<T>(scope, sceneName);
+        }
+
+        public static bool DestroyModel<T>() where T : class
+        {
+            return DestroyModel<T>(PMR_RegistrationScope.Global);
+        }
+
+        public static bool DestroyModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        {
+            PMR_Framework framework = Instance;
+            return CanAccessModelOwner(framework, scope, sceneName, false) &&
+                   framework.modelMgr.DestroyModel<T>(scope, sceneName);
         }
 
         private void CreateGlobalSystems()
@@ -194,38 +220,31 @@ namespace PMR
             if (systemMgr == null)
                 return;
 
-            Type[] types = GetConcreteSystemTypes();
-            for (int i = 0; i < types.Length; i++)
+            IReadOnlyList<PMR_RuntimeRegistry.SystemRegistration> registrations = PMR_RuntimeRegistry.Systems;
+            for (int i = 0; i < registrations.Count; i++)
             {
-                Type systemType = types[i];
-                if (systemType == null || !typeof(Component).IsAssignableFrom(systemType))
+                PMR_RuntimeRegistry.SystemRegistration registration = registrations[i];
+                if (registration == null || registration.Scope != PMR_RegistrationScope.Global)
+                    continue;
+                if (HasAnySystem(registration))
                     continue;
 
-                if (HasAnySystem(systemType))
-                    continue;
-
-                if (PMR_FrameworkTagUtility.TryGetSystemScope(systemType, out PMR_RegistrationScope taggedScope) &&
-                    taggedScope == PMR_RegistrationScope.Scene)
-                {
-                    continue;
-                }
-
-                GameObject go = new GameObject(systemType.Name);
+                GameObject go = new GameObject(registration.SystemType.Name);
                 go.transform.SetParent(transform, false);
-                go.AddComponent(systemType);
+                registration.Factory(go);
             }
         }
 
-        private bool HasAnySystem(Type systemType)
+        private bool HasAnySystem(PMR_RuntimeRegistry.SystemRegistration registration)
         {
-            if (systemMgr == null || systemType == null)
+            if (systemMgr == null || registration == null)
                 return false;
 
             IReadOnlyList<ISystem> systems = systemMgr.Systems;
             for (int i = 0; i < systems.Count; i++)
             {
                 ISystem system = systems[i];
-                if (system != null && systemType.IsInstanceOfType(system))
+                if (system != null && registration.Matches(system))
                     return true;
             }
 
@@ -248,41 +267,35 @@ namespace PMR
                 if (registration.Scope != PMR_RegistrationScope.Global)
                     continue;
 
-                services.RegisterAttributedInstance(system, PMR_RegistrationScope.Global);
+                PMR_RuntimeRegistry.ApplySystemBinding(services, system);
                 services.Inject(system);
                 system.InitSystem(true);
             }
         }
 
-        private static Type[] GetConcreteSystemTypes()
+        private static bool CanAccessModelOwner(
+            PMR_Framework framework,
+            PMR_RegistrationScope scope,
+            string sceneName,
+            bool logWarning)
         {
-            var result = new List<Type>();
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            for (int i = 0; i < assemblies.Length; i++)
-            {
-                Type[] types;
-                try
-                {
-                    types = assemblies[i].GetTypes();
-                }
-                catch (ReflectionTypeLoadException exception)
-                {
-                    types = exception.Types;
-                }
+            if (framework == null || framework.modelMgr == null)
+                return false;
+            if (scope != PMR_RegistrationScope.Scene)
+                return true;
 
-                if (types == null) continue;
-                for (int j = 0; j < types.Length; j++)
-                {
-                    Type type = types[j];
-                    if (type == null || type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
-                        continue;
-                    if (!typeof(PMR_BaseSystem).IsAssignableFrom(type))
-                        continue;
-                    result.Add(type);
-                }
+            bool isActiveOwner = !string.IsNullOrEmpty(sceneName) &&
+                                 framework.activeSceneRuntime != null &&
+                                 (framework.activeSceneRuntime.IsEntered ||
+                                  framework.activeSceneRuntime.Services != null) &&
+                                 framework.activeSceneRuntime.Scene.name == sceneName;
+            if (!isActiveOwner && logWarning)
+            {
+                Debug.LogWarning(
+                    $"[PMR_Framework] Scene Model owner '{sceneName ?? string.Empty}' is not the active Scene Runtime.");
             }
 
-            return result.ToArray();
+            return isActiveOwner;
         }
 
         public static bool TryResolve<T>(out T service)

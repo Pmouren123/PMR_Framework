@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 
 namespace PMR
@@ -119,37 +118,19 @@ namespace PMR
 
     public static class PMR_FlowMetadata
     {
-        public static PMR_FlowAttribute[] GetFlows(MemberInfo member)
+        public static PMR_FlowAttribute[] GetFlows(Type type)
         {
-            if (member == null) return new PMR_FlowAttribute[0];
-
-            object[] attributes = member.GetCustomAttributes(typeof(PMR_FlowAttribute), true);
-            var result = new PMR_FlowAttribute[attributes.Length];
-            for (int i = 0; i < attributes.Length; i++)
-                result[i] = (PMR_FlowAttribute)attributes[i];
-            return result;
+            return PMR_RuntimeRegistry.GetFlows(type);
         }
 
-        public static PMR_FlowBeforeAttribute[] GetBefore(MemberInfo member)
+        public static PMR_FlowBeforeAttribute[] GetBefore(Type type)
         {
-            if (member == null) return new PMR_FlowBeforeAttribute[0];
-
-            object[] attributes = member.GetCustomAttributes(typeof(PMR_FlowBeforeAttribute), true);
-            var result = new PMR_FlowBeforeAttribute[attributes.Length];
-            for (int i = 0; i < attributes.Length; i++)
-                result[i] = (PMR_FlowBeforeAttribute)attributes[i];
-            return result;
+            return PMR_RuntimeRegistry.GetFlowBefore(type);
         }
 
-        public static PMR_FlowAfterAttribute[] GetAfter(MemberInfo member)
+        public static PMR_FlowAfterAttribute[] GetAfter(Type type)
         {
-            if (member == null) return new PMR_FlowAfterAttribute[0];
-
-            object[] attributes = member.GetCustomAttributes(typeof(PMR_FlowAfterAttribute), true);
-            var result = new PMR_FlowAfterAttribute[attributes.Length];
-            for (int i = 0; i < attributes.Length; i++)
-                result[i] = (PMR_FlowAfterAttribute)attributes[i];
-            return result;
+            return PMR_RuntimeRegistry.GetFlowAfter(type);
         }
     }
 
@@ -173,8 +154,6 @@ namespace PMR
         {
             if (serviceType == null) throw new ArgumentNullException(nameof(serviceType));
             if (instance == null) throw new ArgumentNullException(nameof(instance));
-            if (!serviceType.IsInstanceOfType(instance))
-                throw new ArgumentException($"Instance type '{instance.GetType().FullName}' is not assignable to '{serviceType.FullName}'.", nameof(instance));
 
             instances[serviceType] = instance;
             factories.Remove(serviceType);
@@ -209,94 +188,33 @@ namespace PMR
                 return service != null;
             }
 
-            foreach (KeyValuePair<Type, object> entry in instances)
-            {
-                if (serviceType.IsAssignableFrom(entry.Key) && IsAlive(entry.Value))
-                {
-                    service = entry.Value;
-                    return true;
-                }
-            }
-
             return parent != null && parent.TryResolve(serviceType, out service);
         }
 
-        public void RegisterAttributedServices(PMR_RegistrationScope scope, string sceneName = null)
+        public void RegisterSingleton<T>(Func<T> factory) where T : class
         {
-            foreach (Type type in GetLoadableTypes())
-            {
-                if (type == null || type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
-                    continue;
-
-                object[] attributes = type.GetCustomAttributes(typeof(PMR_ServiceAttribute), false);
-                if (attributes.Length == 0 || PMR_FrameworkTagUtility.IsUnityObjectType(type))
-                    continue;
-
-                for (int i = 0; i < attributes.Length; i++)
-                {
-                    var attribute = (PMR_ServiceAttribute)attributes[i];
-                    if (!PMR_FrameworkTagUtility.MatchesScope(attribute, scope)) continue;
-
-                    Type serviceType = attribute.ServiceType ?? type;
-                    if (!serviceType.IsAssignableFrom(type))
-                    {
-                        Debug.LogWarning($"[PMR_ServiceContainer] Service '{type.FullName}' is not assignable to '{serviceType.FullName}'.");
-                        continue;
-                    }
-
-                    RegisterAttributedType(type, serviceType, attribute);
-                }
-            }
+            if (factory == null) throw new ArgumentNullException(nameof(factory));
+            T instance = factory();
+            if (instance == null) return;
+            PMR_RuntimeRegistry.Inject(this, instance);
+            RegisterInstance(instance);
         }
 
-        public void RegisterAttributedInstance(object instance, PMR_RegistrationScope scope, string sceneName = null)
+        public void RegisterTransient<T>(Func<T> factory) where T : class
         {
-            if (instance == null) return;
-
-            Type type = instance.GetType();
-            object[] attributes = type.GetCustomAttributes(typeof(PMR_ServiceAttribute), false);
-            for (int i = 0; i < attributes.Length; i++)
+            if (factory == null) throw new ArgumentNullException(nameof(factory));
+            factories[typeof(T)] = () =>
             {
-                var attribute = (PMR_ServiceAttribute)attributes[i];
-                if (!PMR_FrameworkTagUtility.MatchesScope(attribute, scope)) continue;
-
-                Type serviceType = attribute.ServiceType ?? type;
-                if (!serviceType.IsAssignableFrom(type)) continue;
-
-                RegisterInstance(serviceType, instance);
-                if (attribute.RegisterConcrete && serviceType != type)
-                    RegisterInstance(type, instance);
-            }
+                T instance = factory();
+                PMR_RuntimeRegistry.Inject(this, instance);
+                return instance;
+            };
+            instances.Remove(typeof(T));
         }
 
         public void Inject(object target)
         {
-            if (target == null) return;
-
-            Type type = target.GetType();
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
-            foreach (FieldInfo field in type.GetFields(flags))
-            {
-                PMR_InjectAttribute attribute = field.GetCustomAttribute<PMR_InjectAttribute>(true);
-                if (attribute == null) continue;
-
-                if (TryResolve(field.FieldType, out object value))
-                    field.SetValue(target, value);
-                else if (attribute.Required)
-                    WarnMissingDependency(type, field.Name, field.FieldType);
-            }
-
-            foreach (PropertyInfo property in type.GetProperties(flags))
-            {
-                PMR_InjectAttribute attribute = property.GetCustomAttribute<PMR_InjectAttribute>(true);
-                if (attribute == null || !property.CanWrite || property.GetIndexParameters().Length != 0) continue;
-
-                if (TryResolve(property.PropertyType, out object value))
-                    property.SetValue(target, value, null);
-                else if (attribute.Required)
-                    WarnMissingDependency(type, property.Name, property.PropertyType);
-            }
+            PMR_RuntimeRegistry.Inject(this, target);
         }
 
         public void Clear()
@@ -305,59 +223,40 @@ namespace PMR
             factories.Clear();
         }
 
-        private void RegisterAttributedType(Type implementationType, Type serviceType, PMR_ServiceAttribute attribute)
+        internal void Register(PMR_RuntimeRegistry.ServiceRegistration registration)
         {
-            if (attribute.Lifetime == PMR_ServiceLifetime.Transient)
+            if (registration == null) return;
+
+            if (registration.Lifetime == PMR_ServiceLifetime.Transient)
             {
-                Func<object> factory = () => CreateService(implementationType);
-                factories[serviceType] = factory;
-                instances.Remove(serviceType);
-                if (attribute.RegisterConcrete && serviceType != implementationType)
-                    factories[implementationType] = factory;
+                Func<object> factory = () => CreateService(registration.Factory);
+                factories[registration.ServiceType] = factory;
+                instances.Remove(registration.ServiceType);
+                if (registration.RegisterConcrete && registration.ServiceType != registration.ImplementationType)
+                    factories[registration.ImplementationType] = factory;
                 return;
             }
 
-            object instance = CreateService(implementationType);
+            object instance = CreateService(registration.Factory);
             if (instance == null) return;
 
-            RegisterInstance(serviceType, instance);
-            if (attribute.RegisterConcrete && serviceType != implementationType)
-                RegisterInstance(implementationType, instance);
+            RegisterInstance(registration.ServiceType, instance);
+            if (registration.RegisterConcrete && registration.ServiceType != registration.ImplementationType)
+                RegisterInstance(registration.ImplementationType, instance);
         }
 
-        private object CreateService(Type implementationType)
+        private object CreateService(Func<object> factory)
         {
             try
             {
-                object instance = Activator.CreateInstance(implementationType, true);
-                Inject(instance);
+                object instance = factory();
+                PMR_RuntimeRegistry.Inject(this, instance);
                 return instance;
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"[PMR_ServiceContainer] Failed to create '{implementationType.FullName}': {exception.Message}");
+                Debug.LogWarning($"[PMR_ServiceContainer] Service factory failed: {exception.Message}");
                 return null;
-            }
-        }
-
-        private static IEnumerable<Type> GetLoadableTypes()
-        {
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            for (int i = 0; i < assemblies.Length; i++)
-            {
-                Type[] types;
-                try
-                {
-                    types = assemblies[i].GetTypes();
-                }
-                catch (ReflectionTypeLoadException exception)
-                {
-                    types = exception.Types;
-                }
-
-                if (types == null) continue;
-                for (int j = 0; j < types.Length; j++)
-                    if (types[j] != null) yield return types[j];
             }
         }
 
@@ -365,43 +264,6 @@ namespace PMR
         {
             if (value == null) return false;
             return !(value is UnityEngine.Object unityObject) || unityObject != null;
-        }
-
-        private static void WarnMissingDependency(Type targetType, string memberName, Type dependencyType)
-        {
-            Debug.LogWarning($"[PMR_ServiceContainer] Required service '{dependencyType.FullName}' was not found for '{targetType.FullName}.{memberName}'.");
-        }
-    }
-
-    internal static class PMR_FrameworkTagUtility
-    {
-        public static bool MatchesScope(PMR_ServiceAttribute attribute, PMR_RegistrationScope scope)
-        {
-            return attribute != null && attribute.Scope == scope;
-        }
-
-        public static bool TryGetSystemScope(Type type, out PMR_RegistrationScope scope)
-        {
-            PMR_SystemScopeAttribute attribute = type?.GetCustomAttribute<PMR_SystemScopeAttribute>(true);
-            if (attribute == null)
-            {
-                scope = PMR_RegistrationScope.Global;
-                return false;
-            }
-
-            scope = attribute.Scope;
-            return true;
-        }
-
-        public static int ResolveSystemPriority(Type type, int serializedPriority)
-        {
-            PMR_SystemOrderAttribute attribute = type?.GetCustomAttribute<PMR_SystemOrderAttribute>(true);
-            return attribute != null ? attribute.Priority : serializedPriority;
-        }
-
-        public static bool IsUnityObjectType(Type type)
-        {
-            return type != null && typeof(UnityEngine.Object).IsAssignableFrom(type);
         }
     }
 }

@@ -1,251 +1,129 @@
 using System;
 using System.Collections.Generic;
-using System.Linq.Expressions;
-using System.Reflection;
 using System.Text;
 using UnityEngine;
 
 namespace PMR
 {
-    /// <summary>仿 JsonUtility 的二进制序列化器, [Serializable] 类型自动按字段序列化</summary>
+    /// <summary>
+    /// Reflection-free network serializer. Register binary codecs explicitly; unregistered DTOs use JsonUtility.
+    /// </summary>
     public static class PMR_NetSerializer
     {
-        private static readonly Dictionary<Type, Action<object, PMR_BinaryWriter>> wCache
-            = new Dictionary<Type, Action<object, PMR_BinaryWriter>>();
-        private static readonly Dictionary<Type, Func<PMR_BinaryReader, object>> rCache
-            = new Dictionary<Type, Func<PMR_BinaryReader, object>>();
+        private static readonly Dictionary<Type, Action<object, PMR_BinaryWriter>> writers =
+            new Dictionary<Type, Action<object, PMR_BinaryWriter>>();
+        private static readonly Dictionary<Type, Func<PMR_BinaryReader, object>> readers =
+            new Dictionary<Type, Func<PMR_BinaryReader, object>>();
 
-        /// <summary>序列化对象到 Writer (自动判断类型)</summary>
-        public static void Write(object obj, PMR_BinaryWriter writer)
+        static PMR_NetSerializer()
         {
-            if (obj == null)
+            RegisterBuiltInCodecs();
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void Reset()
+        {
+            writers.Clear();
+            readers.Clear();
+            RegisterBuiltInCodecs();
+        }
+
+        private static void RegisterBuiltInCodecs()
+        {
+            Register<int>((value, writer) => writer.WriteInt(value), reader => reader.ReadInt());
+            Register<uint>((value, writer) => writer.WriteUInt(value), reader => reader.ReadUInt());
+            Register<short>((value, writer) => writer.WriteShort(value), reader => reader.ReadShort());
+            Register<ushort>((value, writer) => writer.WriteUShort(value), reader => reader.ReadUShort());
+            Register<byte>((value, writer) => writer.WriteByte(value), reader => reader.ReadByte());
+            Register<sbyte>((value, writer) => writer.WriteSByte(value), reader => reader.ReadSByte());
+            Register<long>((value, writer) => writer.WriteLong(value), reader => reader.ReadLong());
+            Register<ulong>((value, writer) => writer.WriteULong(value), reader => reader.ReadULong());
+            Register<float>((value, writer) => writer.WriteFloat(value), reader => reader.ReadFloat());
+            Register<double>((value, writer) => writer.WriteDouble(value), reader => reader.ReadDouble());
+            Register<bool>((value, writer) => writer.WriteBool(value), reader => reader.ReadBool());
+            Register<string>((value, writer) => writer.WriteString(value), reader => reader.ReadString());
+            Register<byte[]>((value, writer) => writer.WriteBytes(value), reader => reader.ReadBytes());
+        }
+
+        public static void Register<T>(Action<T, PMR_BinaryWriter> writer, Func<PMR_BinaryReader, T> reader)
+        {
+            if (writer == null) throw new ArgumentNullException(nameof(writer));
+            if (reader == null) throw new ArgumentNullException(nameof(reader));
+
+            writers[typeof(T)] = (value, output) =>
             {
-                writer.WriteByte(0); // null marker
+                if (value is T typedValue)
+                    writer(typedValue, output);
+            };
+            readers[typeof(T)] = input => reader(input);
+        }
+
+        public static void RegisterArray<T>()
+        {
+            Register<T[]>(WriteArray, ReadArray<T>);
+        }
+
+        public static void RegisterEnum<T>(Func<T, int> toInt32, Func<int, T> fromInt32)
+            where T : struct
+        {
+            if (toInt32 == null) throw new ArgumentNullException(nameof(toInt32));
+            if (fromInt32 == null) throw new ArgumentNullException(nameof(fromInt32));
+            Register<T>((value, writer) => writer.WriteInt(toInt32(value)),
+                reader => fromInt32(reader.ReadInt()));
+        }
+
+        public static void Write(object value, PMR_BinaryWriter writer)
+        {
+            if (writer == null) throw new ArgumentNullException(nameof(writer));
+
+            if (value == null)
+            {
+                writer.WriteByte(0);
                 return;
             }
-            writer.WriteByte(1); // not null
 
-            var type = obj.GetType();
-            var w = GetWriter(type);
-            if (w != null)
-                w(obj, writer);
-            else
-                WriteFallback(obj, writer);
+            writer.WriteByte(1);
+            if (writers.TryGetValue(value.GetType(), out Action<object, PMR_BinaryWriter> registeredWriter))
+            {
+                registeredWriter(value, writer);
+                return;
+            }
+
+            WriteFallback(value, writer);
         }
 
-        /// <summary>从 Reader 反序列化对象</summary>
         public static object Read(Type type, PMR_BinaryReader reader)
         {
-            byte notNull = reader.ReadByte();
-            if (notNull == 0) return null;
+            if (type == null) throw new ArgumentNullException(nameof(type));
+            if (reader == null) throw new ArgumentNullException(nameof(reader));
+            if (reader.ReadByte() == 0) return null;
 
-            var r = GetReader(type);
-            if (r != null)
-                return r(reader);
-            return ReadFallback(type, reader);
+            return readers.TryGetValue(type, out Func<PMR_BinaryReader, object> registeredReader)
+                ? registeredReader(reader)
+                : ReadFallback(type, reader);
         }
 
-        /// <summary>检查类型是否支持二进制自动序列化</summary>
+        public static T Read<T>(PMR_BinaryReader reader)
+        {
+            object value = Read(typeof(T), reader);
+            return value is T typedValue ? typedValue : default;
+        }
+
         public static bool IsSupported(Type type)
         {
-            var w = GetWriter(type);
-            return w != null;
+            return type != null && writers.ContainsKey(type) && readers.ContainsKey(type);
         }
 
-        #region Cache
-
-        private static Action<object, PMR_BinaryWriter> GetWriter(Type type)
+        public static bool IsSupported<T>()
         {
-            if (wCache.TryGetValue(type, out var w)) return w;
-            w = BuildWriter(type);
-            wCache[type] = w; // null means unsupported
-            return w;
+            return IsSupported(typeof(T));
         }
 
-        private static Func<PMR_BinaryReader, object> GetReader(Type type)
+        private static void WriteArray<T>(T[] values, PMR_BinaryWriter writer)
         {
-            if (rCache.TryGetValue(type, out var r)) return r;
-            r = BuildReader(type);
-            rCache[type] = r;
-            return r;
-        }
-
-        #endregion
-
-        #region Expression Tree 构建
-
-        private static Action<object, PMR_BinaryWriter> BuildWriter(Type type)
-        {
-            if (type.GetCustomAttribute<SerializableAttribute>() == null)
-                return null;
-
-            var fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
-            if (fields.Length == 0) return (obj, w) => { };
-
-            var objP = Expression.Parameter(typeof(object), "obj");
-            var wP = Expression.Parameter(typeof(PMR_BinaryWriter), "w");
-            var inst = Expression.Convert(objP, type);
-            var body = new List<Expression>();
-
-            foreach (var f in fields)
-            {
-                if (f.IsInitOnly) continue;
-                if (f.GetCustomAttribute<NonSerializedAttribute>() != null) continue;
-
-                var write = EmitWrite(Expression.Field(inst, f), f.FieldType, wP);
-                if (write != null) body.Add(write);
-            }
-
-            if (body.Count == 0) return (obj, w) => { };
-            var block = body.Count == 1 ? body[0] : Expression.Block(body);
-            return Expression.Lambda<Action<object, PMR_BinaryWriter>>(block, objP, wP).Compile();
-        }
-
-        private static Func<PMR_BinaryReader, object> BuildReader(Type type)
-        {
-            if (type.GetCustomAttribute<SerializableAttribute>() == null)
-                return null;
-
-            var fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
-            var rP = Expression.Parameter(typeof(PMR_BinaryReader), "r");
-            var inst = Expression.Variable(type, "inst");
-            var body = new List<Expression>
-            {
-                Expression.Assign(inst, Expression.New(type))
-            };
-
-            foreach (var f in fields)
-            {
-                if (f.IsInitOnly) continue;
-                if (f.GetCustomAttribute<NonSerializedAttribute>() != null) continue;
-
-                var read = EmitRead(Expression.Field(inst, f), f.FieldType, rP);
-                if (read != null) body.Add(read);
-            }
-
-            body.Add(Expression.Convert(inst, typeof(object)));
-            var block = Expression.Block(new[] { inst }, body);
-            return Expression.Lambda<Func<PMR_BinaryReader, object>>(block, rP).Compile();
-        }
-
-        private static Expression EmitWrite(Expression value, Type type, Expression wP)
-        {
-            if (type == typeof(int))    return ExprCall(wP, nameof(PMR_BinaryWriter.WriteInt), value);
-            if (type == typeof(uint))   return ExprCall(wP, nameof(PMR_BinaryWriter.WriteUInt), value);
-            if (type == typeof(short))  return ExprCall(wP, nameof(PMR_BinaryWriter.WriteShort), value);
-            if (type == typeof(ushort)) return ExprCall(wP, nameof(PMR_BinaryWriter.WriteUShort), value);
-            if (type == typeof(byte))   return ExprCall(wP, nameof(PMR_BinaryWriter.WriteByte), value);
-            if (type == typeof(sbyte))  return ExprCall(wP, nameof(PMR_BinaryWriter.WriteSByte), value);
-            if (type == typeof(long))   return ExprCall(wP, nameof(PMR_BinaryWriter.WriteLong), value);
-            if (type == typeof(ulong))  return ExprCall(wP, nameof(PMR_BinaryWriter.WriteULong), value);
-            if (type == typeof(float))  return ExprCall(wP, nameof(PMR_BinaryWriter.WriteFloat), value);
-            if (type == typeof(double)) return ExprCall(wP, nameof(PMR_BinaryWriter.WriteDouble), value);
-            if (type == typeof(bool))   return ExprCall(wP, nameof(PMR_BinaryWriter.WriteBool), value);
-            if (type == typeof(string)) return ExprCall(wP, nameof(PMR_BinaryWriter.WriteString), value);
-            if (type.IsEnum)
-            {
-                var uv = Expression.Convert(value, type.GetEnumUnderlyingType());
-                return EmitWrite(uv, type.GetEnumUnderlyingType(), wP);
-            }
-            if (type.IsArray)
-            {
-                var mi = typeof(PMR_NetSerializer).GetMethod(nameof(WriteArray), BindingFlags.NonPublic | BindingFlags.Static)
-                    .MakeGenericMethod(type.GetElementType());
-                return Expression.Call(mi, value, wP);
-            }
-            if (type.GetCustomAttribute<SerializableAttribute>() != null)
-                return Expression.Call(typeof(PMR_NetSerializer), nameof(WriteNested),
-                    null, Expression.Convert(value, typeof(object)), wP);
-
-            return null;
-        }
-
-        private static Expression EmitRead(Expression field, Type type, Expression rP)
-        {
-            if (type == typeof(int))    return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadInt)));
-            if (type == typeof(uint))   return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadUInt)));
-            if (type == typeof(short))  return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadShort)));
-            if (type == typeof(ushort)) return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadUShort)));
-            if (type == typeof(byte))   return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadByte)));
-            if (type == typeof(sbyte))  return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadSByte)));
-            if (type == typeof(long))   return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadLong)));
-            if (type == typeof(ulong))  return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadULong)));
-            if (type == typeof(float))  return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadFloat)));
-            if (type == typeof(double)) return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadDouble)));
-            if (type == typeof(bool))   return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadBool)));
-            if (type == typeof(string)) return ExprAssign(field, ExprCallReturn(rP, nameof(PMR_BinaryReader.ReadString)));
-            if (type.IsEnum)
-            {
-                var ut = type.GetEnumUnderlyingType();
-                var mi = typeof(PMR_BinaryReader).GetMethod(ReadMethodName(ut));
-                return Expression.Assign(field, Expression.Convert(Expression.Call(rP, mi), type));
-            }
-            if (type.IsArray)
-            {
-                var mi = typeof(PMR_NetSerializer).GetMethod(nameof(ReadArray), BindingFlags.NonPublic | BindingFlags.Static)
-                    .MakeGenericMethod(type.GetElementType());
-                return Expression.Assign(field, Expression.Call(mi, rP));
-            }
-            if (type.GetCustomAttribute<SerializableAttribute>() != null)
-            {
-                var readObj = Expression.Call(typeof(PMR_NetSerializer), nameof(ReadNested),
-                    null, Expression.Constant(type), rP);
-                return Expression.Assign(field, Expression.Convert(readObj, type));
-            }
-
-            return null;
-        }
-
-        private static Expression ExprCall(Expression instance, string method, params Expression[] args)
-        {
-            var mi = typeof(PMR_BinaryWriter).GetMethod(method);
-            return Expression.Call(instance, mi, args);
-        }
-
-        private static Expression ExprCallReturn(Expression instance, string method)
-        {
-            var mi = typeof(PMR_BinaryReader).GetMethod(method);
-            return Expression.Call(instance, mi);
-        }
-
-        private static Expression ExprAssign(Expression left, Expression right)
-        {
-            return Expression.Assign(left, right);
-        }
-
-        private static string ReadMethodName(Type t)
-        {
-            if (t == typeof(int))    return nameof(PMR_BinaryReader.ReadInt);
-            if (t == typeof(uint))   return nameof(PMR_BinaryReader.ReadUInt);
-            if (t == typeof(short))  return nameof(PMR_BinaryReader.ReadShort);
-            if (t == typeof(ushort)) return nameof(PMR_BinaryReader.ReadUShort);
-            if (t == typeof(byte))   return nameof(PMR_BinaryReader.ReadByte);
-            if (t == typeof(sbyte))  return nameof(PMR_BinaryReader.ReadSByte);
-            if (t == typeof(long))   return nameof(PMR_BinaryReader.ReadLong);
-            if (t == typeof(ulong))  return nameof(PMR_BinaryReader.ReadULong);
-            return nameof(PMR_BinaryReader.ReadInt);
-        }
-
-        #endregion
-
-        #region Array / Nested helpers
-
-        private static void WriteArray<T>(T[] array, PMR_BinaryWriter writer)
-        {
-            if (array == null) { writer.WriteUShort(0); return; }
-            writer.WriteUShort((ushort)array.Length);
-
-            var w = GetWriter(typeof(T));
-            if (w != null)
-            {
-                for (int i = 0; i < array.Length; i++)
-                    w(array[i], writer);
-            }
-            else
-            {
-                for (int i = 0; i < array.Length; i++)
-                    WriteFallback(array[i], writer);
-            }
+            writer.WriteUShort((ushort)values.Length);
+            for (int i = 0; i < values.Length; i++)
+                Write(values[i], writer);
         }
 
         private static T[] ReadArray<T>(PMR_BinaryReader reader)
@@ -253,46 +131,18 @@ namespace PMR
             int count = reader.ReadUShort();
             if (count == 0) return Array.Empty<T>();
 
-            var result = new T[count];
-            var r = GetReader(typeof(T));
-            if (r != null)
-            {
-                for (int i = 0; i < count; i++)
-                    result[i] = (T)r(reader);
-            }
-            else
-            {
-                for (int i = 0; i < count; i++)
-                    result[i] = (T)ReadFallback(typeof(T), reader);
-            }
-            return result;
+            var values = new T[count];
+            for (int i = 0; i < count; i++)
+                values[i] = Read<T>(reader);
+            return values;
         }
 
-        private static void WriteNested(object obj, PMR_BinaryWriter writer)
+        private static void WriteFallback(object value, PMR_BinaryWriter writer)
         {
-            if (obj == null) { writer.WriteByte(0); return; }
-            writer.WriteByte(1);
-            var w = GetWriter(obj.GetType());
-            w?.Invoke(obj, writer);
-        }
-
-        private static object ReadNested(Type type, PMR_BinaryReader reader)
-        {
-            byte notNull = reader.ReadByte();
-            if (notNull == 0) return null;
-            return GetReader(type)?.Invoke(reader);
-        }
-
-        #endregion
-
-        #region JsonUtility 回退
-
-        private static void WriteFallback(object obj, PMR_BinaryWriter writer)
-        {
-            var type = obj.GetType();
-            writer.WriteByte(0); // marker: JSON fallback
-            var json = JsonUtility.ToJson(obj);
-            var bytes = Encoding.UTF8.GetBytes(json);
+            writer.WriteByte(0);
+            byte[] bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(value));
+            if (bytes.Length > ushort.MaxValue)
+                throw new InvalidOperationException("PMR network payload exceeds 65535 bytes.");
             writer.WriteUShort((ushort)bytes.Length);
             writer.WriteRaw(bytes);
         }
@@ -300,15 +150,12 @@ namespace PMR
         private static object ReadFallback(Type type, PMR_BinaryReader reader)
         {
             byte marker = reader.ReadByte();
-            if (marker == 0)
-            {
-                int len = reader.ReadUShort();
-                var json = Encoding.UTF8.GetString(reader.ReadRaw(len));
-                return JsonUtility.FromJson(json, type);
-            }
-            return null;
-        }
+            if (marker != 0)
+                throw new InvalidOperationException("Unknown PMR network payload marker.");
 
-        #endregion
+            int length = reader.ReadUShort();
+            string json = Encoding.UTF8.GetString(reader.ReadRaw(length));
+            return JsonUtility.FromJson(json, type);
+        }
     }
 }

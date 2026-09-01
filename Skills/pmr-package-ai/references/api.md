@@ -1,0 +1,85 @@
+# PMR Package AI API
+
+Source: `Editor/PMR_PackageManager/PMR_ModulePackageAI.cs`.
+
+Call the public static method from the Unity Editor:
+
+```csharp
+string responseJson = PMR_ModulePackageAI.Execute(requestJson);
+```
+
+The protocol is `com.pmr.framework.package-ai` version `1.0.0`. The `protocol` request field is optional, but a supplied value must match.
+
+## Operations
+
+| Action | Required fields | Behavior |
+| --- | --- | --- |
+| `status` | none | Returns supported actions, catalog path, and live package counts |
+| `list` | optional `scope`, `query` | Lists `all`, `official`, `local`, or `custom` package records |
+| `get` | `id`; optional `scope` | Exact match against module ID, registry ID, package name, config path, or workspace path |
+| `sync` | `confirm:true` | Rebuilds the derived local module catalog |
+| `install` | `id`, then `confirm:true` | Resolves an official registration and imports its registered Git source |
+| `import` | `source`; `path` for disk or `gitUrl` for Git; then `confirm:true` | Imports one or more module workspaces |
+| `uninstall` | `id`; then `confirm:true` and exact `workspacePath` | Deletes only a package-manager external import directly below `Modules` |
+
+Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `install` or `import`.
+
+Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, Git source, tags, and dependencies.
+
+Important response codes:
+
+| Code | Meaning |
+| --- | --- |
+| `ok` | The read or mutation completed |
+| `already_installed` | The requested official package already has a local instance; this is successful and idempotent |
+| `confirmation_required` | Preflight succeeded; inspect the response and explicitly confirm |
+| `overwrite_required` | Existing workspace paths conflict; decide whether to retry with `overwrite:true` |
+| `ambiguous_package` | More than one exact identity matched; use a returned exact path |
+| `no_packages_found` | A disk source contains no parseable PMR module configs |
+| `workspace_mismatch` | Confirmed uninstall did not echo the preflight workspace |
+| `package_not_removable` | The target is not recorded as an external import |
+
+`confirmation_required` deliberately returns `ok:false`; it means no mutation occurred.
+
+## Examples
+
+Discover official packages:
+
+```json
+{"action":"list","scope":"official","query":"UI"}
+```
+
+Preflight and confirm an official install:
+
+```json
+{"action":"install","id":"PMR.UI"}
+```
+
+```json
+{"action":"install","id":"PMR.UI","confirm":true}
+```
+
+Import a disk workspace:
+
+```json
+{"action":"import","source":"disk","path":"D:/PMRModules/MyModule"}
+```
+
+```json
+{"action":"import","source":"disk","path":"D:/PMRModules/MyModule","confirm":true}
+```
+
+Uninstall uses the exact path returned by preflight:
+
+```json
+{"action":"uninstall","id":"PMR.UI"}
+```
+
+```json
+{
+  "action": "uninstall",
+  "id": "PMR.UI",
+  "workspacePath": "Assets/pmr_-framework/Modules/pmr_-ui",
+  "confirm": true
+}
+```

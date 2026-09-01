@@ -1,261 +1,94 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using PMR_Base;
 using PMR_Model;
 using UnityEngine;
 
 namespace PMR
 {
-    public class PMR_ModelMgr : PMR_Singleton<PMR_ModelMgr>
+    /// <summary>
+    /// Framework-owned Model repository. Model instances are isolated by registration scope and scene.
+    /// </summary>
+    internal sealed class PMR_ModelMgr : IDisposable
     {
-        private readonly Dictionary<Type, ModelEntry> modelsByType = new Dictionary<Type, ModelEntry>();
-        private readonly Dictionary<object, ModelEntry> modelEntries =
+        private readonly Dictionary<ModelLookupKey, ModelEntry> modelsByContract =
+            new Dictionary<ModelLookupKey, ModelEntry>();
+        private readonly Dictionary<object, ModelEntry> entriesByInstance =
             new Dictionary<object, ModelEntry>(ReferenceComparer.Instance);
-        private readonly Dictionary<object, PMR_SystemRegistrationInfo> registrations =
-            new Dictionary<object, PMR_SystemRegistrationInfo>(ReferenceComparer.Instance);
+        private readonly Dictionary<ModelLookupKey, ModelEntry> subTypeCache =
+            new Dictionary<ModelLookupKey, ModelEntry>();
 
-        /// <summary>子类型查询缓存，避免每次 TryGetModel 遍历全表 (key: 查询Type, value: 命中的ModelEntry)</summary>
-        private readonly Dictionary<Type, ModelEntry> subTypeCache = new Dictionary<Type, ModelEntry>();
+        internal PMR_ModelMgr() { }
 
-        /// <summary>防重入：构造器中注册时不触发 InitModel</summary>
-        private int registerDepth;
-
-        public int Count => modelsByType.Count;
-        public int UniqueCount => modelEntries.Count;
+        public int Count => modelsByContract.Count;
+        public int UniqueCount => entriesByInstance.Count;
 
         public bool ContainsModel<T>() where T : class
         {
-            return TryGetModel(out T _);
+            return ContainsModel<T>(PMR_RegistrationScope.Global);
         }
 
-        public bool RegisterModel<T>(T model) where T : class
+        public bool ContainsModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
-            return RegisterModel(typeof(T), model);
-        }
-
-        public bool RegisterModel<TContract, TModel>(TModel model)
-            where TContract : class
-            where TModel : class, TContract
-        {
-            return RegisterModel(typeof(TContract), model);
-        }
-
-        public T RegisterModel<T>() where T : class
-        {
-            T model = CreateModel<T>();
-            if (model != null)
-            {
-                RegisterModel(model);
-            }
-
-            return model;
-        }
-
-        public TModel RegisterModel<TContract, TModel>()
-            where TContract : class
-            where TModel : class, TContract
-        {
-            TModel model = CreateModel<TModel>();
-            if (model != null)
-            {
-                RegisterModel<TContract, TModel>(model);
-            }
-
-            return model;
-        }
-
-        public bool RegisterModel(Type type, object model)
-        {
-            if (type == null)
-            {
-                Debug.LogWarning("[PMR_ModelMgr] Register model failed: type is null.");
-                return false;
-            }
-
-            if (model == null)
-            {
-                Debug.LogWarning("[PMR_ModelMgr] Register model failed: model is null.");
-                return false;
-            }
-
-            if (!type.IsInstanceOfType(model))
-            {
-                Debug.LogWarning(
-                    $"[PMR_ModelMgr] Register model failed: '{model.GetType().Name}' does not implement '{type.Name}'.");
-                return false;
-            }
-
-            if (modelsByType.TryGetValue(type, out ModelEntry oldEntry))
-            {
-                if (ReferenceEquals(oldEntry.Instance, model))
-                {
-                    registrations[model] = CurrentRegistration();
-                    return false;
-                }
-
-                modelsByType.Remove(type);
-                ReleaseEntry(oldEntry);
-            }
-
-            // 构造器中注册时仅登记，不触发 InitModel
-            registerDepth++;
-            ModelEntry entry = GetOrCreateEntry(model);
-            entry.RefCount++;
-            modelsByType[type] = entry;
-            registrations[model] = CurrentRegistration();
-            SubTypeCacheInvalidate(type);
-            registerDepth--;
-
-            // 非构造器路径直接初始化
-            if (registerDepth == 0 && !entry.Initialized && entry.Instance is IModel lifecycle)
-            {
-                lifecycle.InitModel();
-                entry.Initialized = true;
-            }
-
-            return true;
+            return TryGetModel(scope, sceneName, out T _);
         }
 
         public T GetOrCreateModel<T>() where T : class
         {
-            if (TryGetModel(out T model))
+            return GetOrCreateModel<T>(PMR_RegistrationScope.Global);
+        }
+
+        public T GetOrCreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        {
+            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
             {
-                return model;
+                WarnMissingSceneName<T>("create");
+                return null;
             }
 
-            return RegisterModel<T>();
+            if (TryGetModel(scope, normalizedSceneName, out T existing))
+                return existing;
+
+            T model = CreateModel<T>();
+            if (model == null)
+                return null;
+
+            return RegisterModel(typeof(T), model, scope, normalizedSceneName) ? model : null;
         }
 
         public bool TryGetModel<T>(out T model) where T : class
         {
-            // 精确类型命中
-            if (TryGetExactModel(typeof(T), out model))
+            return TryGetModel(PMR_RegistrationScope.Global, string.Empty, out model);
+        }
+
+        public bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model) where T : class
+        {
+            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
             {
-                EnsureInitialized(model);
+                model = null;
+                return false;
+            }
+
+            var queryKey = new ModelLookupKey(typeof(T), scope, normalizedSceneName);
+            if (TryGetCached(queryKey, out model))
+                return true;
+
+            if (modelsByContract.TryGetValue(queryKey, out ModelEntry exactEntry) && exactEntry.Instance is T exact)
+            {
+                EnsureInitialized(exactEntry);
+                model = exact;
                 return true;
             }
 
-            // 子类型缓存命中
-            Type queryType = typeof(T);
-            if (subTypeCache.TryGetValue(queryType, out ModelEntry cachedEntry))
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
             {
-                if (cachedEntry.Instance is T typedModel)
-                {
-                    model = typedModel;
-                    EnsureInitialized(model);
-                    return true;
-                }
+                if (!MatchesOwner(pair.Value.Registration, scope, normalizedSceneName))
+                    continue;
+                if (!(pair.Value.Instance is T typedModel))
+                    continue;
 
-                subTypeCache.Remove(queryType);
-            }
-
-            // 遍历子类型
-            foreach (ModelEntry entry in modelsByType.Values)
-            {
-                if (entry.Instance is T typedModel)
-                {
-                    model = typedModel;
-                    subTypeCache[queryType] = entry;
-                    EnsureInitialized(model);
-                    return true;
-                }
-            }
-
-            model = null;
-            return false;
-        }
-
-        public T GetModel<T>() where T : class
-        {
-            if (TryGetModel(out T model))
-            {
-                return model;
-            }
-
-            Debug.LogWarning($"[PMR_ModelMgr] Model '{typeof(T).Name}' is not registered.");
-            return null;
-        }
-
-        public bool UnRegisterModel<T>() where T : class
-        {
-            return UnRegisterModel(typeof(T));
-        }
-
-        public bool UnRegisterModel(Type type)
-        {
-            if (type == null)
-            {
-                return false;
-            }
-
-            if (!modelsByType.TryGetValue(type, out ModelEntry entry))
-            {
-                return false;
-            }
-
-            modelsByType.Remove(type);
-            SubTypeCacheInvalidate(type);
-            ReleaseEntry(entry);
-            return true;
-        }
-
-        public PMR_SystemRegistrationInfo GetRegistration(object model)
-        {
-            if (model != null && registrations.TryGetValue(model, out PMR_SystemRegistrationInfo info))
-                return info;
-            return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
-        }
-
-        public void ClearSceneModels(string sceneName)
-        {
-            var typesToRemove = new List<Type>();
-            foreach (KeyValuePair<Type, ModelEntry> pair in modelsByType)
-            {
-                PMR_SystemRegistrationInfo registration = GetRegistration(pair.Value.Instance);
-                if (registration.Scope == PMR_RegistrationScope.Scene &&
-                    (string.IsNullOrEmpty(sceneName) || registration.SceneName == sceneName))
-                {
-                    typesToRemove.Add(pair.Key);
-                }
-            }
-
-            for (int i = 0; i < typesToRemove.Count; i++)
-                UnRegisterModel(typesToRemove[i]);
-        }
-
-        public void Clear()
-        {
-            foreach (ModelEntry entry in modelEntries.Values)
-            {
-                DisposeEntry(entry);
-            }
-
-            modelsByType.Clear();
-            modelEntries.Clear();
-            registrations.Clear();
-            subTypeCache.Clear();
-        }
-
-        /// <summary>零分配枚举所有已注册 Model</summary>
-        public IEnumerable<object> GetAllModels()
-        {
-            return modelEntries.Keys;
-        }
-
-        /// <summary>确保 Model 已完成初始化（懒 Initialization）</summary>
-        private static void EnsureInitialized<T>(T model) where T : class
-        {
-            if (model is PMR_BaseModel baseModel && !baseModel.IsInitialized)
-            {
-                baseModel.InitModel();
-            }
-        }
-
-        private bool TryGetExactModel<T>(Type type, out T model) where T : class
-        {
-            if (modelsByType.TryGetValue(type, out ModelEntry entry) && entry.Instance is T typedModel)
-            {
+                EnsureInitialized(pair.Value);
+                subTypeCache[queryKey] = pair.Value;
                 model = typedModel;
                 return true;
             }
@@ -264,97 +97,297 @@ namespace PMR
             return false;
         }
 
-        private ModelEntry GetOrCreateEntry(object model)
+        public T GetModel<T>() where T : class
         {
-            if (modelEntries.TryGetValue(model, out ModelEntry entry))
-            {
-                return entry;
-            }
-
-            entry = new ModelEntry(model);
-            modelEntries.Add(model, entry);
-            return entry;
+            return GetModel<T>(PMR_RegistrationScope.Global);
         }
 
-        private void ReleaseEntry(ModelEntry entry)
+        public T GetModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
-            entry.RefCount--;
-            if (entry.RefCount > 0)
+            if (TryGetModel(scope, sceneName, out T model))
+                return model;
+
+            Debug.LogWarning(
+                $"[PMR_ModelMgr] Model '{typeof(T).Name}' is not managed in {DescribeOwner(scope, sceneName)}.");
+            return null;
+        }
+
+        public bool DestroyModel<T>() where T : class
+        {
+            return DestroyModel<T>(PMR_RegistrationScope.Global);
+        }
+
+        public bool DestroyModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        {
+            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+                return false;
+
+            if (!TryFindEntry<T>(scope, normalizedSceneName, out ModelEntry entry))
+                return false;
+
+            DestroyEntry(entry);
+            return true;
+        }
+
+        public PMR_SystemRegistrationInfo GetRegistration(object model)
+        {
+            return model != null && entriesByInstance.TryGetValue(model, out ModelEntry entry)
+                ? entry.Registration
+                : new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
+        }
+
+        public void ClearSceneModels(string sceneName)
+        {
+            var targets = new HashSet<ModelEntry>();
+            foreach (ModelEntry entry in entriesByInstance.Values)
             {
+                if (entry.Registration.Scope != PMR_RegistrationScope.Scene)
+                    continue;
+                if (!string.IsNullOrEmpty(sceneName) && entry.Registration.SceneName != sceneName)
+                    continue;
+                targets.Add(entry);
+            }
+
+            foreach (ModelEntry entry in targets)
+                DestroyEntry(entry);
+        }
+
+        public void Clear()
+        {
+            var entries = new List<ModelEntry>(entriesByInstance.Values);
+            for (int i = 0; i < entries.Count; i++)
+                DisposeEntry(entries[i]);
+
+            modelsByContract.Clear();
+            entriesByInstance.Clear();
+            subTypeCache.Clear();
+        }
+
+        public void Dispose()
+        {
+            Clear();
+        }
+
+        public IEnumerable<object> GetAllModels()
+        {
+            return entriesByInstance.Keys;
+        }
+
+        internal bool RegisterModel(Type contractType, object model, PMR_RegistrationScope scope, string sceneName)
+        {
+            if (contractType == null)
+                throw new ArgumentNullException(nameof(contractType));
+            if (model == null)
+                throw new ArgumentNullException(nameof(model));
+            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+                return false;
+
+            var key = new ModelLookupKey(contractType, scope, normalizedSceneName);
+            if (modelsByContract.TryGetValue(key, out ModelEntry current))
+            {
+                if (ReferenceEquals(current.Instance, model))
+                    return true;
+                DestroyEntry(current);
+            }
+
+            if (entriesByInstance.TryGetValue(model, out ModelEntry existingEntry))
+            {
+                if (!SameOwner(existingEntry.Registration, scope, normalizedSceneName))
+                {
+                    Debug.LogWarning(
+                        $"[PMR_ModelMgr] Model '{model.GetType().Name}' cannot be shared across Global and Scene owners.");
+                    return false;
+                }
+
+                modelsByContract[key] = existingEntry;
+                subTypeCache.Clear();
+                return true;
+            }
+
+            var registration = new PMR_SystemRegistrationInfo(scope, normalizedSceneName);
+            var entry = new ModelEntry(model, registration);
+            entriesByInstance.Add(model, entry);
+            modelsByContract.Add(key, entry);
+            subTypeCache.Clear();
+            EnsureInitialized(entry);
+            return true;
+        }
+
+        private bool TryGetCached<T>(ModelLookupKey key, out T model) where T : class
+        {
+            if (subTypeCache.TryGetValue(key, out ModelEntry cached) &&
+                entriesByInstance.ContainsKey(cached.Instance) &&
+                MatchesOwner(cached.Registration, key.Scope, key.SceneName) &&
+                cached.Instance is T typedModel)
+            {
+                EnsureInitialized(cached);
+                model = typedModel;
+                return true;
+            }
+
+            subTypeCache.Remove(key);
+            model = null;
+            return false;
+        }
+
+        private bool TryFindEntry<T>(PMR_RegistrationScope scope, string sceneName, out ModelEntry entry)
+            where T : class
+        {
+            var key = new ModelLookupKey(typeof(T), scope, sceneName);
+            if (modelsByContract.TryGetValue(key, out entry))
+                return true;
+
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
+            {
+                if (!MatchesOwner(pair.Value.Registration, scope, sceneName))
+                    continue;
+                if (pair.Value.Instance is T)
+                {
+                    entry = pair.Value;
+                    return true;
+                }
+            }
+
+            entry = null;
+            return false;
+        }
+
+        private void DestroyEntry(ModelEntry entry)
+        {
+            if (entry == null)
                 return;
-            }
 
+            var contracts = new List<ModelLookupKey>();
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
+                if (ReferenceEquals(pair.Value, entry)) contracts.Add(pair.Key);
+
+            for (int i = 0; i < contracts.Count; i++)
+                modelsByContract.Remove(contracts[i]);
+
+            entriesByInstance.Remove(entry.Instance);
+            subTypeCache.Clear();
             DisposeEntry(entry);
-            registrations.Remove(entry.Instance);
-            modelEntries.Remove(entry.Instance);
         }
 
-        private static PMR_SystemRegistrationInfo CurrentRegistration()
+        private static void EnsureInitialized(ModelEntry entry)
         {
-            return new PMR_SystemRegistrationInfo(PMR_RuntimeContext.CurrentScope,
-                PMR_RuntimeContext.CurrentScope == PMR_RegistrationScope.Scene
-                    ? PMR_RuntimeContext.CurrentSceneName
-                    : string.Empty);
+            if (entry == null || entry.Initialized)
+                return;
+
+            if (entry.Instance is IPMR_ModelLifecycle lifecycle)
+                lifecycle.InitModel();
+            entry.Initialized = true;
         }
 
         private static void DisposeEntry(ModelEntry entry)
         {
-            if (!entry.Initialized)
-            {
+            if (entry == null || !entry.Initialized)
                 return;
-            }
 
-            if (entry.Instance is IModel lifecycle)
-            {
+            if (entry.Instance is IPMR_ModelLifecycle lifecycle)
                 lifecycle.DisposeModel();
-            }
+            else if (entry.Instance is IDisposable disposable)
+                disposable.Dispose();
 
             entry.Initialized = false;
-            entry.RefCount = 0;
-        }
-
-        private void SubTypeCacheInvalidate(Type registeredType)
-        {
-            // 注册/注销时清除所有指向同类型或子类型的缓存
-            var keysToRemove = new List<Type>();
-            foreach (var kvp in subTypeCache)
-            {
-                if (kvp.Value.Instance.GetType() == registeredType || 
-                    modelsByType.TryGetValue(registeredType, out ModelEntry entry) && kvp.Value == entry)
-                {
-                    keysToRemove.Add(kvp.Key);
-                }
-            }
-
-            for (int i = 0; i < keysToRemove.Count; i++)
-            {
-                subTypeCache.Remove(keysToRemove[i]);
-            }
         }
 
         private static T CreateModel<T>() where T : class
         {
-            try
-            {
-                return (T)Activator.CreateInstance(typeof(T), true);
-            }
-            catch (Exception exception)
-            {
-                Debug.LogError($"[PMR_ModelMgr] Create model '{typeof(T).Name}' failed: {exception.Message}");
-                return null;
-            }
+            if (PMR_RuntimeRegistry.TryCreateModel(out T registeredModel))
+                return registeredModel;
+
+            Debug.LogError(
+                $"[PMR_ModelMgr] No factory registered for model '{typeof(T).Name}'. " +
+                "Register one with PMR_RuntimeRegistry.RegisterModelFactory<T>(() => new T()).");
+            return null;
+        }
+
+        private static bool TryNormalizeOwner(
+            PMR_RegistrationScope scope,
+            string sceneName,
+            out string normalizedSceneName)
+        {
+            normalizedSceneName = scope == PMR_RegistrationScope.Scene ? sceneName ?? string.Empty : string.Empty;
+            return scope != PMR_RegistrationScope.Scene || !string.IsNullOrEmpty(normalizedSceneName);
+        }
+
+        private static bool MatchesOwner(
+            PMR_SystemRegistrationInfo registration,
+            PMR_RegistrationScope scope,
+            string sceneName)
+        {
+            return registration.Scope == scope &&
+                   (scope != PMR_RegistrationScope.Scene || registration.SceneName == sceneName);
+        }
+
+        private static bool SameOwner(
+            PMR_SystemRegistrationInfo registration,
+            PMR_RegistrationScope scope,
+            string sceneName)
+        {
+            return MatchesOwner(registration, scope, sceneName);
+        }
+
+        private static string DescribeOwner(PMR_RegistrationScope scope, string sceneName)
+        {
+            return scope == PMR_RegistrationScope.Scene
+                ? $"Scene '{sceneName ?? string.Empty}'"
+                : "Global";
+        }
+
+        private static void WarnMissingSceneName<T>(string operation)
+        {
+            Debug.LogWarning(
+                $"[PMR_ModelMgr] Cannot {operation} Scene Model '{typeof(T).Name}' without a scene name.");
         }
 
         private sealed class ModelEntry
         {
-            public ModelEntry(object instance)
+            public ModelEntry(object instance, PMR_SystemRegistrationInfo registration)
             {
                 Instance = instance;
+                Registration = registration;
             }
 
             public object Instance { get; }
-            public int RefCount { get; set; }
+            public PMR_SystemRegistrationInfo Registration { get; }
             public bool Initialized { get; set; }
+        }
+
+        private readonly struct ModelLookupKey : IEquatable<ModelLookupKey>
+        {
+            public ModelLookupKey(Type contractType, PMR_RegistrationScope scope, string sceneName)
+            {
+                ContractType = contractType;
+                Scope = scope;
+                SceneName = scope == PMR_RegistrationScope.Scene ? sceneName ?? string.Empty : string.Empty;
+            }
+
+            public Type ContractType { get; }
+            public PMR_RegistrationScope Scope { get; }
+            public string SceneName { get; }
+
+            public bool Equals(ModelLookupKey other)
+            {
+                return ContractType == other.ContractType && Scope == other.Scope && SceneName == other.SceneName;
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is ModelLookupKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = ContractType != null ? ContractType.GetHashCode() : 0;
+                    hash = (hash * 397) ^ (int)Scope;
+                    hash = (hash * 397) ^ (SceneName != null ? SceneName.GetHashCode() : 0);
+                    return hash;
+                }
+            }
         }
 
         private sealed class ReferenceComparer : IEqualityComparer<object>

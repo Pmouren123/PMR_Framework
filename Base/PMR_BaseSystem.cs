@@ -6,7 +6,7 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 {
     [SerializeField] private int priority;
 
-    public int Priority => PMR_FrameworkTagUtility.ResolveSystemPriority(GetType(), priority);
+    public int Priority => PMR_RuntimeRegistry.ResolveSystemPriority(this, priority);
     public bool IsInitialized { get; private set; }
 
     public void RegisterSystem()
@@ -18,7 +18,7 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
         manager.RegisterSystem(this, registration.Scope, registration.SceneName);
         PMR_ServiceContainer services = ResolveServices(registration);
-        services?.RegisterAttributedInstance(this, registration.Scope, registration.SceneName);
+        PMR_RuntimeRegistry.ApplySystemBinding(services, this);
         services?.Inject(this);
 
         PMR_FrameworkEventCenter.RegisterSystem.Invoke(this);
@@ -81,8 +81,9 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     private PMR_SystemRegistrationInfo ResolveRegistration()
     {
-        if (PMR_FrameworkTagUtility.TryGetSystemScope(GetType(), out PMR_RegistrationScope taggedScope) &&
-            taggedScope == PMR_RegistrationScope.Global)
+        bool hasDefaults = PMR_RuntimeRegistry.TryGetSystemDefaults(
+            this, out PMR_RegistrationScope registeredScope, out _);
+        if (hasDefaults && registeredScope == PMR_RegistrationScope.Global)
         {
             return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
         }
@@ -90,7 +91,7 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
         if (PMR_RuntimeContext.CurrentScope == PMR_RegistrationScope.Scene)
             return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, PMR_RuntimeContext.CurrentSceneName);
 
-        if (taggedScope == PMR_RegistrationScope.Scene && gameObject.scene.IsValid())
+        if (hasDefaults && registeredScope == PMR_RegistrationScope.Scene && gameObject.scene.IsValid())
             return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, gameObject.scene.name);
 
         if (PMR_SceneRuntime.IsSceneManaged(gameObject.scene))

@@ -61,13 +61,13 @@ flowchart TB
 | --- | --- | --- |
 | 应用级 | `PMR_MainEntry` + `PMR_Framework` | 建立唯一持久化入口、初始化管理器与服务容器、创建已加载的 Global System |
 | 场景级 | `PMR_SceneEntry` | 收集本场景的 `PMR_BaseSystem`，按场景作用域注册，并在场景退出时反向注销 |
-| 数据级 | `PMR_ModelMgr` | 按具体类型或契约保存纯 C# Model，负责生命周期、引用计数和释放 |
+| 数据级 | `PMR_ModelMgr` | 由 Framework 持有，按 Global/Scene 所有者保存纯 C# Model，负责创建、查询和销毁 |
 
 ## 框架优势
 
 ### 模块按程序集组合
 
-`PMR_Framework` 会发现所有已加载程序集中的具体 `PMR_BaseSystem` 类型，并为尚未存在且未标记为 Scene 作用域的类型创建 Global 实例。包管理器负责把可选模块工作区导入项目；运行时能力最终由项目实际包含的程序集和 System 类型决定。官方注册表描述可安装项，模块 JSON 描述本地实例元数据，两者都不直接参与运行时启停。公共调用仍统一经过 `PMR_Framework` Facade。
+`PMR_Framework` 只读取 `PMR_RuntimeRegistry` 中的显式注册，为尚未存在的 Global System 创建实例，不扫描程序集或运行时特性。包管理器负责把可选模块工作区导入项目；每个内置模块在 `BeforeSceneLoad` 注册自己的 System。官方注册表与模块 JSON 都不直接参与运行时启停。公共调用仍统一经过 `PMR_Framework` Facade。
 
 ### 生命周期与所有权清晰
 
@@ -75,7 +75,7 @@ System 的注册、Priority 排序、同步/异步初始化、统一 Tick 和反
 
 ### Model、System、Event 分工明确
 
-Model 保存纯数据，System 持有行为和 Unity 生命周期，Event 负责状态变化通知。类型与契约查询支持缓存和共享实例引用计数，使业务模块可以面向接口获取依赖，同时避免把场景引用塞进数据层。
+Model 保存纯数据，System 持有行为和 Unity 生命周期，Event 负责状态变化通知。Model 通过 Framework 或 Scene Runtime 获取和销毁；同类型 Global 与 Scene 实例彼此隔离，同时支持精确契约与可赋值类型查询。
 
 ### 从本地工具到联机玩法的一体化能力
 
@@ -116,8 +116,8 @@ Hierarchy 菜单：
 1. `PMR_Framework.Awake` 建立单例、进入 `DontDestroyOnLoad` 并订阅 Unity Scene 事件。
 2. 建立 Model 管理器、框架拥有的 System 管理器和全局服务容器。
 3. `PMR_SystemMgr` 收集已存在的 `PMR_BaseSystem`，并按 Priority 从小到大排序。
-4. 服务容器发现带 `[PMR_Service]` 的 Global 服务并执行依赖注入。
-5. 框架反射发现具体 `PMR_BaseSystem` 类型，为缺失的 Global System 创建子物体；标记为 Scene 作用域的类型跳过。随后按管理器顺序为 Global System 注册实例服务、注入并同步初始化。
+4. `PMR_RuntimeRegistry` 把显式注册的 Global Service、System Binding 与 Injector 应用到服务容器。
+5. 框架按显式 System 注册表为缺失的 Global System 创建子物体，随后按管理器顺序注入并同步初始化。
 6. 所有 `IAsyncInitSystem` 按 System 顺序逐个执行，进度暴露为 `AsyncInitProgress`。
 7. 框架将 `Update/LateUpdate/FixedUpdate` 转发给对应 PMR 更新接口。
 8. `Shutdown` 反向释放 System、清空 Model 和服务容器。
@@ -161,6 +161,7 @@ using System;
 using PMR;
 using PMR_Model;
 using PMR_System;
+using UnityEngine;
 
 [Serializable]
 public sealed class PlayerModel : PMR_BaseModel
@@ -170,6 +171,17 @@ public sealed class PlayerModel : PMR_BaseModel
     protected override void OnLoadComplete()
     {
         GameEvents.GoldChanged.Invoke(Gold);
+    }
+}
+
+public static class GameRuntimeRegistration
+{
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void Register()
+    {
+        PMR_RuntimeRegistry.RegisterModelFactory<PlayerModel>(
+            () => new PlayerModel());
+        PMR_RuntimeRegistry.RegisterSystem<EconomySystem>();
     }
 }
 
@@ -221,14 +233,16 @@ PlayerModel player = PMR_Framework.GetOrCreateModel<PlayerModel>();
 
 ### Model
 
-`PMR_BaseModel` 是纯 C# 状态对象，实现 `IModel` 与 `IDisposable`。
+`PMR_BaseModel` 是纯 C# 状态对象，实现公开的 `IModel` 标记契约；生命周期接口由框架内部持有，它本身不静态注册，也不公开独立 Dispose 入口。
 
-- 构造时按运行时具体类型注册。
-- `GetOrCreateModel<T>` 可调用非公开无参构造函数。
-- 同一实例可注册到多个契约；管理器通过引用计数决定何时释放。
-- 精确类型优先于可赋值类型，子类型查询结果会缓存。
-- `OnInitModel` 必须幂等。查询会确保初始化，但 `PMR_BaseModel` 构造时的自动注册当前也可能立刻触发它，因此不要依赖派生类字段初始化已完成。
-- `Save/Load` 依赖 `PMR_StorageMgr`；加载只复制具体 Model 自身声明的实例字段。
+- `PMR_Framework.GetOrCreateModel<T>()` 获取 Framework 持有的 Global 实例。
+- `PMR_SceneRuntime.GetOrCreateModel<T>()` 获取当前 Scene Runtime 持有的 Scene 实例。
+- `GetOrCreateModel<T>` 使用 `PMR_RuntimeRegistry.RegisterModelFactory` 预先登记的创建方式；Registry 只保存 Factory，不保存 Model 实例。
+- 同类型 Global 与 Scene Model 使用不同所有者键，不会互相覆盖或隐式回退。
+- `DestroyModel<T>` 主动销毁对应所有者实例；Scene 退出清理自己的 Model，Framework 关闭清理全部剩余 Model。
+- 精确类型优先于可赋值类型，子类型查询结果会按所有者缓存。
+- Model 完成构造并进入管理器后才调用 `OnInitModel`。
+- `Save/Load` 依赖持久化服务；加载优先使用 Factory 一并登记的 `copyState`，否则通过 `JsonUtility` 覆盖当前托管实例。
 - 内置 `Set/Get/TryGet` 数据仓库是运行时辅助状态，不应默认视为可持久化 schema。
 
 ### Event
@@ -261,11 +275,13 @@ GameEvents.GoldChanged.UnRegister(OnGoldChanged);
 - **官方注册项**来自内置注册表，描述模块身份、本地候选路径和 Git 来源；显示在列表中不代表已经安装。
 - **本地模块实例**来自 `Modules/` 直属子目录中的 `PMR.<Name>Module.json`；包管理器可从官方 Git、其他 Git 地址或磁盘目录导入完整工作区。
 
-导入后，包管理器会根据本地模块实例生成 `ProjectSettings/PMRModuleCatalog.json`。这个目录文件是派生数据，不应手工维护。模块 JSON 的 `enabled` 是包目录元数据；一个模块是否参与运行时，仍由其程序集是否存在、是否被加载以及其中是否包含具体 `PMR_BaseSystem` 类型决定。
+导入后，包管理器会根据本地模块实例生成 `ProjectSettings/PMRModuleCatalog.json`。这个目录文件是派生数据，不应手工维护。模块 JSON 的 `enabled` 是包目录元数据；一个模块是否参与运行时，由其程序集是否存在、是否被加载以及是否执行显式 Runtime 注册决定。
+
+AI 自动化通过 `PMR_ModulePackageAI.Execute(json)` 查询和操作包管理器。它提供 `status/list/get/sync/install/import/uninstall`，所有写操作都需要显式确认；卸载还会校验导入来源与工作区路径。完整契约见 [pmr-package-ai Skill](Skills/pmr-package-ai/SKILL.md)。
 
 ## 组件配置
 
-运行时没有全局模块配置对象。已安装模块中的具体 `PMR_BaseSystem` 会在其程序集已加载时参与 Global 自动创建，除非类型标记为 Scene 作用域。模块 JSON 中的 `enabled` 仅是编辑器包目录元数据，不会关闭运行时 System。
+运行时没有全局模块配置对象。已安装模块通过 `PMR_RuntimeRegistry.RegisterSystem<T>` 声明参与 Global 或 Scene 生命周期；仅仅定义一个 `PMR_BaseSystem` 类型不会触发自动创建。模块 JSON 中的 `enabled` 仅是编辑器包目录元数据，不会关闭运行时 System。
 
 | 组件 | 主要配置 |
 | --- | --- |
@@ -378,7 +394,7 @@ lan.StartHost(7777); // Client 使用 lan.Connect(ip, 7777)
 
 双方应为共享消息显式分配相同 ID；依赖自动 ID 时，注册顺序必须完全一致。项目消息应避开 NetworkSync 的 `10-14` 和框架控制段 `0xFFF0-0xFFFE`。`PMR_NetMonoBehaviour` 会自动补充 `PMR_NetworkIdentity`；需要稳定 Scene ID 的场景对象应预先配置 Identity。联网改动必须分别验证 Host 与 Client 路径。
 
-RPC 方法使用 `[PMR_ServerRpc]`、`[PMR_ClientRpc]` 或 `[PMR_TargetRpc]` 标记，并通过 `InvokeServerRpc/InvokeClientRpc/InvokeTargetRpc` 发送；属性本身不会织入或替换普通方法调用。
+RPC 通过 `PMR_NetMonoBehaviour.RegisterRpc` 注册类型安全的调用委托，并通过 `InvokeServerRpc/InvokeClientRpc/InvokeTargetRpc` 发送。SyncVar 通过 `RegisterSyncVar` 注册 getter、setter 与可选 hook；玩家运行时不会扫描 RPC/SyncVar 特性。
 
 网络消息优先使用带 `[Serializable]` 且包含 public instance fields 的 DTO。`PMR_NetSerializer` 与 Unity/Storage 序列化契约不同：private 字段、List/Dictionary 和本文的可序列化字典/元组不会自动成为可靠网络载荷；标量 RPC 参数和同步集合元素也应先做双端 round-trip 测试。多个长度前缀使用 `ushort`，单项数据保持在 65536 字节以内。
 
@@ -416,7 +432,7 @@ public sealed class PlayerData
 | `PMR_LRUCache<TKey,TValue>` | 固定容量 LRU 缓存 |
 | `PMR_Interpolator` | None、Linear、Spring 位置/旋转插值 |
 | `PMR_BinaryWriter/PMR_BinaryReader` | 池化 Writer 与基础二进制读写 |
-| `PMR_NetSerializer` | 网络对象序列化，缓存类型 Writer/Reader，未知结构回退 `JsonUtility` |
+| `PMR_NetSerializer` | 显式注册的零反射网络 Codec，未知结构回退 `JsonUtility` |
 | `PMR_ColorDebug` | 带条件编译的彩色日志 |
 | `[LogCall]` / `[ProfileCall]` | AOP 调用与耗时日志标记 |
 
@@ -449,7 +465,7 @@ SO/Excel 工具使用一个 Sheet 表示一个 ScriptableObject。首列通过 `
 - 空 List 导出为不参与导入的 `$TEMPLATE`，复制并改为 `$ITEM` 后可增加元素。
 - Project 右键菜单 `Assets/PMR Excel` 提供选中资产的快捷导入/导出。
 
-安装 PMR Excel 后，格式细节见 `Modules/PMR_Excel/README.txt`。
+安装 PMR Excel 后，格式细节见 `Modules/pmr_-excel/README.txt`。
 
 ### PMR Editor Toolkit
 
@@ -469,7 +485,7 @@ expanded = PMR_InspectorGUI.SectionBar(
 
 ### AI 面板桥
 
-`PMR_UIAI.Execute(json)` 提供 Panel Database 的结构化 `status/list/get/validate/upsert/unregister` 操作。修改前应先 validate，并通过专用 [pmr-ui-ai Skill](Skills/pmr-ui-ai/SKILL.md) 获取请求契约。
+`PMR_UIAI.Execute(json)` 提供 Panel Database 的结构化 `status/list/get/validate/upsert/unregister` 操作。修改前应先 validate，并通过 UI 模块自带的 [pmr-ui-ai Skill](Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md) 获取请求契约。
 
 ## 程序集与目录
 
@@ -501,6 +517,9 @@ AI 处理框架任务时先读取 [Skill Bus](Skills/skill-bus/SKILL.md)，由�
 | --- | --- |
 | `pmr-framework` | 生命周期、Model/System/Event、配置和所有运行时模块 |
 | `pmr-editor-toolkit` | Inspector Tab/分级栏和搜索树编辑器 |
+| `pmr-package-ai` | 结构化查询、安装、导入和安全卸载 PMR 模块包 |
+| `pmr-audio` / `pmr-excel` / `pmr-local-net` | 对应已安装模块的领域实现与验证规则 |
+| `pmr-net` / `pmr-storage` / `pmr-ui` | 对应已安装模块的领域实现与验证规则 |
 | `pmr-ui-ai` | 结构化查询、校验和修改 Panel Database |
 | `skill-accumulator` | 修复或沉淀可复用的 PMR Skill 知识 |
 

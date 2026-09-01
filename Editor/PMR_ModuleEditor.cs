@@ -60,7 +60,7 @@ public abstract class PMR_ModuleEditor : EditorWindow
     protected virtual void InjectTabs()
     {
         for (int i = 0; i < tabComponents.Count; i++)
-            services.Inject(tabComponents[i]);
+            PMR_EditorReflectionInjector.Inject(services, tabComponents[i]);
     }
 
     protected void DrawModuleEditor()
