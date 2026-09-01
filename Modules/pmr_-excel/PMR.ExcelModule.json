@@ -1,0 +1,35 @@
+{
+    "protocol": "com.pmr.framework.module",
+    "protocolVersion": "1.3.0",
+    "module": {
+        "id": "PMR.Excel",
+        "registryId": "PMR.Excel",
+        "packageName": "",
+        "displayName": "PMR Excel",
+        "enabled": true,
+        "version": "",
+        "gitPath": "",
+        "scope": "Editor",
+        "ownership": "official",
+        "codeType": "PMR.Editor.PMR_ExcelReader",
+        "codeAssembly": "PMRExcelEditor"
+    },
+    "packageManager": {
+        "summary": "ScriptableObject \u4e0e Excel \u53cc\u5411\u8f6c\u6362\u7f16\u8f91\u5668\u6a21\u5757\u3002",
+        "description": "\u63d0\u4f9b\u591a SO \u5de5\u4f5c\u7c3f\u5bfc\u51fa\u3001Excel \u56de\u5199\u3001\u7ed3\u6784\u9884\u89c8\u548c Project \u7a97\u53e3\u5feb\u6377\u64cd\u4f5c\u3002",
+        "documentationUrl": "",
+        "images": []
+    },
+    "dependencies": [],
+    "tags": [
+        "editor",
+        "excel",
+        "scriptable-object"
+    ],
+    "unity": {
+        "assetGuid": "",
+        "assetPath": ""
+    },
+    "payloadFormat": "UnityJsonUtility",
+    "payload": "{}"
+}
