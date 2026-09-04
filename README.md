@@ -1,145 +1,230 @@
 # PMR Framework
 
-PMR Framework 是面向 Unity 的核心运行时框架。核心只负责 `Model`、`System`、`Event`、服务容器、场景生命周期和基础序列化工具。
+PMR Framework 是一套 Unity 运行时框架，用来统一管理游戏系统、游戏数据、事件和场景生命周期。
 
-运行时代码位于 `PMRFramework` 程序集，编辑器代码位于独立的 `PMRFrameworkEditor` 程序集。本文只描述核心框架，不描述任何外部功能包或扩展目录。
+普通项目只需要记住三件事：
 
-## 入口
+1. 启动场景放一个 `MainFrameWork`。
+2. 业务逻辑写在 `PMR_BaseSystem` 中。
+3. 游戏状态写在 `PMR_BaseModel` 中。
 
-框架只有两个入口组件：
+## 一、开始使用
 
-| 组件 | 用途 |
-| --- | --- |
-| `MainFrameWork` | 应用级持久化入口。创建服务、Model/System 管理器，应用显式注册，并转发 Unity 生命周期。 |
-| `ScenesFramework` | 场景级入口。收集当前 Scene 的 System，按 Scene 作用域注册，并在退出时释放其 System 和 Model。 |
+### 1. 放置全局入口
 
-在启动场景中通过 `GameObject/PMR_Framework/MainFrameWork` 创建一个 `MainFrameWork`。需要场景所有权时，在对应场景通过 `GameObject/PMR_Framework/ScenesFramework` 创建一个 `ScenesFramework`。
+在 Unity 菜单中选择：
 
-`MainFrameWork` 是唯一的全局入口。它必须显式放置，不会因为访问静态 API 而隐式创建 GameObject。每个 `ScenesFramework` 只管理所在 Scene；多个 Additive Scene 可以同时进入，`ScenesFramework.Current` 仅表示最近进入的便利引用，不是所有权限制。
+`GameObject > PMR_Framework > MainFrameWork`
 
-## 生命周期
+整个项目只放一个。它会跨场景保留。
 
-`MainFrameWork.Awake` 建立单例、调用 `DontDestroyOnLoad`、订阅 Scene 事件并初始化核心管理器。
+### 2. （需要存档时）添加 Storage System
 
-初始化顺序如下：
+选中 `MainFrameWork` 对象，点击 **Add Component**，添加 `PMR_StorageSystem`。
 
-1. 创建服务容器、Model 管理器和 System 管理器。
-2. 应用 `PMR_RuntimeRegistry` 中的服务、注入器和 System 绑定。
-3. 创建缺失的 Global System，按 Priority 注入并同步初始化。
-4. 按顺序执行 `IAsyncInitSystem`。
-5. 将 `Update`、`LateUpdate` 和 `FixedUpdate` 转发给对应接口。
-6. `Shutdown` 反向释放 System，随后清理 Model 和服务。
+Storage System 默认支持 JSON、Binary 和 PlayerPrefs。它不需要额外的注册脚本。
 
-`MainFrameWork.IsInitialized` 表示同步管理器已经建立，不表示异步初始化完成。需要完整就绪状态时，观察 `PMR_SystemMgr.IsAsyncInitializing` 和 `AsyncInitProgress`，或建立项目自己的完成屏障。
+### 3. 管理场景对象（可选）
 
-## 注册
+场景有自己的 System 或 Model 时，在该场景选择：
 
-业务代码在 `MainFrameWork` 初始化前，通过一个较早执行的 Bootstrap 组件完成显式注册。`MainFrameWork` 使用较晚的执行顺序，确保这些注册和场景 System 的 `Awake` 已完成：
+`GameObject > PMR_Framework > ScenesFramework`
+
+场景卸载时，属于它的 System 和 Model 会自动清理。没有 `ScenesFramework` 的对象按全局对象管理。
+
+## 二、三个核心概念
+
+| 类型 | 负责什么 | 常见例子 |
+| --- | --- | --- |
+| `System` | 执行逻辑，连接 Unity 生命周期 | 战斗、输入、计时、任务 |
+| `Model` | 保存状态，只放数据 | 玩家金币、关卡进度、背包 |
+| `Event` | 通知状态发生变化 | 金币变化、任务完成 |
+
+简单判断：需要“做事”就写 System，需要“记住数据”就写 Model，需要“告诉别人”就发 Event。
+
+## 三、完整示例：玩家金币
+
+下面的示例展示一个常见的全局玩家数据流程：创建 Model、由 System 修改数据、保存和读取。
+
+### PlayerModel.cs
 
 ```csharp
 using PMR;
-using UnityEngine;
+using PMR_Model;
 
-public sealed class GameRegistration : MonoBehaviour
+[System.Serializable]
+public sealed class PlayerModel : PMR_BaseModel
 {
-    private void Awake()
+    public int Coins;
+    public int Level = 1;
+}
+```
+
+`PMR_BaseModel` 子类由框架直接创建，不需要 Bootstrap、工厂或其他注册代码。普通类保留公开无参构造函数即可（不写构造函数就是公开无参构造）。
+
+### PlayerSystem.cs
+
+```csharp
+using PMR;
+
+public sealed class PlayerSystem : PMR_BaseSystem
+{
+    private PlayerModel player;
+    private ModelStorageSkill storage;
+
+    protected override void OnInitSystem()
     {
-        PMR_RuntimeRegistry.RegisterSystem<EconomySystem>();
-        PMR_RuntimeRegistry.RegisterModelFactory<PlayerModel>(() => new PlayerModel());
-        // RegisterService / RegisterInjector / RegisterSystemBinding are available for dependencies.
+        player = MainFrameWork.GetModel<PlayerModel>();
+        if (player == null)
+            player = MainFrameWork.CreateModel<PlayerModel>();
+        storage = new ModelStorageSkill(player);
+    }
+
+    public void AddCoins(int amount)
+    {
+        player.Coins += amount;
+    }
+
+    public void Save()
+    {
+        storage.Save("player", StorageBackend.Json);
+    }
+
+    public bool Load()
+    {
+        return storage.Load("player", StorageBackend.Json);
     }
 }
 ```
 
-可用方法按职责命名：
+### 在 Unity 中放置
 
-| 方法 | 用途 |
-| --- | --- |
-| `System<T>` | 注册 Global 或 Scene System，以及可选 Priority。 |
-| `Service<T>` | 注册服务工厂、生命周期和作用域。 |
-| `Inject<T>` | 注册类型安全的依赖注入器。 |
-| `Bind<T>` | 注册 System 与服务容器之间的绑定。 |
-| `Model<T>` | 注册 Model 工厂和可选状态复制器。 |
-| `Flow<T>` | 注册流程元数据。 |
-
-`PMR_RuntimeRegistry` 提供运行时注册存储和 API，业务代码直接使用它。
-
-## System
-
-`PMR_BaseSystem` 是带 Unity 生命周期的行为组件，实现 `ISystem`。
-
-- `Awake` 自动注册；重复注册会被管理器忽略。
-- `Priority` 越小越先更新；相同 Priority 保持注册顺序。
-- `IUpdateSystem`、`ILateUpdateSystem` 和 `IFixedUpdateSystem` 接入统一 Tick。
-- `IAsyncInitSystem` 按 Priority 顺序串行初始化。
-- System 应在 `OnDisposeSystem` 中释放事件、回调和非 Unity 资源。
-
-通过全局入口获取 Global System：
+1. 将 `PlayerSystem` 挂到 `MainFrameWork` 对象上，使它成为全局 System。
+2. 确认同一个对象上有 `PMR_StorageSystem`（不需要存档时可以省略）。
+3. 在其他脚本中调用：
 
 ```csharp
-MainFrameWork.TryGetSystem(out EconomySystem economy);
-EconomySystem system = MainFrameWork.GetSystem<EconomySystem>();
+PlayerSystem player = MainFrameWork.GetSystem<PlayerSystem>();
+player.AddCoins(100);
+player.Save();
+bool success = player.Load();
 ```
 
-通过 `ScenesFramework` 获取 Scene System：
+### 场景数据
+
+场景专属 Model 使用该场景的 `ScenesFramework`：
 
 ```csharp
-ScenesFramework scenes = ScenesFramework.Current;
-RoundSystem round = scenes.GetSystem<RoundSystem>();
+ScenesFramework scene = ScenesFramework.Current;
+PlayerModel model = scene.CreateModel<PlayerModel>();
+PlayerModel sameModel = scene.GetModel<PlayerModel>();
 ```
 
-## Model
+同一个 Model 类型可以同时有一个全局实例和多个场景实例，它们互不影响。
 
-`PMR_BaseModel` 是纯 C# 状态对象。Model 不持有 Scene 对象，也不自行注册或销毁。
+## 四、事件通知（可选）
 
-- `MainFrameWork.CreateModel<T>()` 创建 Global Model；`GetModel/TryGetModel/HasModel` 只查询。
-- `ScenesFramework.CreateModel<T>()` 创建当前 Scene Model；`GetModel/TryGetModel/HasModel` 只查询，已存在时不会返回旧实例。
-- `DestroyModel<T>()` 主动销毁指定所有者的 Model；Scene 退出和框架关闭也会自动清理。
-- 同一类型的 Global Model 与 Scene Model 彼此隔离。
-- `Save` 和 `Load` 依赖已注册的持久化服务。
-
-## Event
-
-使用小型静态事件中心通知状态变化，持久状态仍放在 Model 中：
+事件只传递通知，数据仍然放在 Model 中。建议按功能建立一个静态事件类：
 
 ```csharp
-public static class GameEvents
+using PMR;
+
+public static class PlayerEvents
 {
-    public static readonly PMR_Event<int> GoldChanged = new PMR_Event<int>();
+    public static readonly PMR_Event<int> CoinsChanged = new PMR_Event<int>();
 }
 
-GameEvents.GoldChanged.Register(OnGoldChanged);
-GameEvents.GoldChanged.Register(ShowTutorialOnce, 1);
-GameEvents.GoldChanged.UnRegister(OnGoldChanged);
+// 修改金币后通知其他系统
+PlayerEvents.CoinsChanged.Invoke(player.Coins);
+
+// 监听和取消监听
+PlayerEvents.CoinsChanged.Register(OnCoinsChanged);
+PlayerEvents.CoinsChanged.UnRegister(OnCoinsChanged);
 ```
 
-事件监听器使用调用快照；单个监听器抛出异常不会阻断其他监听器。非 Unity 对象订阅者必须在自己的生命周期结束时显式取消订阅。
+非 Unity 对象的监听者必须在自己的生命周期结束时取消监听。System 可以在 `OnDisposeSystem` 中完成这件事。
 
-## 基础工具
+## 五、更新顺序
 
-核心程序集还提供可复用的对象池、LRU 缓存、插值器、二进制读写器、可序列化字典和元组等基础工具。它们不参与框架入口初始化，按需在项目代码中使用。
+只有需要框架统一排序的逻辑才实现以下接口：
 
-## 编辑器工具
+| 接口 | 方法 | 用途 |
+| --- | --- | --- |
+| `IUpdateSystem` | `OnSystemUpdate()` | 普通帧更新 |
+| `ILateUpdateSystem` | `OnSystemLateUpdate()` | LateUpdate 阶段 |
+| `IFixedUpdateSystem` | `OnSystemFixedUpdate()` | 物理帧更新 |
 
-核心编辑器程序集提供：
+`Priority` 越小越早执行；相同 Priority 按注册顺序执行。不需要每帧执行的 System 不必实现这些接口。
 
-- `PMR_Framework/Debug/系统面板`：查看 System 类型、状态、Priority 和作用域。
-- `PMR_Framework/Debug/事件统计`：查看事件订阅者、剩余触发次数和统计数据。
-- `PMR_InspectorGUI`：复用 Inspector Tab、分级栏和面包屑控件。
-- `PMR_SearchTreeEditorWindow<T>`：构建左树右详情的可搜索编辑器窗口。
+## 六、常用 API
 
-## 约束
+### 全局 System
 
-- Player runtime 不通过反射发现 System、服务、注入器或 Model 工厂；全部使用显式注册。
-- Model 保存状态，System 持有行为和 Unity 对象，Event 只负责通知。
-- 需要框架排序时实现 PMR 更新接口，不要另写普通 Unity `Update`。
-- Scene System 使用 `InitSystem(false)`，不要把场景根对象搬入 `DontDestroyOnLoad`。
-- 修改生命周期、持久化或序列化契约后，至少验证初始化、查询、场景切换、重复注册和反向释放路径。
+```csharp
+MainFrameWork.GetSystem<PlayerSystem>();
+MainFrameWork.TryGetSystem(out PlayerSystem player);
+MainFrameWork.HasSystem<PlayerSystem>();
+```
 
-## AI Skill
+### Model
 
-处理本框架任务时先读取 [Skill Bus](Skills/skill-bus/SKILL.md)，由它选择最小的领域 Skill。核心生命周期和注册规则见 [pmr-framework Skill](Skills/pmr-framework/SKILL.md)。
+```csharp
+MainFrameWork.CreateModel<PlayerModel>();
+MainFrameWork.GetModel<PlayerModel>();
+MainFrameWork.TryGetModel(out PlayerModel player);
+MainFrameWork.HasModel<PlayerModel>();
+MainFrameWork.DestroyModel<PlayerModel>();
+```
 
-## License
+`GetModel` 只查询，不会自动创建；创建时使用 `CreateModel<T>()`。Model 必须继承 `PMR_BaseModel`。
 
-见 [LICENSE](LICENSE)。
+### 存档能力
+
+`ModelStorageSkill` 是一个装饰器，不是 Model 基类。它实现 `IModelSkill`，包装一个 Model 后提供 `Save` 和 `Load` 方法。普通 Model 不需要实现任何存档接口：
+
+```csharp
+ModelStorageSkill storage = new ModelStorageSkill(player);
+storage.Save("player", StorageBackend.Json);
+storage.Load("player", StorageBackend.Json);
+```
+
+不需要存档的 Model 只继承 `PMR_BaseModel` 即可。
+
+## 七、可选模块
+
+| 模块 | 用途 | 目录 |
+| --- | --- | --- |
+| `pmr_-audio` | 音频播放、配置和对象池 | `Modules/pmr_-audio/` |
+| `pmr_-excel` | ScriptableObject 与 Excel 互相导入导出 | `Modules/pmr_-excel/` |
+| `pmr_-storage` | JSON、Binary、PlayerPrefs 存档 | `Modules/pmr_-storage/` |
+| `pmr_-ui` | 面板、弹窗、层级和 UI 对象池 | `Modules/pmr_-ui/` |
+
+## 八、常见问题
+
+**System 获取不到？**
+
+确认场景中存在 `MainFrameWork`，脚本继承了 `PMR_BaseSystem`，并使用了正确的入口。全局 System 用 `MainFrameWork.GetSystem<T>()`，场景 System 用 `ScenesFramework.Current.GetSystem<T>()`。
+
+**Model 创建失败？**
+
+确认类型继承 `PMR_BaseModel`，并且有公开无参构造函数。不要用 `GetModel` 代替 `CreateModel`。
+
+**保存失败？**
+
+确认已经安装 `pmr_-storage` 模块，并把 `PMR_StorageSystem` 挂到 `MainFrameWork` 对象上。使用存档时用 `ModelStorageSkill` 包装 Model。
+
+**场景卸载后数据没有清理？**
+
+确认场景中放置了 `ScenesFramework`。全局 Model 和全局 System 本来就会跨场景保留。
+
+## 目录速览
+
+- `Base/`：System、Model、Event 和通用工具
+- `Core/`：框架入口、场景管理、注册和生命周期
+- `Interfaces/`：公共接口
+- `Modules/`：可选模块
+- `Editor/`：Unity 编辑器工具
+
+## 许可证
+
+详见 [LICENSE](LICENSE)。

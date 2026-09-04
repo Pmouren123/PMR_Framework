@@ -19,13 +19,9 @@ public sealed class PlayerProgressModel : PMR_BaseModel
 
 Create a Global instance through `MainFrameWork.CreateModel<PlayerProgressModel>()`, or query an existing one through `GetModel`/`TryGetModel`. Create Scene state through the owning `ScenesFramework.CreateModel<T>()`; never use direct construction as a managed instance. Destroy explicitly through the same owner when its lifetime should end early, otherwise Scene exit or MainFrameWork shutdown performs cleanup. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
 
-Register construction metadata for every managed Model from a Bootstrap component before `MainFrameWork.Awake`:
+`CreateModel<T>` constructs the Model directly, so no Bootstrap registration is required. The Model must have a public parameterless constructor (the compiler-generated constructor is sufficient for a normal class). The Framework registers, initializes, owns, and later disposes the created instance.
 
-```csharp
-PMR_RuntimeRegistry.RegisterModelFactory<PlayerProgressModel>(() => new PlayerProgressModel());
-```
-
-The registry stores no Model instance and does not choose its owner; the Framework creates and owns a Global or Scene instance according to the explicit `CreateModel` entry used. Supply the optional `copyState` callback when loaded state needs explicit migration or copying; otherwise Storage falls back to a `JsonUtility` overwrite of the existing managed instance.
+For persistence convenience, wrap the Model with `new ModelStorageSkill(model)`. The skill implements `IModelSkill` and exposes `Save`/`Load` methods without changing the Model inheritance chain. The Storage System remains responsible for providers and serialization; use an explicit copy/migration step in the Model or storage workflow when the schema needs one.
 
 Before changing persistence, inspect `PMR_StorageSystem.LoadModel` and the selected provider. Base-class fields, polymorphism, dictionaries, Unity objects, and schema evolution need explicit verification.
 

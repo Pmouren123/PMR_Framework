@@ -62,7 +62,7 @@ Player runtime does not read attributes or members through reflection. Register 
 
 - `PMR_RuntimeRegistry.RegisterSystem<T>(scope, priority)` defines auto-creation, default scope, and optional priority. A pre-placed unregistered System still registers from `Awake`, using scene ownership or Global defaults.
 - `PMR_RuntimeRegistry.RegisterService`, `RegisterSystemBinding`, and `RegisterInjector` replace runtime `[PMR_Service]` and `[PMR_Inject]` discovery with typed delegates.
-- `PMR_RuntimeRegistry.RegisterModelFactory` defines managed Model construction and optional state copying.
+- Model construction does not require runtime registration. `PMR_ModelMgr` directly creates `PMR_BaseModel` subclasses with their public parameterless constructor.
 - `PMR_RuntimeRegistry.RegisterFlow<T>` supplies flow metadata returned by `PMR_FlowMetadata`.
 - Attribute types remain source-compatible metadata for Editor tooling, but player behavior must not depend on them being discovered.
 
@@ -73,11 +73,11 @@ Player runtime does not read attributes or members through reflection. Register 
 - `MainFrameWork` constructs and owns one internal `PMR_ModelMgr`. There is no Model manager singleton or public manager access, and `PMR_BaseModel` does not register itself from its constructor.
 - Default MainFrameWork Model APIs address `Global`. `ScenesFramework` Model APIs address that runtime's Scene owner; the MainFrameWork scope overload accepts any entered Scene Framework by scene name. Scene names remain part of Model identity, so concurrently loaded scenes should use unique names.
 - Model identity includes contract type, `PMR_RegistrationScope`, and scene name. The same type may have independent Global and Scene instances, and lookups never fall back across owners.
-- `CreateModel<T>` and `TryCreateModel<T>` require a factory registered through `PMR_RuntimeRegistry.RegisterModelFactory<T>`. They only create a new instance and fail when the owner already contains that Model. `GetModel<T>`, `TryGetModel<T>`, and `HasModel<T>` are query-only APIs. The Registry stores construction metadata only; the completed object is registered, owned, and initialized by MainFrameWork before being returned.
-- Directly constructed Models are unmanaged. Public `IModel` is a marker contract; initialization and disposal use an internal lifecycle interface. Consumers acquire and destroy managed instances through `MainFrameWork` or `ScenesFramework`; `PMR_BaseModel` does not expose public lifecycle methods.
+- `CreateModel<T>` and `TryCreateModel<T>` directly instantiate a `PMR_BaseModel` subclass and fail when the owner already contains that Model. `GetModel<T>`, `TryGetModel<T>`, and `HasModel<T>` are query-only APIs. The completed object is registered, owned, and initialized by MainFrameWork before being returned.
+- Directly constructed Models are unmanaged; managed instances must be acquired and destroyed through `MainFrameWork` or `ScenesFramework`. Public `IModel` is a marker contract, and initialization/disposal use an internal lifecycle interface.
 - `DestroyModel<T>` removes the owned instance and all of its contract mappings, then disposes it once. Scene exit destroys its Scene Models, and Framework shutdown destroys all remaining Models after Systems.
 - Exact type lookup wins; assignable-type lookup is cached per owner.
-- `PMR_BaseModel` is only a managed state repository; it has no Storage dependency or `Save`/`Load` API. `PMR_StorageSystem.SaveModel/LoadModel` owns Model persistence, applies a registered `copyState` callback when available, and otherwise falls back to `JsonUtility.FromJsonOverwrite`.
+- `PMR_BaseModel` is a managed state repository. `ModelStorageSkill` is a separate decorator that implements `IModelSkill`, wraps an `IModel`, and provides `Save/Load` methods that forward to `PMR_StorageSystem`, which owns providers and loaded-state application.
 - The internal string/object data store is runtime state; confirm serializer behavior before assuming it persists.
 
 Important source files: `Base/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, `Core/Registry/PMR_ModelMgr.cs`, and `Modules/pmr_-storage/Runtime/PMR_StorageSystem.cs` for persistence.

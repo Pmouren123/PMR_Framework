@@ -11,7 +11,7 @@ Treat `Runtime/PMR_StorageSystem.cs` and the provider implementations in `Runtim
 
 - Initialization does not choose a default provider. Call `SwitchProvider` or `SetProvider` before using overloads without a `StorageBackend`.
 - Overloads with an explicit backend lazily create and cache that backend without changing the selected default provider.
-- Use `SaveModel` and `LoadModel` for PMR Models. Storage owns key selection and loaded-state application; `PMR_BaseModel` is only a state repository.
+- Use `SaveModel` and `LoadModel` for PMR Models, or wrap the Model with `new ModelStorageSkill(model)` and call its `Save/Load` methods. Storage owns key selection and loaded-state application; the skill is only a convenience facade.
 - Model persistence defaults to the concrete Model type name as its key. Pass an explicit stable key when a type may be renamed.
 - Use `IPMR_StorageProvider` for a custom backend rather than branching `PMR_StorageSystem` call sites.
 - The default file root is `Application.persistentDataPath/PMR_Saves`; pre-place the manager when its serialized path or PlayerPrefs prefix must differ.

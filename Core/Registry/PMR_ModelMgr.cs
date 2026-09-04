@@ -47,12 +47,13 @@ namespace PMR
             return false;
         }
 
-        public T CreateModel<T>() where T : class
+        public T CreateModel<T>() where T : PMR_BaseModel, new()
         {
             return CreateModel<T>(PMR_RegistrationScope.Global);
         }
 
-        public T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        public T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null)
+            where T : PMR_BaseModel, new()
         {
             if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
             {
@@ -75,13 +76,13 @@ namespace PMR
             return RegisterModel(typeof(T), model, scope, normalizedSceneName) ? model : null;
         }
 
-        public bool TryCreateModel<T>(out T model) where T : class
+        public bool TryCreateModel<T>(out T model) where T : PMR_BaseModel, new()
         {
             return TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
         }
 
         public bool TryCreateModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
-            where T : class
+            where T : PMR_BaseModel, new()
         {
             if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName) ||
                 TryFindEntry<T>(scope, normalizedSceneName, out _))
@@ -331,15 +332,12 @@ namespace PMR
             entry.Initialized = false;
         }
 
-        private static T CreateModelInstance<T>() where T : class
+        private static T CreateModelInstance<T>() where T : PMR_BaseModel, new()
         {
             if (PMR_RuntimeRegistry.TryCreateModel(out T registeredModel))
                 return registeredModel;
 
-            Debug.LogError(
-                $"[PMR_ModelMgr] No factory registered for model '{typeof(T).Name}'. " +
-                "Register one with PMR_RuntimeRegistry.RegisterModelFactory<T>(() => new T()).");
-            return null;
+            return new T();
         }
 
         private static bool TryNormalizeOwner(

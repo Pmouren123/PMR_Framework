@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using PMR_Base;
+using PMR_Model;
 using PMR_System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -245,12 +246,13 @@ namespace PMR
                    framework.modelMgr.HasModel<T>(scope, sceneName);
         }
 
-        public static T CreateModel<T>() where T : class
+        public static T CreateModel<T>() where T : PMR_BaseModel, new()
         {
             return CreateModel<T>(PMR_RegistrationScope.Global);
         }
 
-        public static T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        public static T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null)
+            where T : PMR_BaseModel, new()
         {
             PMR_Framework framework = Instance;
             if (!CanAccessModelOwner(framework, scope, sceneName, true))
@@ -258,13 +260,13 @@ namespace PMR
             return framework.modelMgr.CreateModel<T>(scope, sceneName);
         }
 
-        public static bool TryCreateModel<T>(out T model) where T : class
+        public static bool TryCreateModel<T>(out T model) where T : PMR_BaseModel, new()
         {
             return TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
         }
 
         public static bool TryCreateModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
-            where T : class
+            where T : PMR_BaseModel, new()
         {
             PMR_Framework framework = Instance;
             if (!CanAccessModelOwner(framework, scope, sceneName, false))

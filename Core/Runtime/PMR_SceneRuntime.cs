@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using PMR_Model;
 using PMR_System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -82,7 +83,7 @@ namespace PMR
                 PMR_RegistrationScope.Scene, gameObject.scene.name);
         }
 
-        public T CreateModel<T>() where T : class
+        public T CreateModel<T>() where T : PMR_BaseModel, new()
         {
             if (!CanAccessModels())
             {
@@ -95,7 +96,7 @@ namespace PMR
                 PMR_RegistrationScope.Scene, gameObject.scene.name);
         }
 
-        public bool TryCreateModel<T>(out T model) where T : class
+        public bool TryCreateModel<T>(out T model) where T : PMR_BaseModel, new()
         {
             if (!CanAccessModels())
             {
