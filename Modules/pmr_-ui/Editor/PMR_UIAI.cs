@@ -187,6 +187,8 @@ public static class PMR_UIAI
             if (string.IsNullOrWhiteSpace(entry.PanelId)) issues.Add("panel with empty ID");
             else if (!ids.Add(entry.PanelId)) issues.Add("duplicate panel ID: " + entry.PanelId);
             if (entry.Prefab == null) issues.Add("missing prefab: " + entry.PanelId);
+            else if (entry.Prefab.GetComponent<PMR.PMR_BasePanel>() == null)
+                issues.Add("prefab missing PMR_BasePanel: " + entry.PanelId);
         }
         return issues;
     }

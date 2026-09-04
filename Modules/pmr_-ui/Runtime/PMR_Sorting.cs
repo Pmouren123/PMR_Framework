@@ -1,159 +1,161 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
-using PMR;
 
-/// <summary>统一排序组件: Canvas/Sprite/UI 子对象通用, 业务层只需关心 Layer 和 Order</summary>
+/// <summary>统一控制 Canvas、SpriteRenderer 和 UGUI 子节点的渲染顺序。</summary>
 [ExecuteAlways]
 [DisallowMultipleComponent]
 [AddComponentMenu("PMR_Framework/PMR Sorting")]
 public class PMR_Sorting : MonoBehaviour
 {
-    /// <summary>排序值变更事件 (Editor 和 Runtime 均可用)</summary>
-    public static event System.Action OnAnyChanged;
+    public static event Action OnAnyChanged;
 
     [Header("排序")]
-    [SerializeField] private PMR_PanelLayer layer = PMR_PanelLayer.Normal;
-    [SerializeField] private int order = 0;
+    [SerializeField] private PMR.PMR_PanelLayer layer = PMR.PMR_PanelLayer.Normal;
+    [Min(0)] [SerializeField] private int order;
 
     [PMR_SortingLayer]
     [SerializeField] private string sortingLayerName = "Default";
 
-    private Canvas _canvas;
-    private SpriteRenderer _spriteRenderer;
-    private bool _isUIChild;
+    private Canvas canvas;
+    private SpriteRenderer spriteRenderer;
+    private bool isUiChild;
 
-    /// <summary>排序层 (Normal / Popup / TopMost), 决定所在渲染区间</summary>
-    public PMR_PanelLayer Layer
+    public PMR.PMR_PanelLayer Layer
     {
         get => layer;
-        set { layer = value; ApplySorting();
-#if UNITY_EDITOR
-            RepaintToolWindow();
-#endif
+        set
+        {
+            if (layer == value) return;
+            layer = value;
+            ApplySorting();
         }
     }
 
-    /// <summary>层内排序值, 越大越靠前(渲染在上层)</summary>
     public int Order
     {
         get => order;
-        set { order = Mathf.Max(0, value); ApplySorting();
-#if UNITY_EDITOR
-            RepaintToolWindow();
-#endif
-        }
-    }
-
-    /// <summary>Unity Sorting Layer 名称 (内部用, Canvas/Sprite 跨类型排序)</summary>
-    public string SortingLayerName
-    {
-        get => sortingLayerName;
         set
         {
-            sortingLayerName = value ?? "Default";
+            int clamped = Mathf.Max(0, value);
+            if (order == clamped) return;
+            order = clamped;
             ApplySorting();
-#if UNITY_EDITOR
-            RepaintToolWindow();
-#endif
         }
     }
 
-    /// <summary>最终 sortingOrder = LayerBase + Order</summary>
-    public int SortingOrder => LayerBase + order;
-
-    public static int LayerBaseFor(PMR_PanelLayer lyr) => lyr switch
+    public string SortingLayerName
     {
-        PMR_PanelLayer.Popup   => 100,
-        PMR_PanelLayer.TopMost => 200,
-        _                       => 0,
-    };
+        get => string.IsNullOrEmpty(sortingLayerName) ? "Default" : sortingLayerName;
+        set
+        {
+            string normalized = string.IsNullOrEmpty(value) ? "Default" : value;
+            if (sortingLayerName == normalized) return;
+            sortingLayerName = normalized;
+            ApplySorting();
+        }
+    }
 
-    private int LayerBase => LayerBaseFor(layer);
+    public int SortingOrder
+    {
+        get
+        {
+            long value = (long)LayerBaseFor(layer) + order;
+            return value > int.MaxValue ? int.MaxValue : (int)value;
+        }
+    }
+
+    public static int LayerBaseFor(PMR.PMR_PanelLayer value)
+    {
+        switch (value)
+        {
+            case PMR.PMR_PanelLayer.Popup: return 100;
+            case PMR.PMR_PanelLayer.TopMost: return 200;
+            default: return 0;
+        }
+    }
 
     private void Awake() => CacheComponents();
     private void OnEnable() => ApplySorting();
+    private void OnTransformParentChanged() => ApplySorting();
+
     private void OnValidate()
     {
         order = Mathf.Max(0, order);
+        if (string.IsNullOrEmpty(sortingLayerName)) sortingLayerName = "Default";
         CacheComponents();
+
 #if UNITY_EDITOR
-        // SetAsLastSibling 不能在 OnValidate 中调用, 始终延迟执行
-        var self = this;
-        UnityEditor.EditorApplication.delayCall += () =>
-        {
-            if (self != null) self.ApplySorting();
-        };
-        RepaintToolWindow();
+        PMR_SortingEditorScheduler.Schedule(this);
 #else
         ApplySorting();
 #endif
     }
 
-
     private void CacheComponents()
     {
-        _canvas = GetComponent<Canvas>();
-        if (_canvas == null)
-            _spriteRenderer = GetComponent<SpriteRenderer>();
-
-        _isUIChild = _canvas == null && _spriteRenderer == null && GetComponent<RectTransform>() != null;
+        canvas = GetComponent<Canvas>();
+        spriteRenderer = canvas == null ? GetComponent<SpriteRenderer>() : null;
+        isUiChild = canvas == null && spriteRenderer == null && GetComponent<RectTransform>() != null;
     }
 
     private void ApplySorting()
     {
-        int orderVal = SortingOrder;
+        CacheComponents();
 
-        if (_canvas != null)
+        if (canvas != null)
         {
-            _canvas.overrideSorting = true;
-            _canvas.sortingOrder = orderVal;
-            _canvas.sortingLayerName = sortingLayerName;
+            canvas.overrideSorting = true;
+            canvas.sortingLayerName = SortingLayerName;
+            canvas.sortingOrder = SortingOrder;
         }
-        else if (_spriteRenderer != null)
+        else if (spriteRenderer != null)
         {
-            _spriteRenderer.sortingLayerName = sortingLayerName;
-            _spriteRenderer.sortingOrder = orderVal;
+            spriteRenderer.sortingLayerName = SortingLayerName;
+            spriteRenderer.sortingOrder = SortingOrder;
         }
-        else if (_isUIChild && transform.parent != null)
+        else if (isUiChild && transform.parent != null)
         {
-#if UNITY_EDITOR
-            if (!Application.isPlaying)
-            {
-                var self = this;
-                UnityEditor.EditorApplication.delayCall += () =>
-                {
-                    if (self != null)
-                        SortSiblingsByOrder(self.transform.parent, self.SortingOrder);
-                };
-                OnAnyChanged?.Invoke();
-                return;
-            }
-#endif
-            SortSiblingsByOrder(transform.parent, orderVal);
+            SortChildren(transform.parent);
         }
 
         OnAnyChanged?.Invoke();
+#if UNITY_EDITOR
+        PMR_SortingEditorScheduler.MarkDirty();
+#endif
     }
 
-    /// <summary>将同父级下所有 PMR_Sorting 按排序值重整 sibling 顺序</summary>
-    private static void SortSiblingsByOrder(Transform parent, int myOrder)
+    /// <summary>按有效排序值稳定重排同一父节点下已配置排序组件的 UI 子物体。</summary>
+    public static void SortChildren(Transform parent)
     {
-        // 收集同父下的 PMR_Sorting
-        int childCount = parent.childCount;
-        var list = new System.Collections.Generic.List<(Transform t, int order)>();
-        for (int i = 0; i < childCount; i++)
+        if (parent == null) return;
+
+        var children = new List<ChildOrder>(parent.childCount);
+        var sortableSlots = new List<int>();
+        for (int i = 0; i < parent.childCount; i++)
         {
-            var child = parent.GetChild(i);
-            var s = child.GetComponent<PMR_Sorting>();
-            if (s != null && s._isUIChild)
-                list.Add((child, s.SortingOrder));
+            Transform child = parent.GetChild(i);
+            PMR_Sorting sorting = child.GetComponent<PMR_Sorting>();
+            bool sortable = sorting != null && sorting.isUiChild;
+            if (sortable)
+            {
+                children.Add(new ChildOrder(child, sorting.SortingOrder, i));
+                sortableSlots.Add(i);
+            }
         }
 
-        // 按排序值升序排列 (低在前先渲染, 高在后覆盖)
-        list.Sort((a, b) => a.order.CompareTo(b.order));
+        children.Sort((a, b) =>
+        {
+            int result = a.order.CompareTo(b.order);
+            return result != 0 ? result : a.originalIndex.CompareTo(b.originalIndex);
+        });
 
-        // 重设 sibling index (优先保持非 PMR_Sorting 的 sibling 不动)
-        for (int i = 0; i < list.Count; i++)
-            list[i].t.SetAsLastSibling();
+        for (int i = 0; i < children.Count; i++)
+        {
+            int targetSlot = sortableSlots[i];
+            if (parent.GetChild(targetSlot) != children[i].transform)
+                children[i].transform.SetSiblingIndex(targetSlot);
+        }
     }
 
     [ContextMenu("强制刷新排序")]
@@ -163,22 +165,56 @@ public class PMR_Sorting : MonoBehaviour
         ApplySorting();
     }
 
-    public static bool s_EditorDirty;
-
-#if UNITY_EDITOR
-    private static void RepaintToolWindow()
+    /// <summary>重新应用当前场景中所有 PMR_Sorting 的设置。</summary>
+    public static void ApplyAll()
     {
-        s_EditorDirty = true;
-        UnityEditor.EditorApplication.update -= OnceRepaint;
-        UnityEditor.EditorApplication.update += OnceRepaint;
+        PMR_Sorting[] all = FindObjectsOfType<PMR_Sorting>(true);
+        for (int i = 0; i < all.Length; i++)
+            if (all[i] != null) all[i].ApplySorting();
     }
 
-    private static void OnceRepaint()
+    public static bool s_EditorDirty;
+
+    private struct ChildOrder
     {
-        UnityEditor.EditorApplication.update -= OnceRepaint;
-        foreach (var win in Resources.FindObjectsOfTypeAll<UnityEditor.EditorWindow>())
-            if (win != null && win.GetType().Name == "PMR_UISortingTool")
-                win.Repaint();
+        public readonly Transform transform;
+        public readonly int order;
+        public readonly int originalIndex;
+
+        public ChildOrder(Transform transform, int order, int originalIndex)
+        {
+            this.transform = transform;
+            this.order = order;
+            this.originalIndex = originalIndex;
+        }
+    }
+
+#if UNITY_EDITOR
+    private static class PMR_SortingEditorScheduler
+    {
+        private static readonly HashSet<PMR_Sorting> pending = new HashSet<PMR_Sorting>();
+
+        public static void Schedule(PMR_Sorting sorting)
+        {
+            if (sorting != null) pending.Add(sorting);
+            UnityEditor.EditorApplication.delayCall -= Flush;
+            UnityEditor.EditorApplication.delayCall += Flush;
+        }
+
+        public static void MarkDirty()
+        {
+            s_EditorDirty = true;
+        }
+
+        private static void Flush()
+        {
+            UnityEditor.EditorApplication.delayCall -= Flush;
+            PMR_Sorting[] scheduled = new PMR_Sorting[pending.Count];
+            pending.CopyTo(scheduled);
+            pending.Clear();
+            for (int i = 0; i < scheduled.Length; i++)
+                if (scheduled[i] != null) scheduled[i].ApplySorting();
+        }
     }
 #endif
 }

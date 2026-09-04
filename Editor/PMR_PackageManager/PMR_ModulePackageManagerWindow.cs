@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using PMR;
 using UnityEditor;
 using UnityEngine;
@@ -174,6 +175,9 @@ namespace PMR.Editor
             if (GUILayout.Button(PMR_Text.PackageManagerSync, EditorStyles.toolbarButton, GUILayout.Width(54f)))
                 SyncCatalog(true);
 
+            if (GUILayout.Button(PMR_Text.PackageManagerCheckUpdates, EditorStyles.toolbarButton, GUILayout.Width(72f)))
+                CheckForUpdates(GetSelectedPackageItems(SelectedNodes));
+
             if (SelectedNodes.Count <= 1)
             {
                 PMR_ModulePackageInfo item = node != null && !node.IsGroup ? node.Value : null;
@@ -252,6 +256,13 @@ namespace PMR.Editor
                 else
                     menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerPullGit));
 
+                List<PMR_ModulePackageInfo> updateItems = GetUpdateItems(selectedItems);
+                if (updateItems.Count > 0)
+                    menu.AddItem(new GUIContent(PMR_Text.PackageManagerCheckUpdates), false,
+                        () => CheckForUpdates(updateItems));
+                else
+                    menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerCheckUpdates));
+
                 List<PMR_ModulePackageInfo> deleteItems = GetDeletableItems(selectedItems);
                 if (deleteItems.Count > 0)
                     menu.AddItem(new GUIContent(PMR_Text.PackageManagerDeleteLocal), false,
@@ -281,6 +292,12 @@ namespace PMR.Editor
                 menu.AddItem(new GUIContent(PMR_Text.PackageManagerPullGit), false, () => PullGit(item));
             else
                 menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerPullGit));
+
+            if (GetUpdateItems(new[] { item }).Count > 0)
+                menu.AddItem(new GUIContent(PMR_Text.PackageManagerCheckUpdates), false,
+                    () => CheckForUpdates(new[] { item }));
+            else
+                menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerCheckUpdates));
         }
 
         protected override void OnItemDoubleClicked(PMR_ModulePackageInfo item)
@@ -719,6 +736,136 @@ namespace PMR.Editor
             return result;
         }
 
+        private static List<PMR_ModulePackageInfo> GetUpdateItems(
+            IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            var result = new List<PMR_ModulePackageInfo>();
+            if (items == null) return result;
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                if (item != null && !item.IsRegistryRegistration &&
+                    !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
+                    result.Add(item);
+            }
+            return result;
+        }
+
+#if false
+
+            operationStatus = PMR_Text.PackageManagerCheckUpdates + "：" + checkedCount +
+                              "，" + PMR_Text.PackageManagerUpdate + "：" + updateCount;
+#endif
+        private void CheckForUpdates(IReadOnlyList<PMR_ModulePackageInfo> selectedItems)
+        {
+            List<PMR_ModulePackageInfo> items = GetUpdateItems(selectedItems);
+            if (items.Count == 0)
+                items = GetUpdateItems(PMR_ModulePackageReader.ReadLocalPackages());
+            if (items.Count == 0)
+            {
+                operationStatus = PMR_Text.PackageManagerGitEmptyWarning;
+                Repaint();
+                return;
+            }
+
+            int checkedCount = 0;
+            int updateCount = 0;
+            var details = new StringBuilder();
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                PMR_ModulePackageUpdateResult result = PMR_ModulePackageUpdater.Check(item);
+                if (!result.Succeeded)
+                {
+                    AppendUpdateDetail(details, GetPackageLabel(item) + ": " +
+                        PMR_Text.PackageManagerUpdateCheckFailed + " - " + result.Error);
+                    continue;
+                }
+
+                checkedCount++;
+                string label = GetPackageLabel(item);
+                string currentVersion = string.IsNullOrWhiteSpace(result.LocalVersion)
+                    ? "?"
+                    : result.LocalVersion;
+                string remoteVersion = string.IsNullOrWhiteSpace(result.RemoteVersion)
+                    ? "?"
+                    : result.RemoteVersion;
+                if (!result.UpdateAvailable)
+                {
+                    AppendUpdateDetail(details, label + ": " + PMR_Text.PackageManagerUpdateUpToDate +
+                        " (" + PMR_Text.PackageManagerUpdateCurrentPrefix + currentVersion +
+                        ", " + PMR_Text.PackageManagerUpdateRemotePrefix + remoteVersion + ")");
+                    continue;
+                }
+
+                updateCount++;
+                AppendUpdateDetail(details, label + ": " + PMR_Text.PackageManagerUpdateAvailablePrefix +
+                    " (" + PMR_Text.PackageManagerUpdateCurrentPrefix + currentVersion +
+                    ", " + PMR_Text.PackageManagerUpdateRemotePrefix + remoteVersion + ")");
+                string message = PMR_Text.PackageManagerUpdateAvailablePrefix + label +
+                                 "\n" + currentVersion + " -> " + remoteVersion;
+                if (EditorUtility.DisplayDialog(PMR_Text.PackageManagerUpdateTitle, message,
+                        PMR_Text.PackageManagerUpdate, PMR_Text.PackageManagerSkipUpdate))
+                {
+                    if (ApplyUpdate(item, result))
+                        AppendUpdateDetail(details, label + ": " + PMR_Text.PackageManagerUpdateSuccessPrefix +
+                            remoteVersion);
+                    else
+                        AppendUpdateDetail(details, label + ": " + PMR_Text.PackageManagerUpdateCheckFailed);
+                }
+                else
+                {
+                    AppendUpdateDetail(details, label + ": " + PMR_Text.PackageManagerUpdateSkipped +
+                        " (" + currentVersion + " -> " + remoteVersion + ")");
+                }
+            }
+
+            operationStatus = PMR_Text.PackageManagerCheckUpdates + " (checked " + checkedCount +
+                              ", updates " + updateCount + ")";
+            if (details.Length > 0)
+                operationStatus += "\n" + details;
+            Repaint();
+        }
+
+        private static void AppendUpdateDetail(StringBuilder details, string value)
+        {
+            if (details == null || string.IsNullOrWhiteSpace(value))
+                return;
+            if (details.Length > 0)
+                details.AppendLine();
+            details.Append(value);
+        }
+
+        private bool ApplyUpdate(PMR_ModulePackageInfo item, PMR_ModulePackageUpdateResult update)
+        {
+            PMR_ModulePackageImportResult result = PMR_ModulePackageImporter.ImportFromGit(update.GitUrl, false);
+            if (result.RequiresOverwrite)
+            {
+                string conflicts = string.Join(Environment.NewLine, result.ConflictingWorkspacePaths.ToArray());
+                if (EditorUtility.DisplayDialog(
+                        PMR_Text.PackageManagerImportOverwriteTitle,
+                        PMR_Text.PackageManagerImportOverwriteMessage + Environment.NewLine + conflicts,
+                        PMR_Text.PackageManagerImportOverwrite,
+                        PMR_Text.PackageManagerCancel))
+                    result = PMR_ModulePackageImporter.ImportFromGit(update.GitUrl, true);
+            }
+
+            if (!result.Succeeded)
+            {
+                operationStatus = PMR_Text.PackageManagerUpdateFailedPrefix +
+                                  (string.IsNullOrWhiteSpace(result.Error) ? result.GitOutput : result.Error);
+                Debug.LogWarning(operationStatus);
+                return false;
+            }
+
+            PMR_ModuleCatalogStore.SyncFromCurrentProject();
+            operationStatus = PMR_Text.PackageManagerUpdateSuccessPrefix + GetPackageLabel(item);
+            SessionState.SetBool(PendingImportSyncKey, true);
+            AssetDatabase.Refresh();
+            ReloadTree();
+            return true;
+        }
+
         private List<PMR_ModulePackageInfo> GetDeletableItems(
             IReadOnlyList<PMR_ModulePackageInfo> items)
         {
@@ -989,9 +1136,45 @@ namespace PMR.Editor
                 return;
             }
 
+            bool updated = false;
+            PMR_ModulePackageInfo local = FindLocalPackage(item);
+            if (local != null)
+            {
+                PMR_ModulePackageUpdateResult update = PMR_ModulePackageUpdater.Check(local);
+                if (update.Succeeded && update.UpdateAvailable)
+                {
+                    string message = PMR_Text.PackageManagerUpdateAvailablePrefix + GetPackageLabel(local) +
+                                     "\n" + local.Version + " -> " + update.RemoteVersion;
+                    if (EditorUtility.DisplayDialog(PMR_Text.PackageManagerUpdateTitle, message,
+                            PMR_Text.PackageManagerUpdate, PMR_Text.PackageManagerSkipUpdate))
+                    {
+                        updated = ApplyUpdate(local, update);
+                    }
+                }
+            }
+
             AssetDatabase.Refresh();
-            operationStatus = PMR_Text.PackageManagerPullGitSuccessPrefix + item.GitPath;
+            if (!updated)
+                operationStatus = PMR_Text.PackageManagerPullGitSuccessPrefix + item.GitPath;
             ReloadTree();
+        }
+
+        private static PMR_ModulePackageInfo FindLocalPackage(PMR_ModulePackageInfo package)
+        {
+            if (package == null)
+                return null;
+
+            List<PMR_ModulePackageInfo> local = PMR_ModulePackageReader.ReadLocalPackages();
+            for (int i = 0; i < local.Count; i++)
+            {
+                PMR_ModulePackageInfo candidate = local[i];
+                if (string.Equals(candidate.ModuleId, package.ModuleId, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(candidate.RegistryId, package.RegistryId, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(candidate.PackageName, package.PackageName, StringComparison.OrdinalIgnoreCase))
+                    return candidate;
+            }
+
+            return null;
         }
 
         private void DrawSection(string title)

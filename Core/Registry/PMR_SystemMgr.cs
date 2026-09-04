@@ -16,17 +16,6 @@ namespace PMR
         private bool isListening;
         private bool eventsEnabled;
 
-        [System.Obsolete("Use PMR_Framework.SystemMgr. This compatibility property does not create a standalone singleton.")]
-        public static PMR_SystemMgr Instance
-        {
-            get
-            {
-                return PMR_Framework.TryGetExistingInstance(out PMR_Framework framework) && framework != null
-                    ? framework.SystemMgr
-                    : null;
-            }
-        }
-
         public IReadOnlyList<ISystem> Systems => systems;
         public int Count => systems.Count;
 
@@ -235,12 +224,27 @@ namespace PMR
 
         public bool HasSystem<T>() where T : class, ISystem
         {
-            return HasSystem(typeof(T));
+            return HasSystem<T>(PMR_RegistrationScope.Global, string.Empty);
         }
 
         public bool HasSystem<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class, ISystem
         {
-            return HasSystem(typeof(T), scope, sceneName);
+            var key = new SystemLookupKey(typeof(T), scope, NormalizeSceneName(scope, sceneName));
+            if (subTypeCache.TryGetValue(key, out ISystem cached) &&
+                cached is T &&
+                IsRegisteredInScope(cached, key.Scope, key.SceneName))
+                return true;
+
+            for (int i = 0; i < systems.Count; i++)
+            {
+                if (systems[i] is T target && IsRegisteredInScope(target, key.Scope, key.SceneName))
+                {
+                    subTypeCache[key] = target;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public List<ISystem> GetAllSystems()

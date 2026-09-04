@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace PMR
 {
-    public class PMR_AudioMgr : PMR_BaseSystem, IUpdateSystem
+    public class PMR_AudioSystem : PMR_BaseSystem, IUpdateSystem
     {
         [Header("SFX 池")]
         [SerializeField] private int sfxPoolInitSize = 10;

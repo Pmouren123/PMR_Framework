@@ -9,8 +9,7 @@ namespace PMR
 {
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-9000)]
-    [AddComponentMenu("PMR_Framework/Scene Runtime")]
-    public class PMR_SceneRuntime : MonoBehaviour
+    public abstract class PMR_SceneRuntime : MonoBehaviour
     {
         private static readonly Dictionary<int, PMR_SceneRuntime> runtimesByScene =
             new Dictionary<int, PMR_SceneRuntime>();
@@ -52,6 +51,12 @@ namespace PMR
             return systemManager.TryGetSystem(PMR_RegistrationScope.Scene, gameObject.scene.name, out system);
         }
 
+        public bool HasSystem<T>() where T : class, ISystem
+        {
+            return systemManager != null &&
+                   systemManager.HasSystem<T>(PMR_RegistrationScope.Scene, gameObject.scene.name);
+        }
+
         public T GetModel<T>() where T : class
         {
             return CanAccessModels()
@@ -71,17 +76,35 @@ namespace PMR
                 PMR_RegistrationScope.Scene, gameObject.scene.name, out model);
         }
 
-        public T GetOrCreateModel<T>() where T : class
+        public bool HasModel<T>() where T : class
+        {
+            return CanAccessModels() && framework.ModelMgr.HasModel<T>(
+                PMR_RegistrationScope.Scene, gameObject.scene.name);
+        }
+
+        public T CreateModel<T>() where T : class
         {
             if (!CanAccessModels())
             {
                 Debug.LogWarning(
-                    $"[PMR_SceneRuntime] Scene '{gameObject.scene.name}' is not ready to own Models.", this);
+                    $"[PMR_SceneRuntime] Scene '{gameObject.scene.name}' is not ready to create Models.", this);
                 return null;
             }
 
-            return framework.ModelMgr.GetOrCreateModel<T>(
+            return framework.ModelMgr.CreateModel<T>(
                 PMR_RegistrationScope.Scene, gameObject.scene.name);
+        }
+
+        public bool TryCreateModel<T>(out T model) where T : class
+        {
+            if (!CanAccessModels())
+            {
+                model = null;
+                return false;
+            }
+
+            return framework.ModelMgr.TryCreateModel(
+                PMR_RegistrationScope.Scene, gameObject.scene.name, out model);
         }
 
         public bool DestroyModel<T>() where T : class
@@ -216,7 +239,8 @@ namespace PMR
 
             if (runtimesByScene.TryGetValue(gameObject.scene.handle, out PMR_SceneRuntime runtime) && runtime == this)
                 runtimesByScene.Remove(gameObject.scene.handle);
-            if (Current == this) Current = null;
+            if (Current == this)
+                Current = FindAnyEnteredRuntime();
 
             Exited?.Invoke(this);
             framework?.UnregisterSceneRuntime(this);
@@ -233,6 +257,13 @@ namespace PMR
         private bool CanAccessModels()
         {
             return framework != null && framework.ModelMgr != null && services != null;
+        }
+
+        private static PMR_SceneRuntime FindAnyEnteredRuntime()
+        {
+            foreach (PMR_SceneRuntime runtime in runtimesByScene.Values)
+                if (runtime != null && runtime.IsEntered) return runtime;
+            return null;
         }
 
         private void CollectSceneSystems(Scene scene, ICollection<PMR_BaseSystem> result)

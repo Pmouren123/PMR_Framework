@@ -2,7 +2,7 @@
 
 ## Add a Model
 
-Use a serializable pure C# class when the state needs PMR lifecycle or persistence:
+Use a serializable pure C# class when the state needs PMR lifecycle management:
 
 ```csharp
 using PMR_Model;
@@ -14,22 +14,20 @@ public sealed class PlayerProgressModel : PMR_BaseModel
 
     protected override void OnInitModel() { }
     protected override void OnDisposeModel() { }
-    protected override void OnLoadComplete() { }
 }
 ```
 
-Acquire a Global instance through `PMR_Framework.GetOrCreateModel<PlayerProgressModel>()`. Acquire Scene state through the owning runtime's `GetOrCreateModel<T>()`; never use direct construction as a managed instance. Destroy explicitly through the same owner when its lifetime should end early, otherwise Scene exit or Framework shutdown performs cleanup. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
+Create a Global instance through `MainFrameWork.CreateModel<PlayerProgressModel>()`, or query an existing one through `GetModel`/`TryGetModel`. Create Scene state through the owning `ScenesFramework.CreateModel<T>()`; never use direct construction as a managed instance. Destroy explicitly through the same owner when its lifetime should end early, otherwise Scene exit or MainFrameWork shutdown performs cleanup. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
 
-Register construction metadata for every managed Model before the first Framework `Awake`:
+Register construction metadata for every managed Model from a Bootstrap component before `MainFrameWork.Awake`:
 
 ```csharp
-PMR_RuntimeRegistry.RegisterModelFactory<PlayerProgressModel>(
-    () => new PlayerProgressModel());
+PMR_RuntimeRegistry.RegisterModelFactory<PlayerProgressModel>(() => new PlayerProgressModel());
 ```
 
-The registry stores no Model instance and does not choose its owner; the Framework creates and owns a Global or Scene instance according to the `GetOrCreateModel` entry used. Supply the optional `copyState` callback when loaded state needs explicit migration or copying; otherwise `PMR_BaseModel` falls back to a `JsonUtility` overwrite of the existing managed instance.
+The registry stores no Model instance and does not choose its owner; the Framework creates and owns a Global or Scene instance according to the explicit `CreateModel` entry used. Supply the optional `copyState` callback when loaded state needs explicit migration or copying; otherwise Storage falls back to a `JsonUtility` overwrite of the existing managed instance.
 
-Before changing persistence, inspect `PMR_BaseModel.ApplyLoadedState` and the selected provider. Base-class fields, polymorphism, dictionaries, Unity objects, and schema evolution need explicit verification.
+Before changing persistence, inspect `PMR_StorageSystem.LoadModel` and the selected provider. Base-class fields, polymorphism, dictionaries, Unity objects, and schema evolution need explicit verification.
 
 ## Add a System
 
@@ -42,7 +40,8 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 
     protected override void OnInitSystem()
     {
-        model = PMR_Framework.GetOrCreateModel<PlayerProgressModel>();
+        if (!MainFrameWork.TryGetModel(out model))
+            model = MainFrameWork.CreateModel<PlayerProgressModel>();
         CombatEvents.Changed.Register(OnChanged);
     }
 
@@ -60,7 +59,7 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 Choose ownership deliberately:
 
 - Scene System: place the component in a scene; it registers in `Awake` and is discovered during framework initialization.
-- Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` before the first Framework `Awake`. Pre-place and configure it instead when it needs serialized references or non-default values.
+- Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` from a Bootstrap component before the first MainFrameWork `Awake`. Pre-place and configure it instead when it needs serialized references or non-default values.
 - Optional module System: keep its `BeforeSceneLoad` registration beside the module runtime source. Module JSON is editor package metadata and does not gate initialization.
 
 Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
@@ -81,23 +80,22 @@ Use events for notifications rather than as the authoritative state store. Name 
 
 ## Add a Panel
 
-First determine which UI manager the project actually uses.
-
-For `PMR_UIKitMgr`:
+For the PMR UI runtime:
 
 1. Derive the prefab controller from `PMR_BasePanel` and ensure it has a `CanvasGroup`.
 2. Give the panel a stable ID and set its `PMR_PanelLayer` and modal behavior.
 3. Register the prefab in a `PMR_Panel` database and assign that database directly to the manager component used by the project.
-4. Open through `PMR_UIKitMgr.OpenPanel(id, userData, animate)` and close through the manager so stacks, masks, and pooling remain consistent.
-5. Treat `OnInit` as once per instantiated object, `OnOpen`/`OnShow` as repeatable, `OnHide`/`OnClose` as repeatable, and `OnPoolReuse` as state reset.
+4. Open and close through `PMR_UI.Open(id, userData, animate)` / `PMR_UI.Close(id)` so lifecycle callbacks and instance ownership remain consistent.
+5. Treat `OnInit` as once per instantiated object, `OnOpen`/`OnShow` as repeatable, and `OnHide`/`OnClose` as repeatable.
 
-For `PMR_UIMgr`, inspect `Modules/pmr_-ui/Runtime/PMR_UIMgr.cs` and existing consumers; do not mix panel ownership between the two managers.
+The UIKit panel generator and registration menus are editor-only. Inspect `Modules/pmr_-ui/Runtime/PMR_UISystem.cs` for runtime behavior and do not introduce a second panel manager.
 
 ## Add Persistence
 
-- Acquire `PMR_StorageMgr` from the framework. Pre-place the component only when its serialized path or PlayerPrefs prefix must differ from defaults.
+- Acquire `PMR_StorageSystem` from the framework. Pre-place the component only when its serialized path or PlayerPrefs prefix must differ from defaults.
 - Choose `Json`, `Binary`, or `PlayerPrefs` per data shape and migration needs.
-- Use stable keys. Changing a Model class name changes the default `StorageKey`; override it before shipping if the type may be renamed.
+- Call `SaveModel(model, key, backend)` and `LoadModel(model, key, backend)` from Storage. If `key` is omitted, the concrete Model type name is used.
+- Use explicit stable keys when a Model type may be renamed; Model classes do not own storage keys.
 - Use `SetProvider` for a custom `IPMR_StorageProvider` rather than branching the manager at every call site.
 - Test missing data, corrupt data, overwrite, delete, and round-trip behavior.
 

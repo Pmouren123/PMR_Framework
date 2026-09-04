@@ -8,7 +8,7 @@ Call the public static method from the Unity Editor:
 string responseJson = PMR_ModulePackageAI.Execute(requestJson);
 ```
 
-The protocol is `com.pmr.framework.package-ai` version `1.0.0`. The `protocol` request field is optional, but a supplied value must match.
+The protocol is `com.pmr.framework.package-ai` version `1.1.0`. The `protocol` request field is optional, but a supplied value must match.
 
 ## Operations
 
@@ -20,9 +20,11 @@ The protocol is `com.pmr.framework.package-ai` version `1.0.0`. The `protocol` r
 | `sync` | `confirm:true` | Rebuilds the derived local module catalog |
 | `install` | `id`, then `confirm:true` | Resolves an official registration and imports its registered Git source |
 | `import` | `source`; `path` for disk or `gitUrl` for Git; then `confirm:true` | Imports one or more module workspaces |
+| `check_updates` | optional `id` | Fetches Git-backed local packages and reports the remote version without changing `Modules` |
+| `update` | `id`, then `confirm:true` and `overwrite:true` | Replaces the selected local workspace with a newer Git package; decline confirmation to keep the current version |
 | `uninstall` | `id`; then `confirm:true` and exact `workspacePath` | Deletes only a package-manager external import directly below `Modules` |
 
-Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `install` or `import`.
+Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `install`, `import`, or `update`.
 
 Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, Git source, tags, and dependencies.
 
@@ -40,6 +42,24 @@ Important response codes:
 | `package_not_removable` | The target is not recorded as an external import |
 
 `confirmation_required` deliberately returns `ok:false`; it means no mutation occurred.
+
+Package records returned by `check_updates` and `update` include `remoteVersion`, `updateAvailable`, and `updateStatus`.
+
+Optional update flow:
+
+```json
+{"action":"check_updates","id":"PMR.UI"}
+```
+
+If `updateAvailable` is true, confirm replacement explicitly:
+
+```json
+{"action":"update","id":"PMR.UI"}
+```
+
+```json
+{"action":"update","id":"PMR.UI","confirm":true,"overwrite":true}
+```
 
 ## Examples
 

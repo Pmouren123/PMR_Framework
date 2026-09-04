@@ -76,7 +76,16 @@ internal sealed class PMR_ZeroReflectionBuildValidator : IPreprocessBuildWithRep
 
         string assetPath = AssetDatabase.GUIDToAssetPath(guids[0]);
         string absolutePath = Path.GetFullPath(assetPath);
-        return Directory.GetParent(Directory.GetParent(absolutePath).FullName).FullName;
+        DirectoryInfo directory = Directory.GetParent(absolutePath);
+        while (directory != null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "PMRFramework.asmdef")))
+                return directory.FullName;
+
+            directory = directory.Parent;
+        }
+
+        throw new BuildFailedException("Cannot locate PMRFramework.asmdef.");
     }
 
     private static bool IsEditorOnly(string file, string root)

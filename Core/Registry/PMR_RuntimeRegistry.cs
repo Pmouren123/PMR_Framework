@@ -6,8 +6,8 @@ using UnityEngine;
 namespace PMR
 {
     /// <summary>
-    /// Explicit runtime registrations used by PMR player code. Registration code should run from a
-    /// RuntimeInitializeOnLoadMethod before the first PMR_Framework Awake.
+    /// Explicit registrations used by PMR player code. Registration code should run before the
+    /// MainFrameWork Awake, typically from a bootstrap component with an earlier execution order.
     /// </summary>
     public static class PMR_RuntimeRegistry
     {
@@ -30,8 +30,7 @@ namespace PMR
         private static readonly Dictionary<Type, FlowRegistration> flows =
             new Dictionary<Type, FlowRegistration>();
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void Reset()
+        internal static void Reset()
         {
             systems.Clear();
             systemOrder.Clear();
@@ -219,7 +218,7 @@ namespace PMR
             return false;
         }
 
-        internal static bool TryCopyModel(object target, object source)
+        public static bool TryCopyModel(object target, object source)
         {
             if (target == null || source == null || target.GetType() != source.GetType())
                 return false;

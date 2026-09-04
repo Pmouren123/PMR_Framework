@@ -1,25 +1,28 @@
 ---
 name: pmr-ui
-description: Implement, configure, debug, or review the installed PMR UI runtime and editor module, including panel databases, lightweight UI, UIKit lifecycle, layers, modal behavior, pooling, sorting, and scene transitions.
+description: Implement, configure, debug, or review the installed PMR UI runtime and editor module, including BasePanel lifecycle, panel databases, fades, modal behavior, and editor-only UIKit tools.
 ---
 
 # PMR UI
 
 Treat the code in this module's `Runtime` and `Editor` directories as authoritative. Load the adjacent `pmr-ui-ai` Skill when the task uses the structured panel-database API.
 
-## Choose One Owner
+## Runtime Owner
 
-- `PMR_UIMgr` provides registry lookup, Show/Hide, fades, scene lookup, and an overlay Canvas. Panels do not need to inherit `PMR_BasePanel`.
-- `PMR_UIKitMgr` provides Normal/Popup/TopMost canvases, stacks, modal masks, transitions, `PMR_BasePanel` lifecycle, and per-panel LRU pools.
-- Both are concrete Global Systems when their types are loaded. Do not let both managers own the same runtime panel instance.
+- `PMR_UISystem` is the single runtime Global System. It owns registry lookup, Show/Hide, fades, scene lookup, overlay canvases, and `PMR_BasePanel` lifecycle.
+- Application code should use the short `PMR_UI.Open`, `PMR_UI.Close`, `PMR_UI.Get`, and `PMR_UI.IsOpen` facade. `PMR_UISystem` remains the configurable system component and compatibility API.
+- `Open(id, duration[, curve])` and `Close(id, duration[, curve])` override one transition without changing the prefab's serialized settings.
+- Every runtime panel prefab registered in `PMR_Panel` must contain a `PMR_BasePanel` component. The old lightweight `PMR_UIPanel` marker is editor-only.
+- `PMR_UIKitPanel` and the UIKit menus/viewers are editor tooling for generating and registering `PMR_BasePanel` prefabs; there is no second UIKit runtime manager.
 
 ## Configuration
 
-- Both managers read `PMR_Panel`. An auto-created manager has no database, so pre-place the chosen manager and assign the asset before framework initialization.
+- `PMR_UISystem` reads `PMR_Panel`. An auto-created manager has no database, so pre-place the manager and assign the asset before framework initialization.
 - Keep Panel ID stable. `PanelName` and Prefab name are lookup aliases, not safe replacements for the ID contract.
-- UIKit layer/modal settings exist in the database entry and panel component behavior; keep them coherent.
-- Open and close UIKit panels through the manager so stacks, masks, pooling, and lifecycle callbacks remain synchronized.
+- Modal settings exist on the `PMR_BasePanel` component; keep the database entry and prefab registration coherent.
+- Open and close panels through `PMR_UI` so lifecycle callbacks, fade state, and instance ownership remain synchronized.
+- `PMR_Sorting` applies Canvas/Sprite sorting directly and keeps configured UGUI siblings in stable ascending order; equal orders retain their previous sibling order.
 
 ## Verification
 
-Check registration and duplicate IDs, missing Prefabs, Show/Hide or Open/Close, fade interruption, modal masks, layer order, pool reuse/eviction, overlay behavior, scene changes, manager disposal, and missing-database startup.
+Check registration and duplicate IDs, missing Prefabs or `PMR_BasePanel`, Show/Hide or Open/Close, fade interruption, modal masks, overlay behavior, stable sorting order, scene changes, manager disposal, and missing-database startup.

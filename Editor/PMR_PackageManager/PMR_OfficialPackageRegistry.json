@@ -11,7 +11,7 @@
             "summary": "音效与背景音乐播放、分组配置及音源池管理。",
             "descriptionParagraphs": [
                 "PMR Audio 提供统一的音效与背景音乐播放能力，支持分组查找、音量与音调控制、淡入淡出以及播放列表切换。",
-                "运行时由 PMR_AudioMgr 负责播放与音源池管理；需要可视化配置时，可创建 PMR_AudioConfig 资源并由系统组件引用。"
+                "运行时由 PMR_AudioSystem 负责播放与音源池管理；需要可视化配置时，可创建 PMR_AudioConfig 资源并由系统组件引用。"
             ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Audio",
@@ -83,13 +83,13 @@
             "moduleId": "PMR.UI",
             "registryId": "PMR.UI",
             "displayName": "PMR UI",
-            "summary": "面板注册、分层显示、对象池与编辑器工具。",
+            "summary": "面板运行时、PMR_UI 快捷 API 和 UI/Sprite 排序工具。",
             "descriptionParagraphs": [
-                "PMR UI 通过 Panel Database 资源提供轻量的面板查找，并支持显示、隐藏、层级、排序和过渡流程。",
-                "可选的 UIKit 方案进一步提供模态处理、面板栈、LRU 对象池和更完整的面板生命周期，适合需要结构化 UI 运行时的项目。"
+                "PMR UI 使用 PMR_BasePanel 管理面板，业务代码通过 PMR_UI.Open、Close、Get、IsOpen 打开、关闭和查询面板，并可临时设置淡入淡出。",
+                "UIKit 仅用于编辑器中创建和注册面板；PMR_Sorting 支持 Canvas、SpriteRenderer 和 UGUI 子节点排序。"
             ],
             "type": "local",
-            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_UI",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-ui",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-ui.git",
             "enabled": true
         }

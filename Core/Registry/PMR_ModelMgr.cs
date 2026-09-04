@@ -17,28 +17,42 @@ namespace PMR
             new Dictionary<object, ModelEntry>(ReferenceComparer.Instance);
         private readonly Dictionary<ModelLookupKey, ModelEntry> subTypeCache =
             new Dictionary<ModelLookupKey, ModelEntry>();
-
         internal PMR_ModelMgr() { }
 
         public int Count => modelsByContract.Count;
         public int UniqueCount => entriesByInstance.Count;
 
-        public bool ContainsModel<T>() where T : class
+        public bool HasModel<T>() where T : class
         {
-            return ContainsModel<T>(PMR_RegistrationScope.Global);
+            return HasModel<T>(PMR_RegistrationScope.Global);
         }
 
-        public bool ContainsModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        public bool HasModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
-            return TryGetModel(scope, sceneName, out T _);
+            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+                return false;
+
+            var key = new ModelLookupKey(typeof(T), scope, normalizedSceneName);
+            if (modelsByContract.TryGetValue(key, out ModelEntry exactEntry) &&
+                exactEntry.Instance is T)
+                return true;
+
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
+            {
+                if (MatchesOwner(pair.Value.Registration, scope, normalizedSceneName) &&
+                    pair.Value.Instance is T)
+                    return true;
+            }
+
+            return false;
         }
 
-        public T GetOrCreateModel<T>() where T : class
+        public T CreateModel<T>() where T : class
         {
-            return GetOrCreateModel<T>(PMR_RegistrationScope.Global);
+            return CreateModel<T>(PMR_RegistrationScope.Global);
         }
 
-        public T GetOrCreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        public T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
             if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
             {
@@ -46,14 +60,39 @@ namespace PMR
                 return null;
             }
 
-            if (TryGetModel(scope, normalizedSceneName, out T existing))
-                return existing;
+            if (TryFindEntry<T>(scope, normalizedSceneName, out _))
+            {
+                Debug.LogError(
+                    $"[PMR_ModelMgr] Model '{typeof(T).Name}' already exists in {DescribeOwner(scope, normalizedSceneName)}. " +
+                    "Use GetModel/TryGetModel to access it.");
+                return null;
+            }
 
-            T model = CreateModel<T>();
+            T model = CreateModelInstance<T>();
             if (model == null)
                 return null;
 
             return RegisterModel(typeof(T), model, scope, normalizedSceneName) ? model : null;
+        }
+
+        public bool TryCreateModel<T>(out T model) where T : class
+        {
+            return TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
+        }
+
+        public bool TryCreateModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
+            where T : class
+        {
+            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName) ||
+                TryFindEntry<T>(scope, normalizedSceneName, out _))
+            {
+                model = null;
+                return false;
+            }
+
+            model = CreateModelInstance<T>();
+            return model != null &&
+                   RegisterModel(typeof(T), model, scope, normalizedSceneName);
         }
 
         public bool TryGetModel<T>(out T model) where T : class
@@ -292,7 +331,7 @@ namespace PMR
             entry.Initialized = false;
         }
 
-        private static T CreateModel<T>() where T : class
+        private static T CreateModelInstance<T>() where T : class
         {
             if (PMR_RuntimeRegistry.TryCreateModel(out T registeredModel))
                 return registeredModel;

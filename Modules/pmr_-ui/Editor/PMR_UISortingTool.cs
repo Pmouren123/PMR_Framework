@@ -93,7 +93,11 @@ public class PMR_UISortingTool : EditorWindow
         foreach (var group in groups)
         {
             var list = group.ToList();
-            list.Sort((a, b) => b.sortingOrder.CompareTo(a.sortingOrder));
+            list.Sort((a, b) =>
+            {
+                int orderResult = b.sortingOrder.CompareTo(a.sortingOrder);
+                return orderResult != 0 ? orderResult : a.siblingIndex.CompareTo(b.siblingIndex);
+            });
 
             DrawGroupHeader(group.Key, list);
 
@@ -202,29 +206,15 @@ public class PMR_UISortingTool : EditorWindow
         Undo.RecordObject(itemA.go, "Swap Sorting");
         Undo.RecordObject(itemB.go, "Swap Sorting");
 
-        if (itemA.pmrSorting != null && itemB.pmrSorting != null)
-        {
-            (itemA.pmrSorting.Layer, itemB.pmrSorting.Layer) =
-                (itemB.pmrSorting.Layer, itemA.pmrSorting.Layer);
-            (itemA.pmrSorting.Order, itemB.pmrSorting.Order) =
-                (itemB.pmrSorting.Order, itemA.pmrSorting.Order);
-        }
-        else if (itemA.pmrSorting != null)
-        {
-            itemA.pmrSorting.Order = Mathf.Max(0, itemB.sortingOrder - PMR_Sorting.LayerBaseFor(itemA.pmrSorting.Layer));
-            itemB.SetOrder(itemA.sortingOrder);
-        }
-        else if (itemB.pmrSorting != null)
-        {
-            itemB.pmrSorting.Order = Mathf.Max(0, itemA.sortingOrder - PMR_Sorting.LayerBaseFor(itemB.pmrSorting.Layer));
-            itemA.SetOrder(itemB.sortingOrder);
-        }
-        else
-        {
-            int tmp = itemA.sortingOrder;
-            itemA.SetOrder(itemB.sortingOrder);
-            itemB.SetOrder(tmp);
-        }
+        int orderA = itemA.sortingOrder;
+        int orderB = itemB.sortingOrder;
+        itemA.SetOrder(orderB);
+        itemB.SetOrder(orderA);
+
+        if (itemA.pmrSorting != null && itemA.pmrSorting.transform.parent != null)
+            PMR_Sorting.SortChildren(itemA.pmrSorting.transform.parent);
+        if (itemB.pmrSorting != null && itemB.pmrSorting.transform.parent != null && itemB.pmrSorting.transform.parent != itemA.pmrSorting?.transform.parent)
+            PMR_Sorting.SortChildren(itemB.pmrSorting.transform.parent);
 
         Refresh();
     }
@@ -273,6 +263,7 @@ public class PMR_UISortingTool : EditorWindow
                     sortLayerName = slName,
                     pmrSorting    = s,
                     pmrLayer      = s.Layer,
+                    siblingIndex  = s.transform.GetSiblingIndex(),
                 });
             }
         }
@@ -291,6 +282,7 @@ public class PMR_UISortingTool : EditorWindow
                     sortLayerName = string.IsNullOrEmpty(c.sortingLayerName) ? "Default" : c.sortingLayerName,
                     pmrSorting    = null,
                     pmrLayer      = OrderToLayer(c.sortingOrder),
+                    siblingIndex  = c.transform.GetSiblingIndex(),
                 });
             }
         }
@@ -309,6 +301,7 @@ public class PMR_UISortingTool : EditorWindow
                     sortLayerName = string.IsNullOrEmpty(sr.sortingLayerName) ? "Default" : sr.sortingLayerName,
                     pmrSorting    = null,
                     pmrLayer      = PMR_PanelLayer.Normal,
+                    siblingIndex  = sr.transform.GetSiblingIndex(),
                 });
             }
         }
@@ -356,6 +349,7 @@ public class PMR_UISortingTool : EditorWindow
         public string          sortLayerName;
         public PMR_Sorting     pmrSorting;
         public PMR_PanelLayer  pmrLayer;
+        public int              siblingIndex;
 
         public void SetOrder(int value)
         {

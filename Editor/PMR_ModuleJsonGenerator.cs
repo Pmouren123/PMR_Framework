@@ -250,6 +250,62 @@ namespace PMR.Editor
             }
         }
 
+        /// <summary>
+        /// Adds PMR module metadata and the starter module type to an existing Unity
+        /// folder without touching unrelated files in that folder.
+        /// </summary>
+        public static GenerationResult ConvertFolderToModule(string folderAssetPath, bool overwriteExisting)
+        {
+            var result = new GenerationResult();
+            string folderPath = NormalizeAssetPath(folderAssetPath).TrimEnd('/');
+            string absoluteFolder = PMR_ModulePath.ToAbsolutePath(folderPath);
+            if (string.IsNullOrWhiteSpace(folderPath) || !IsAssetFolder(folderPath) ||
+                string.IsNullOrWhiteSpace(absoluteFolder) || !Directory.Exists(absoluteFolder))
+            {
+                result.Error = "The selected item must be a Unity folder under Assets.";
+                return result;
+            }
+
+            string stem = NormalizeModuleName(Path.GetFileName(absoluteFolder));
+            ModuleCreationOptions options = CreateDefaultOptions(stem);
+            string configName = "PMR." + stem + "Module.json";
+            string configPath = PMR_ModulePath.ResolvePath(absoluteFolder, configName);
+            string moduleSourcePath = PMR_ModulePath.ResolvePath(
+                absoluteFolder, "Editor/PMR_" + stem + "Module.cs");
+            result.ModuleRootPath = folderPath;
+
+            if (!overwriteExisting && (File.Exists(configPath) || File.Exists(moduleSourcePath)))
+            {
+                result.Error = "A generated module file already exists in the selected folder.";
+                return result;
+            }
+
+            try
+            {
+                string sourceDirectory = Path.GetDirectoryName(moduleSourcePath);
+                if (!string.IsNullOrWhiteSpace(sourceDirectory))
+                    Directory.CreateDirectory(sourceDirectory);
+                File.WriteAllText(moduleSourcePath, BuildModuleSource(stem), Encoding.UTF8);
+                File.WriteAllText(configPath, BuildModuleJsonWithOptions(stem, options), Encoding.UTF8);
+
+                // Converted folders are user-owned workspaces so they appear in My Modules,
+                // including folders outside the framework's built-in Modules directory.
+                PMR_ModulePackageImporter.MarkCreatorWorkspace(folderPath);
+                PMR_ModulePackageSourceStore.AddUserSource(folderPath);
+                PMR_ModuleCatalogStore.SyncFromCurrentProject();
+                result.WrittenFiles.Add(PMR_ModulePath.ToProjectRelativePath(moduleSourcePath));
+                result.WrittenFiles.Add(PMR_ModulePath.ToProjectRelativePath(configPath));
+                result.Succeeded = true;
+                AssetDatabase.Refresh();
+                return result;
+            }
+            catch (Exception exception)
+            {
+                result.Error = exception.Message;
+                return result;
+            }
+        }
+
         public static string BuildModuleSource(string moduleName)
         {
             string stem = NormalizeModuleName(moduleName);
@@ -520,6 +576,15 @@ namespace PMR.Editor
             string root = NormalizeFullPath(PMR_ModulePath.ModulesRootPath).TrimEnd('/') + "/";
             string candidate = NormalizeFullPath(PMR_ModulePath.ToAbsolutePath(path)).TrimEnd('/') + "/";
             return !string.IsNullOrWhiteSpace(root) && candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAssetFolder(string path)
+        {
+            string assetsRoot = NormalizeFullPath(PMR_ModulePath.AssetsRootPath).TrimEnd('/') + "/";
+            string candidate = NormalizeFullPath(PMR_ModulePath.ToAbsolutePath(path)).TrimEnd('/');
+            return !string.IsNullOrWhiteSpace(candidate) &&
+                   candidate.StartsWith(assetsRoot, StringComparison.OrdinalIgnoreCase) &&
+                   !string.Equals(candidate, assetsRoot.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
         }
 
         private static string NormalizeFullPath(string path)

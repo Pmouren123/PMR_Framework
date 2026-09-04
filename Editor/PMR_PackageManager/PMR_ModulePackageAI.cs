@@ -63,6 +63,9 @@ namespace PMR.Editor
         public string workspacePath;
         public string assetPath;
         public string gitUrl;
+        public string remoteVersion;
+        public bool updateAvailable;
+        public string updateStatus;
         public string sourceId;
         public bool enabled;
         public bool installed;
@@ -85,7 +88,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageAI
     {
         public const string Protocol = "com.pmr.framework.package-ai";
-        public const string ProtocolVersion = "1.0.0";
+        public const string ProtocolVersion = "1.1.0";
 
         private const string ScopeAll = "all";
         private const string ScopeOfficial = "official";
@@ -94,7 +97,7 @@ namespace PMR.Editor
 
         private static readonly string[] Actions =
         {
-            "status", "list", "get", "sync", "install", "import", "uninstall"
+            "status", "list", "get", "sync", "install", "import", "check_updates", "update", "uninstall"
         };
 
         public static string Execute(string requestJson)
@@ -144,6 +147,12 @@ namespace PMR.Editor
                         break;
                     case "import":
                         response = Import(request);
+                        break;
+                    case "check_updates":
+                        response = CheckUpdates(request);
+                        break;
+                    case "update":
+                        response = Update(request);
                         break;
                     case "uninstall":
                         response = Uninstall(request);
@@ -358,6 +367,91 @@ namespace PMR.Editor
             return response;
         }
 
+        private static PMR_ModulePackageAIResponse CheckUpdates(PMR_ModulePackageAIRequest request)
+        {
+            List<PMR_ModulePackageInfo> local = PMR_ModulePackageReader.ReadLocalPackages();
+            if (!string.IsNullOrWhiteSpace(request.id))
+                local = FindExact(local, request.id);
+
+            if (!string.IsNullOrWhiteSpace(request.id) && local.Count == 0)
+                return Error("check_updates", "package_not_found", "No installed package matches the exact id.");
+            if (local.Count == 0)
+                return Success("check_updates", "No local packages were found.");
+
+            var response = Success("check_updates", string.Empty);
+            int checkedCount = 0;
+            int updateCount = 0;
+            int currentCount = 0;
+            for (int i = 0; i < local.Count; i++)
+            {
+                PMR_ModulePackageInfo package = local[i];
+                if (package == null || string.IsNullOrWhiteSpace(GetGitUrl(package)))
+                    continue;
+
+                PMR_ModulePackageUpdateResult result = PMR_ModulePackageUpdater.Check(package);
+                PMR_ModulePackageAIItem item = ToItem(new PackageRecord(package, ScopeLocal, true));
+                ApplyUpdateResult(item, result);
+                response.packages.Add(item);
+                checkedCount++;
+                if (result.UpdateAvailable)
+                    updateCount++;
+                else
+                    currentCount++;
+            }
+
+            response.message = "Checked " + checkedCount + " Git-backed package(s): " +
+                              updateCount + " update(s) available, " + currentCount + " up to date.";
+            return response;
+        }
+
+        private static PMR_ModulePackageAIResponse Update(PMR_ModulePackageAIRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.id))
+                return Error("update", "id_required", "An exact installed package id is required.");
+
+            List<PMR_ModulePackageInfo> matches = FindExact(
+                PMR_ModulePackageReader.ReadLocalPackages(), request.id);
+            if (matches.Count == 0)
+                return Error("update", "package_not_found", "No installed package matches the exact id.");
+            if (matches.Count > 1)
+                return Ambiguous("update", matches, ScopeLocal);
+
+            PMR_ModulePackageInfo package = matches[0];
+            PMR_ModulePackageUpdateResult update = PMR_ModulePackageUpdater.Check(package);
+            if (!update.Succeeded)
+                return Error("update", "remote_check_failed", update.Error);
+
+            PMR_ModulePackageAIItem item = ToItem(new PackageRecord(package, ScopeLocal, true));
+            ApplyUpdateResult(item, update);
+            if (!update.UpdateAvailable)
+            {
+                var current = Success("update", "Package is already up to date.");
+                current.code = "up_to_date";
+                current.packages.Add(item);
+                return current;
+            }
+
+            if (!request.confirm)
+            {
+                PMR_ModulePackageAIResponse preview = Confirmation("update",
+                    "A newer remote package is available. Confirm to replace the local workspace.");
+                preview.packages.Add(item);
+                return preview;
+            }
+
+            if (!request.overwrite)
+            {
+                PMR_ModulePackageAIResponse overwrite = Error("update", "overwrite_required",
+                    "Updating replaces the local workspace. Re-submit with overwrite:true if intended.");
+                overwrite.requiresOverwrite = true;
+                overwrite.packages.Add(item);
+                return overwrite;
+            }
+
+            return FinishImport("update",
+                PMR_ModulePackageImporter.ImportFromGit(update.GitUrl, true));
+        }
+
         private static PMR_ModulePackageAIResponse FinishImport(
             string action, PMR_ModulePackageImportResult result)
         {
@@ -444,6 +538,9 @@ namespace PMR.Editor
                 workspacePath = package?.WorkspacePath ?? string.Empty,
                 assetPath = package?.AssetPath ?? string.Empty,
                 gitUrl = GetGitUrl(package),
+                remoteVersion = string.Empty,
+                updateAvailable = false,
+                updateStatus = string.Empty,
                 sourceId = package?.Source?.Id ?? string.Empty,
                 enabled = package != null && package.Enabled,
                 installed = record.Installed,
@@ -473,6 +570,19 @@ namespace PMR.Editor
             }
 
             return item;
+        }
+
+        private static void ApplyUpdateResult(PMR_ModulePackageAIItem item,
+            PMR_ModulePackageUpdateResult result)
+        {
+            if (item == null || result == null)
+                return;
+
+            item.remoteVersion = result.RemoteVersion ?? string.Empty;
+            item.updateAvailable = result.UpdateAvailable;
+            item.updateStatus = result.Succeeded
+                ? (result.UpdateAvailable ? "update_available" : "up_to_date")
+                : "check_failed: " + (result.Error ?? string.Empty);
         }
 
         private static PMR_ModulePackageAIResponse Ambiguous(

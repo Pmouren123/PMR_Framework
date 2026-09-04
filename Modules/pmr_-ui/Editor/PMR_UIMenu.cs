@@ -17,6 +17,12 @@ public static class PMR_UIMenu
             return;
         }
 
+        if (target.GetComponent<PMR.PMR_BasePanel>() == null)
+        {
+            Debug.LogWarning("[PMR_UI] Runtime panels must inherit PMR_BasePanel.");
+            return;
+        }
+
         PMR_Panel database = EnsureDatabase();
         PMR_UIPanel marker = target.GetComponent<PMR_UIPanel>();
         if (marker == null)

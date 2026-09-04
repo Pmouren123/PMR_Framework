@@ -6,10 +6,10 @@ Read the matching source before changing a module. This map is for routing, not 
 
 | Concern | Entry points | Source |
 | --- | --- | --- |
-| Framework bootstrap and scenes | `PMR_Framework` | `Core/PMR_Framework.cs` |
-| Explicit services and DI | `PMR_ServiceContainer`, `PMR_RuntimeRegistry.RegisterService/RegisterInjector` | `Core/PMR_FrameworkTags.cs`, `Core/PMR_RuntimeRegistry.cs` |
-| System registry and ticks | `PMR_SystemMgr`, `PMR_BaseSystem` | `Core/PMR_SystemMgr.cs`, `Base/PMR_BaseSystem.cs` |
-| Model registry and persistence hooks | `PMR_ModelMgr`, `PMR_BaseModel` | `Core/PMR_ModelMgr.cs`, `Base/PMR_BaseModel.cs` |
+| Framework bootstrap and scenes | `MainFrameWork`, `ScenesFramework` | `Core/Bootstrap/MainFrameWork.cs`, `Core/Bootstrap/ScenesFramework.cs` |
+| Explicit services and DI | `PMR_ServiceContainer`, `PMR_RuntimeRegistry.RegisterService/RegisterInjector` | `Core/Infrastructure/PMR_FrameworkTags.cs`, `Core/Registry/PMR_RuntimeRegistry.cs` |
+| System registry and ticks | `PMR_SystemMgr`, `PMR_BaseSystem` | `Core/Registry/PMR_SystemMgr.cs`, `Base/PMR_BaseSystem.cs` |
+| Model registry and lifecycle | `PMR_ModelMgr`, `PMR_BaseModel` | `Core/Registry/PMR_ModelMgr.cs`, `Base/PMR_BaseModel.cs` |
 | Events | `PMR_Event`, `PMR_Event<T>` | `Base/PMR_Event.cs` |
 
 ## Optional Modules

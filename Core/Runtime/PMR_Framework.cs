@@ -8,11 +8,14 @@ using UnityEngine.SceneManagement;
 
 namespace PMR
 {
+    [AddComponentMenu("")]
     public class PMR_Framework : PMR_MonoSingleton<PMR_Framework>
     {
         private PMR_ModelMgr modelMgr;
         private PMR_SystemMgr systemMgr;
         private PMR_ServiceContainer services;
+        private readonly Dictionary<int, PMR_SceneRuntime> sceneRuntimes =
+            new Dictionary<int, PMR_SceneRuntime>();
         private PMR_SceneRuntime activeSceneRuntime;
         private bool initialized;
 
@@ -20,7 +23,20 @@ namespace PMR
         public PMR_SystemMgr SystemMgr => systemMgr;
         public PMR_ServiceContainer Services => services;
         public PMR_SceneRuntime ActiveSceneRuntime => activeSceneRuntime;
+        public IReadOnlyCollection<PMR_SceneRuntime> SceneRuntimes => sceneRuntimes.Values;
         public bool IsInitialized => initialized;
+
+        /// <summary>Returns the placed MainFrameWork without creating an implicit GameObject.</summary>
+        public new static PMR_Framework Instance
+        {
+            get
+            {
+                return PMR_MonoSingleton<PMR_Framework>.TryGetExistingInstance(
+                    out PMR_Framework framework)
+                    ? framework
+                    : null;
+            }
+        }
 
         public static event System.Action<Scene, LoadSceneMode> OnBeforeSceneLoad;
         public static event System.Action<Scene, LoadSceneMode> OnAfterSceneLoad;
@@ -67,21 +83,31 @@ namespace PMR
                 StartCoroutine(systemMgr.AsyncInitSystems(this));
         }
 
-        public void RegisterSceneRuntime(PMR_SceneRuntime sceneRuntime)
+        internal void RegisterSceneRuntime(PMR_SceneRuntime sceneRuntime)
         {
-            if (sceneRuntime == null) return;
+            if (sceneRuntime == null || !sceneRuntime.Scene.IsValid()) return;
 
-            if (activeSceneRuntime != null && activeSceneRuntime != sceneRuntime)
-                activeSceneRuntime.ExitFromGlobalRuntime(true);
+            int sceneHandle = sceneRuntime.Scene.handle;
+            if (sceneRuntimes.TryGetValue(sceneHandle, out PMR_SceneRuntime existing) &&
+                existing != null && existing != sceneRuntime)
+                existing.ExitFromGlobalRuntime(true);
 
+            sceneRuntimes[sceneHandle] = sceneRuntime;
             activeSceneRuntime = sceneRuntime;
             sceneRuntime.EnterFromGlobalRuntime(this);
         }
 
-        public void UnregisterSceneRuntime(PMR_SceneRuntime sceneRuntime)
+        internal void UnregisterSceneRuntime(PMR_SceneRuntime sceneRuntime)
         {
+            if (sceneRuntime == null) return;
+
+            int sceneHandle = sceneRuntime.Scene.handle;
+            if (sceneRuntimes.TryGetValue(sceneHandle, out PMR_SceneRuntime registered) &&
+                registered == sceneRuntime)
+                sceneRuntimes.Remove(sceneHandle);
+
             if (activeSceneRuntime == sceneRuntime)
-                activeSceneRuntime = null;
+                activeSceneRuntime = FindAnySceneRuntime();
         }
 
         private void Update()
@@ -106,9 +132,12 @@ namespace PMR
         {
             if (!initialized) return;
 
-            if (activeSceneRuntime != null)
+            if (sceneRuntimes.Count > 0)
             {
-                activeSceneRuntime.ExitFromGlobalRuntime(false);
+                var runtimes = new List<PMR_SceneRuntime>(sceneRuntimes.Values);
+                for (int i = 0; i < runtimes.Count; i++)
+                    runtimes[i]?.ExitFromGlobalRuntime(false);
+                sceneRuntimes.Clear();
                 activeSceneRuntime = null;
             }
 
@@ -159,6 +188,19 @@ namespace PMR
             return framework.systemMgr.TryGetSystem(scope, sceneName, out system);
         }
 
+        public static bool HasSystem<T>() where T : class, ISystem
+        {
+            return HasSystem<T>(PMR_RegistrationScope.Global, string.Empty);
+        }
+
+        public static bool HasSystem<T>(PMR_RegistrationScope scope, string sceneName = null)
+            where T : class, ISystem
+        {
+            PMR_Framework framework = Instance;
+            return framework != null && framework.systemMgr != null &&
+                   framework.systemMgr.HasSystem<T>(scope, sceneName);
+        }
+
         public static T GetModel<T>() where T : class
         {
             return GetModel<T>(PMR_RegistrationScope.Global);
@@ -190,17 +232,48 @@ namespace PMR
             return framework.modelMgr.TryGetModel(scope, sceneName, out model);
         }
 
-        public static T GetOrCreateModel<T>() where T : class
+        public static bool HasModel<T>() where T : class
         {
-            return GetOrCreateModel<T>(PMR_RegistrationScope.Global);
+            return HasModel<T>(PMR_RegistrationScope.Global, string.Empty);
         }
 
-        public static T GetOrCreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
+        public static bool HasModel<T>(PMR_RegistrationScope scope, string sceneName = null)
+            where T : class
+        {
+            PMR_Framework framework = Instance;
+            return framework != null && framework.modelMgr != null &&
+                   framework.modelMgr.HasModel<T>(scope, sceneName);
+        }
+
+        public static T CreateModel<T>() where T : class
+        {
+            return CreateModel<T>(PMR_RegistrationScope.Global);
+        }
+
+        public static T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
             PMR_Framework framework = Instance;
             if (!CanAccessModelOwner(framework, scope, sceneName, true))
                 return null;
-            return framework.modelMgr.GetOrCreateModel<T>(scope, sceneName);
+            return framework.modelMgr.CreateModel<T>(scope, sceneName);
+        }
+
+        public static bool TryCreateModel<T>(out T model) where T : class
+        {
+            return TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
+        }
+
+        public static bool TryCreateModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
+            where T : class
+        {
+            PMR_Framework framework = Instance;
+            if (!CanAccessModelOwner(framework, scope, sceneName, false))
+            {
+                model = null;
+                return false;
+            }
+
+            return framework.modelMgr.TryCreateModel(scope, sceneName, out model);
         }
 
         public static bool DestroyModel<T>() where T : class
@@ -284,18 +357,33 @@ namespace PMR
             if (scope != PMR_RegistrationScope.Scene)
                 return true;
 
-            bool isActiveOwner = !string.IsNullOrEmpty(sceneName) &&
-                                 framework.activeSceneRuntime != null &&
-                                 (framework.activeSceneRuntime.IsEntered ||
-                                  framework.activeSceneRuntime.Services != null) &&
-                                 framework.activeSceneRuntime.Scene.name == sceneName;
-            if (!isActiveOwner && logWarning)
+            bool isEnteredOwner = false;
+            if (!string.IsNullOrEmpty(sceneName))
             {
-                Debug.LogWarning(
-                    $"[PMR_Framework] Scene Model owner '{sceneName ?? string.Empty}' is not the active Scene Runtime.");
+                foreach (PMR_SceneRuntime runtime in framework.sceneRuntimes.Values)
+                {
+                    if (runtime != null && runtime.IsEntered && runtime.Scene.name == sceneName)
+                    {
+                        isEnteredOwner = true;
+                        break;
+                    }
+                }
             }
 
-            return isActiveOwner;
+            if (!isEnteredOwner && logWarning)
+            {
+                Debug.LogWarning(
+                    $"[PMR_Framework] Scene Model owner '{sceneName ?? string.Empty}' is not an entered Scene Runtime.");
+            }
+
+            return isEnteredOwner;
+        }
+
+        private PMR_SceneRuntime FindAnySceneRuntime()
+        {
+            foreach (PMR_SceneRuntime runtime in sceneRuntimes.Values)
+                if (runtime != null && runtime.IsEntered) return runtime;
+            return null;
         }
 
         public static bool TryResolve<T>(out T service)
@@ -317,7 +405,15 @@ namespace PMR
 
         protected override void OnDestroy()
         {
+            bool isOwner = Instance == this;
             Shutdown();
+
+            if (isOwner)
+            {
+                PMR_RuntimeRegistry.Reset();
+                PMR_NetSerializer.Reset();
+                PMR_MonoSingletonRuntime.ResetAll();
+            }
 
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneUnloaded -= OnSceneUnloaded;

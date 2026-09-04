@@ -10,12 +10,12 @@
         "version": "",
         "gitPath": "",
         "scope": "Global",
-        "codeType": "PMR.PMR_StorageMgr",
+        "codeType": "PMR.PMR_StorageSystem",
         "codeAssembly": "PMRFramework"
     },
     "packageManager": {
         "summary": "持久化模块，包含 JSON、二进制和 PlayerPrefs 提供器。",
-        "description": "注册 PMR_StorageMgr，并为框架数据持久化流程提供 IPMR_PersistenceService。",
+        "description": "注册 PMR_StorageSystem，并为框架数据持久化流程提供 IPMR_PersistenceService。",
         "documentationUrl": "",
         "images": []
     },

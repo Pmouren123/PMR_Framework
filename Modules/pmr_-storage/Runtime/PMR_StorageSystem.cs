@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using PMR_Model;
 using PMR_System;
 using UnityEngine;
 
 namespace PMR
 {
-    public class PMR_StorageMgr : PMR_BaseSystem, IPMR_PersistenceService
+    public class PMR_StorageSystem : PMR_BaseSystem, IPMR_PersistenceService
     {
         [Header("PlayerPrefs Settings")]
         [SerializeField] private string prefsKeyPrefix = "PMR_";
@@ -63,6 +64,40 @@ namespace PMR
         public bool Load<T>(string key, out T data, StorageBackend backend)
         {
             return GetOrCreateProvider(backend).Load(key, out data);
+        }
+
+        public void SaveModel<T>(T model, string key = null, StorageBackend backend = StorageBackend.Binary)
+            where T : class, IModel
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            Save(GetModelKey(model, key), model, backend);
+        }
+
+        public bool LoadModel<T>(T model, string key = null, StorageBackend backend = StorageBackend.Binary)
+            where T : class, IModel
+        {
+            if (model == null) return false;
+            if (!Load(GetModelKey(model, key), out T loadedModel, backend))
+                return false;
+            if (loadedModel == null || loadedModel.GetType() != model.GetType())
+            {
+                Debug.LogWarning($"[PMR_Storage] Model type mismatch: expected {model.GetType().Name}");
+                return false;
+            }
+
+            if (PMR_RuntimeRegistry.TryCopyModel(model, loadedModel))
+                return true;
+
+            try
+            {
+                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(loadedModel), model);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[PMR_Storage] Failed to apply model state: {exception.Message}");
+                return false;
+            }
         }
 
         public T LoadOrDefault<T>(string key, T defaultValue = default)
@@ -135,6 +170,11 @@ namespace PMR
             return string.IsNullOrWhiteSpace(storagePath)
                 ? Path.Combine(Application.persistentDataPath, "PMR_Saves")
                 : storagePath;
+        }
+
+        private static string GetModelKey<T>(T model, string key) where T : class, IModel
+        {
+            return string.IsNullOrEmpty(key) ? model.GetType().Name : key;
         }
 
         protected override void OnDisposeSystem()

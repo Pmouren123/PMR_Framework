@@ -14,8 +14,7 @@ namespace PMR_Base
                 Resetters.Add(reset);
         }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetAll()
+        internal static void ResetAll()
         {
             for (int i = 0; i < Resetters.Count; i++)
                 Resetters[i]();

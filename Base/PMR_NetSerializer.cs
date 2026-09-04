@@ -20,8 +20,7 @@ namespace PMR
             RegisterBuiltInCodecs();
         }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void Reset()
+        internal static void Reset()
         {
             writers.Clear();
             readers.Clear();

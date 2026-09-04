@@ -18,6 +18,8 @@
         "sync",
         "install",
         "import",
+        "check_updates",
+        "update",
         "uninstall"
       ]
     },
@@ -75,6 +77,7 @@
             "enum": [
               "get",
               "install",
+              "update",
               "uninstall"
             ]
           }

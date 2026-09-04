@@ -10,12 +10,12 @@
         "version": "",
         "gitPath": "",
         "scope": "Global",
-        "codeType": "PMR.PMR_AudioMgr",
+        "codeType": "PMR.PMR_AudioSystem",
         "codeAssembly": "PMRFramework"
     },
     "packageManager": {
         "summary": "音频播放模块，负责背景音乐与音效。",
-        "description": "注册 PMR_AudioMgr，并通过 PMR_AudioConfig 组织音频剪辑、分组、播放代理和常用音乐/音效流程。",
+        "description": "注册 PMR_AudioSystem，并通过 PMR_AudioConfig 组织音频剪辑、分组、播放代理和常用音乐/音效流程。",
         "documentationUrl": "",
         "images": []
     },
