@@ -60,6 +60,42 @@ Choose ownership deliberately:
 
 Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
 
+## Add a Command
+
+Use a command for a caller-owned operation that should be executed directly rather than registered as a framework System or Model:
+
+```csharp
+using PMR_Command;
+
+public sealed class AddCoinsCommand : BaseCommand
+{
+    private readonly PlayerModel player;
+    private readonly int amount;
+
+    public AddCoinsCommand(PlayerModel player, int amount)
+    {
+        this.player = player;
+        this.amount = amount;
+    }
+
+    public override void Execute()
+    {
+        player.Coins += amount;
+    }
+
+    public override void Undo()
+    {
+        player.Coins -= amount;
+    }
+}
+
+var command = new AddCoinsCommand(player, 100);
+command.Execute();
+command.Undo();
+```
+
+`BaseCommand` and its `PMR_BaseCommand` alias are pure C# types. Do not add command registration or `MainFrameWork.CreateCommand` APIs; command lifetime belongs to the code that creates it.
+
 ## Add an Event Center
 
 ```csharp

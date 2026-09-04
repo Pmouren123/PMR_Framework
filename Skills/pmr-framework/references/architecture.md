@@ -82,6 +82,16 @@ Player runtime does not read attributes or members through reflection. Register 
 
 Important source files: `Base/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, `Core/Registry/PMR_ModelMgr.cs`, and `Modules/pmr_-storage/Runtime/PMR_StorageSystem.cs` for persistence.
 
+## Command Contract
+
+`BaseCommand` is a pure C# executable operation and is intentionally outside the framework managers. Consumers create commands directly with `new`; no runtime registration, `MainFrameWork` facade, scene ownership, or framework lifecycle is involved.
+
+- `ICommand` exposes `Execute` and `Undo`.
+- `BaseCommand` (with the `PMR_BaseCommand` naming alias) defines only the `Execute` and `Undo` operations.
+- Command instances are caller-owned. The framework never discovers, initializes, or disposes them.
+
+Important source files: `Base/PMR_BaseCommand.cs` and `Interfaces/ICommand.cs`.
+
 ## Event Contract
 
 `PMR_Event` and `PMR_Event<T>` hold unique UnityAction listeners.

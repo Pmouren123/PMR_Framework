@@ -1,12 +1,13 @@
 # PMR Framework
 
-PMR Framework 是一套 Unity 运行时框架，用来统一管理游戏系统、游戏数据、事件和场景生命周期。
+PMR Framework 是一套 Unity 核心运行时框架，用来管理游戏系统、游戏数据、命令、事件和场景生命周期。
 
-普通项目只需要记住三件事：
+普通项目只需要记住四件事：
 
 1. 启动场景放一个 `MainFrameWork`。
 2. 业务逻辑写在 `PMR_BaseSystem` 中。
 3. 游戏状态写在 `PMR_BaseModel` 中。
+4. 可复用的操作写成 `BaseCommand`，由调用方直接 `new`。
 
 ## 一、开始使用
 
@@ -18,13 +19,7 @@ PMR Framework 是一套 Unity 运行时框架，用来统一管理游戏系统�
 
 整个项目只放一个。它会跨场景保留。
 
-### 2. （需要存档时）添加 Storage System
-
-选中 `MainFrameWork` 对象，点击 **Add Component**，添加 `PMR_StorageSystem`。
-
-Storage System 默认支持 JSON、Binary 和 PlayerPrefs。它不需要额外的注册脚本。
-
-### 3. 管理场景对象（可选）
+### 2. 管理场景对象（可选）
 
 场景有自己的 System 或 Model 时，在该场景选择：
 
@@ -32,24 +27,26 @@ Storage System 默认支持 JSON、Binary 和 PlayerPrefs。它不需要额外�
 
 场景卸载时，属于它的 System 和 Model 会自动清理。没有 `ScenesFramework` 的对象按全局对象管理。
 
-## 二、三个核心概念
+## 二、四个核心概念
 
 | 类型 | 负责什么 | 常见例子 |
 | --- | --- | --- |
 | `System` | 执行逻辑，连接 Unity 生命周期 | 战斗、输入、计时、任务 |
 | `Model` | 保存状态，只放数据 | 玩家金币、关卡进度、背包 |
+| `Command` | 封装一次可直接执行的操作 | 修改数据、提交请求、触发操作 |
 | `Event` | 通知状态发生变化 | 金币变化、任务完成 |
 
-简单判断：需要“做事”就写 System，需要“记住数据”就写 Model，需要“告诉别人”就发 Event。
+简单判断：需要连接 Unity 生命周期就写 System，需要“记住数据”就写 Model，需要封装一次操作就写 Command，需要“告诉别人”就发 Event。
+
+`Command` 是框架自带的核心类型，但不进入 `PMR_Framework` 管理。Command 实例由业务代码直接创建和持有，框架不会自动注册、初始化或销毁它。
 
 ## 三、完整示例：玩家金币
 
-下面的示例展示一个常见的全局玩家数据流程：创建 Model、由 System 修改数据、保存和读取。
+下面的示例展示一个常见的全局玩家数据流程：创建 Model，由 System 修改数据。
 
 ### PlayerModel.cs
 
 ```csharp
-using PMR;
 using PMR_Model;
 
 [System.Serializable]
@@ -60,7 +57,7 @@ public sealed class PlayerModel : PMR_BaseModel
 }
 ```
 
-`PMR_BaseModel` 子类由框架直接创建，不需要 Bootstrap、工厂或其他注册代码。普通类保留公开无参构造函数即可（不写构造函数就是公开无参构造）。
+`PMR_BaseModel` 子类由框架直接创建，不需要 Bootstrap、工厂或其他注册代码。普通类保留公开无参构造函数即可。
 
 ### PlayerSystem.cs
 
@@ -70,29 +67,17 @@ using PMR;
 public sealed class PlayerSystem : PMR_BaseSystem
 {
     private PlayerModel player;
-    private ModelStorageSkill storage;
 
     protected override void OnInitSystem()
     {
         player = MainFrameWork.GetModel<PlayerModel>();
         if (player == null)
             player = MainFrameWork.CreateModel<PlayerModel>();
-        storage = new ModelStorageSkill(player);
     }
 
     public void AddCoins(int amount)
     {
         player.Coins += amount;
-    }
-
-    public void Save()
-    {
-        storage.Save("player", StorageBackend.Json);
-    }
-
-    public bool Load()
-    {
-        return storage.Load("player", StorageBackend.Json);
     }
 }
 ```
@@ -100,14 +85,11 @@ public sealed class PlayerSystem : PMR_BaseSystem
 ### 在 Unity 中放置
 
 1. 将 `PlayerSystem` 挂到 `MainFrameWork` 对象上，使它成为全局 System。
-2. 确认同一个对象上有 `PMR_StorageSystem`（不需要存档时可以省略）。
-3. 在其他脚本中调用：
+2. 在其他脚本中调用：
 
 ```csharp
 PlayerSystem player = MainFrameWork.GetSystem<PlayerSystem>();
 player.AddCoins(100);
-player.Save();
-bool success = player.Load();
 ```
 
 ### 场景数据
@@ -134,11 +116,8 @@ public static class PlayerEvents
     public static readonly PMR_Event<int> CoinsChanged = new PMR_Event<int>();
 }
 
-// 修改金币后通知其他系统
-PlayerEvents.CoinsChanged.Invoke(player.Coins);
-
-// 监听和取消监听
 PlayerEvents.CoinsChanged.Register(OnCoinsChanged);
+PlayerEvents.CoinsChanged.Invoke(100);
 PlayerEvents.CoinsChanged.UnRegister(OnCoinsChanged);
 ```
 
@@ -178,28 +157,50 @@ MainFrameWork.DestroyModel<PlayerModel>();
 
 `GetModel` 只查询，不会自动创建；创建时使用 `CreateModel<T>()`。Model 必须继承 `PMR_BaseModel`。
 
-### 存档能力
+### Command
 
-`ModelStorageSkill` 是一个装饰器，不是 Model 基类。它实现 `IModelSkill`，包装一个 Model 后提供 `Save` 和 `Load` 方法。普通 Model 不需要实现任何存档接口：
+Command API 位于 `PMR_Command` 命名空间：
+
+- 业务 Command 继承 `BaseCommand`（或 `PMR_BaseCommand`）。
+- 通过 `new` 创建具体 Command 实例。
+- 调用 `Execute()` 执行 Command。
+- 调用 `Undo()` 撤回 Command。
+
+Command 使用 `BaseCommand`（或兼容命名的 `PMR_BaseCommand`），直接通过 `new` 创建：
 
 ```csharp
-ModelStorageSkill storage = new ModelStorageSkill(player);
-storage.Save("player", StorageBackend.Json);
-storage.Load("player", StorageBackend.Json);
+using PMR_Command;
+
+public sealed class AddCoinsCommand : BaseCommand
+{
+    private readonly PlayerModel player;
+    private readonly int amount;
+
+    public AddCoinsCommand(PlayerModel player, int amount)
+    {
+        this.player = player;
+        this.amount = amount;
+    }
+
+    public override void Execute()
+    {
+        player.Coins += amount;
+    }
+
+    public override void Undo()
+    {
+        player.Coins -= amount;
+    }
+}
+
+var command = new AddCoinsCommand(player, 100);
+command.Execute();
+command.Undo();
 ```
 
-不需要存档的 Model 只继承 `PMR_BaseModel` 即可。
+Command 不需要 `MainFrameWork.CreateCommand` 或其他注册代码；谁创建实例，谁负责它的引用和使用范围。
 
-## 七、可选模块
-
-| 模块 | 用途 | 目录 |
-| --- | --- | --- |
-| `pmr_-audio` | 音频播放、配置和对象池 | `Modules/pmr_-audio/` |
-| `pmr_-excel` | ScriptableObject 与 Excel 互相导入导出 | `Modules/pmr_-excel/` |
-| `pmr_-storage` | JSON、Binary、PlayerPrefs 存档 | `Modules/pmr_-storage/` |
-| `pmr_-ui` | 面板、弹窗、层级和 UI 对象池 | `Modules/pmr_-ui/` |
-
-## 八、常见问题
+## 七、常见问题
 
 **System 获取不到？**
 
@@ -209,20 +210,15 @@ storage.Load("player", StorageBackend.Json);
 
 确认类型继承 `PMR_BaseModel`，并且有公开无参构造函数。不要用 `GetModel` 代替 `CreateModel`。
 
-**保存失败？**
-
-确认已经安装 `pmr_-storage` 模块，并把 `PMR_StorageSystem` 挂到 `MainFrameWork` 对象上。使用存档时用 `ModelStorageSkill` 包装 Model。
-
 **场景卸载后数据没有清理？**
 
 确认场景中放置了 `ScenesFramework`。全局 Model 和全局 System 本来就会跨场景保留。
 
 ## 目录速览
 
-- `Base/`：System、Model、Event 和通用工具
+- `Base/`：System、Model、Command、Event 和通用工具
 - `Core/`：框架入口、场景管理、注册和生命周期
 - `Interfaces/`：公共接口
-- `Modules/`：可选模块
 - `Editor/`：Unity 编辑器工具
 
 ## 许可证
