@@ -25,7 +25,7 @@ PMR Framework 是一套 Unity 核心运行时框架，用来管理游戏系统�
 
 `GameObject > PMR_Framework > ScenesFramework`
 
-场景卸载时，属于它的 System 和 Model 会自动清理。没有 `ScenesFramework` 的对象按全局对象管理。
+场景卸载时，登记到该 `ScenesFramework` 的 System 和 Model 会自动清理。
 
 ## 二、四个核心概念
 
@@ -47,9 +47,11 @@ PMR Framework 是一套 Unity 核心运行时框架，用来管理游戏系统�
 ### PlayerModel.cs
 
 ```csharp
+using PMR;
 using PMR_Model;
 
 [System.Serializable]
+[RegisterModel(FrameworkType.Main)]
 public sealed class PlayerModel : PMR_BaseModel
 {
     public int Coins;
@@ -57,7 +59,7 @@ public sealed class PlayerModel : PMR_BaseModel
 }
 ```
 
-`PMR_BaseModel` 子类由框架直接创建，不需要 Bootstrap、工厂或其他注册代码。普通类保留公开无参构造函数即可。
+`PMR_BaseModel` 子类由框架直接创建，普通类保留公开无参构造函数即可。
 
 ### PlayerSystem.cs
 
@@ -82,27 +84,100 @@ public sealed class PlayerSystem : PMR_BaseSystem
 }
 ```
 
-### 在 Unity 中放置
+### 注册到 MainFrameWork 或 ScenesFramework
 
-1. 将 `PlayerSystem` 挂到 `MainFrameWork` 对象上，使它成为全局 System。
-2. 在其他脚本中调用：
+`System` 是 `MonoBehaviour`，通过挂载组件注册；`Model` 是普通 C# 对象，通过框架 API 注册。两者的注册方式不同。
+
+#### 全局 System
+
+1. 在场景中创建一个 `MainFrameWork`：`GameObject > PMR_Framework > MainFrameWork`。
+2. 将 `PlayerSystem` 挂到 `MainFrameWork` 对象或它的子对象上。
+
+在组件自己的生命周期中显式注册。注册调用可以早于 `MainFrameWork` 初始化，框架会暂存请求；框架初始化后会调用它的 `OnInitSystem`。全局 System 会跨场景保留。
+
+```csharp
+private void Awake()
+{
+    PMR_Framework.RegisterSystem(FrameworkType.Main, this);
+}
+
+PlayerSystem playerSystem = PMR_Framework.GetSystem<PlayerSystem>();
+```
+
+也可以把注册写在类声明上，组件会按 Attribute 注册：
+
+```csharp
+[RegisterSystem(FrameworkType.Main)]
+```
+
+#### 场景 System
+
+1. 在目标场景中创建 `ScenesFramework`：`GameObject > PMR_Framework > ScenesFramework`。
+2. 在 `ScenesFramework` Inspector 中设置唯一的 `Framework Key`，例如 `BattleRoom`。
+3. 将场景 System 挂到该场景任意 GameObject（包括其子对象）上，并使用同一个 key 注册。
+
+场景 System 的显式注册：
+
+```csharp
+private void Awake()
+{
+    PMR_Framework.RegisterSystem(FrameworkType.Scene, "BattleRoom", this);
+}
+```
+
+同样可以直接标记场景 key：
+
+```csharp
+[RegisterSystem(FrameworkType.Scene, "BattleRoom")]
+```
+
+场景卸载时，登记到该 key 的 System 会注销并销毁。通过对应的场景入口获取：
+
+```csharp
+ScenesFramework scene = ScenesFramework.Current;
+PlayerSystem sceneSystem = scene.GetSystem<PlayerSystem>();
+```
+
+`ScenesFramework.Current` 是当前场景入口的便捷引用；同时加载多个场景时，应保存并使用对应的 `ScenesFramework` 实例。
+
+#### Model 注册
+
+Model 是普通 C# 对象，由创建它的入口托管：
+
+```csharp
+// 全局 Model：跨场景保留
+PlayerModel globalModel = MainFrameWork.GetModel<PlayerModel>();
+if (globalModel == null)
+    globalModel = MainFrameWork.CreateModel<PlayerModel>();
+
+// 场景 Model：随 ScenesFramework 所属场景清理
+ScenesFramework scene = ScenesFramework.Current;
+PlayerModel sceneModel = scene.GetModel<PlayerModel>();
+if (sceneModel == null)
+    sceneModel = scene.CreateModel<PlayerModel>();
+```
+
+框架托管的 Model 通过 `CreateModel<T>()` 构造、注册和初始化。
+
+如果已经有一个 Model 实例，也可以显式登记：
+
+```csharp
+PMR_Framework.RegisterModel(FrameworkType.Main, model);
+PMR_Framework.RegisterModel(FrameworkType.Scene, "BattleRoom", sceneModel);
+```
+
+`[RegisterModel(...)]` 用于声明 `CreateModel<T>()` 的默认归属；需要把已有实例登记到指定入口时，使用 `RegisterModel` API。
+
+同一个 Model 类型可以同时有一个全局实例和多个场景实例，它们互不影响。
+
+### 在 Unity 中调用
+
+在其他脚本中调用全局 System：
 
 ```csharp
 PlayerSystem player = MainFrameWork.GetSystem<PlayerSystem>();
 player.AddCoins(100);
 ```
-
-### 场景数据
-
-场景专属 Model 使用该场景的 `ScenesFramework`：
-
-```csharp
-ScenesFramework scene = ScenesFramework.Current;
-PlayerModel model = scene.CreateModel<PlayerModel>();
-PlayerModel sameModel = scene.GetModel<PlayerModel>();
-```
-
-同一个 Model 类型可以同时有一个全局实例和多个场景实例，它们互不影响。
 
 ## 四、事件通知（可选）
 
@@ -145,6 +220,15 @@ MainFrameWork.TryGetSystem(out PlayerSystem player);
 MainFrameWork.HasSystem<PlayerSystem>();
 ```
 
+场景 System 使用场景入口查询：
+
+```csharp
+ScenesFramework scene = ScenesFramework.Current;
+scene.GetSystem<PlayerSystem>();
+scene.TryGetSystem(out PlayerSystem player);
+scene.HasSystem<PlayerSystem>();
+```
+
 ### Model
 
 ```csharp
@@ -155,7 +239,18 @@ MainFrameWork.HasModel<PlayerModel>();
 MainFrameWork.DestroyModel<PlayerModel>();
 ```
 
-`GetModel` 只查询，不会自动创建；创建时使用 `CreateModel<T>()`。Model 必须继承 `PMR_BaseModel`。
+`CreateModel<T>()` 用于创建实例，`GetModel` 用于查询已有实例。Model 必须继承 `PMR_BaseModel`。
+
+场景 Model 使用同名 API，由 `ScenesFramework` 负责创建和销毁：
+
+```csharp
+ScenesFramework scene = ScenesFramework.Current;
+scene.CreateModel<PlayerModel>();
+scene.GetModel<PlayerModel>();
+scene.TryGetModel(out PlayerModel player);
+scene.HasModel<PlayerModel>();
+scene.DestroyModel<PlayerModel>();
+```
 
 ### Command
 
@@ -200,7 +295,64 @@ command.Undo();
 
 Command 不需要 `MainFrameWork.CreateCommand` 或其他注册代码；谁创建实例，谁负责它的引用和使用范围。
 
-## 七、常见问题
+## 七、编辑器工具
+
+### 包管理器
+
+打开菜单：
+
+`PMR_Framework > 模块 > 包管理器`
+
+包管理器用于查看和维护 PMR 模块包。窗口会按来源列出：
+
+- 官方模块
+- 本地模块（官方或自有）
+- 我的模块（项目中已经导入或创建的模块）
+
+工具栏和右键菜单提供这些操作：
+
+- **磁盘导入**：选择一个模块目录，或包含多个模块的目录。模块会被复制到项目的 `Assets/pmr_-framework/Modules/` 下。
+- **Git 导入**：输入 Git 地址或 `git clone` 命令。支持 Unity 的 `?path=` 子目录和 `#revision` 版本后缀。
+- **同步**：重新扫描项目中的模块 JSON，并刷新列表。
+- **检查更新**：检查模块的远端版本；Git 模块还可以执行拉取和更新。
+- **删除本地模块**：对本地自有模块开放，官方模块不会显示删除操作；删除前会弹出确认框。
+
+包管理器主要负责发现、导入和维护模块。模块的详细配置仍然保存在模块目录中的 JSON 文件里，选中模块后可以用“定位”按钮直接找到该文件。
+
+### 创建模块（包）
+
+打开菜单：
+
+`PMR_Framework > 模块 > 创建器`
+
+在创建器中填写模块名称、模块 ID、包名、版本、代码类型和程序集等信息，也可以补充依赖、标签、预览图和文档地址。点击“生成模块骨架”后，框架会在 `Assets/pmr_-framework/Modules/` 下创建一个模块工作区：
+
+```text
+Assets/pmr_-framework/Modules/PMR_Inventory/
+├─ Editor/PMR_InventoryModule.cs
+├─ Editor/PMR_InventoryModuleEditor.cs
+├─ PMR.InventoryModule.json
+└─ README.md
+```
+
+其中：
+
+- `PMR.InventoryModule.json` 保存包管理器使用的元数据和依赖关系。
+- `PMR_InventoryModule.cs` 是模块元数据脚本的起始文件。
+- `PMR_InventoryModuleEditor.cs` 提供一个可继续扩展的编辑器窗口入口。
+- `README.md` 是该模块自己的说明文档。
+
+创建器默认生成“自有模块”。生成后打开包管理器，模块会出现在“我的模块”中。
+
+### 把已有文件夹变成模块
+
+如果已经有一个模块目录，可以在 Unity Project 窗口选中该文件夹，然后选择：
+
+`Assets > PMR > 将文件夹变为PMR模块`
+
+这个操作会在原文件夹中补充模块 JSON 和基础模块脚本，不会修改文件夹里的其他内容。之后即可通过包管理器查看和维护它。
+
+## 八、常见问题
 
 **System 获取不到？**
 
@@ -208,7 +360,7 @@ Command 不需要 `MainFrameWork.CreateCommand` 或其他注册代码；谁创�
 
 **Model 创建失败？**
 
-确认类型继承 `PMR_BaseModel`，并且有公开无参构造函数。不要用 `GetModel` 代替 `CreateModel`。
+确认类型继承 `PMR_BaseModel`，并且有公开无参构造函数；`GetModel` 用于查询已有实例。
 
 **场景卸载后数据没有清理？**
 

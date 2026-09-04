@@ -17,13 +17,17 @@ namespace PMR
         private PMR_ServiceContainer services;
         private readonly Dictionary<int, PMR_SceneRuntime> sceneRuntimes =
             new Dictionary<int, PMR_SceneRuntime>();
-        private PMR_SceneRuntime activeSceneRuntime;
+        private readonly Dictionary<string, PMR_SceneRuntime> sceneRuntimesByKey =
+            new Dictionary<string, PMR_SceneRuntime>(StringComparer.Ordinal);
+        private static readonly List<PendingSystemRegistration> pendingSystemRegistrations =
+            new List<PendingSystemRegistration>();
+        private static readonly List<PendingModelRegistration> pendingModelRegistrations =
+            new List<PendingModelRegistration>();
         private bool initialized;
 
         internal PMR_ModelMgr ModelMgr => modelMgr;
         public PMR_SystemMgr SystemMgr => systemMgr;
         public PMR_ServiceContainer Services => services;
-        public PMR_SceneRuntime ActiveSceneRuntime => activeSceneRuntime;
         public IReadOnlyCollection<PMR_SceneRuntime> SceneRuntimes => sceneRuntimes.Values;
         public bool IsInitialized => initialized;
 
@@ -43,6 +47,85 @@ namespace PMR
         public static event System.Action<Scene, LoadSceneMode> OnAfterSceneLoad;
         public static event System.Action<Scene> OnBeforeSceneUnload;
         public static event System.Action<Scene> OnAfterSceneUnload;
+
+        public static bool RegisterSystem(FrameworkType frameworkType, PMR_BaseSystem system)
+        {
+            return RegisterSystem(frameworkType, string.Empty, system);
+        }
+
+        public static bool RegisterSystem(
+            FrameworkType frameworkType,
+            string sceneKey,
+            PMR_BaseSystem system)
+        {
+            if (system == null)
+                return false;
+
+            string normalizedKey = frameworkType == FrameworkType.Scene
+                ? NormalizeSceneKey(sceneKey)
+                : string.Empty;
+            if (frameworkType == FrameworkType.Scene && string.IsNullOrEmpty(normalizedKey))
+            {
+                Debug.LogWarning("[PMR_Framework] A Scene System registration requires a non-empty scene key.");
+                return false;
+            }
+
+            PMR_Framework framework = Instance;
+            if (framework == null || !framework.initialized || framework.systemMgr == null)
+            {
+                QueueSystemRegistration(frameworkType, normalizedKey, system);
+                return true;
+            }
+
+            if (frameworkType == FrameworkType.Main)
+            {
+                framework.CancelPendingSystemRegistration(system);
+                return framework.RegisterGlobalSystem(system);
+            }
+
+            if (!framework.sceneRuntimesByKey.TryGetValue(normalizedKey, out PMR_SceneRuntime runtime) ||
+                runtime == null || !runtime.IsEntered)
+            {
+                QueueSystemRegistration(frameworkType, normalizedKey, system);
+                return true;
+            }
+
+            framework.CancelPendingSystemRegistration(system);
+            return runtime.RegisterExplicitSystem(system);
+        }
+
+        public static bool RegisterModel(FrameworkType frameworkType, PMR_BaseModel model)
+        {
+            return RegisterModel(frameworkType, string.Empty, model);
+        }
+
+        public static bool RegisterModel(
+            FrameworkType frameworkType,
+            string sceneKey,
+            PMR_BaseModel model)
+        {
+            if (model == null)
+                return false;
+
+            string normalizedKey = frameworkType == FrameworkType.Scene
+                ? NormalizeSceneKey(sceneKey)
+                : string.Empty;
+            if (frameworkType == FrameworkType.Scene && string.IsNullOrEmpty(normalizedKey))
+            {
+                Debug.LogWarning("[PMR_Framework] A Scene Model registration requires a non-empty scene key.");
+                return false;
+            }
+
+            PMR_Framework framework = Instance;
+            if (framework == null || !framework.initialized || framework.modelMgr == null)
+            {
+                QueueModelRegistration(frameworkType, normalizedKey, model);
+                return true;
+            }
+
+            RemovePendingModelRegistration(model);
+            return framework.RegisterModelNow(frameworkType, normalizedKey, model);
+        }
 
         protected override void Awake()
         {
@@ -73,6 +156,9 @@ namespace PMR
             initialized = true;
             PMR_ColorDebug.Success("PMR_Framework initialized.");
 
+            FlushPendingMainSystemRegistrations();
+            FlushPendingMainModelRegistrations();
+
             using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, services))
             {
                 PMR_RuntimeRegistry.ApplyServices(services, PMR_RegistrationScope.Global);
@@ -88,13 +174,28 @@ namespace PMR
         {
             if (sceneRuntime == null || !sceneRuntime.Scene.IsValid()) return;
 
+            string sceneKey = NormalizeSceneKey(sceneRuntime.FrameworkKey);
+            if (string.IsNullOrEmpty(sceneKey))
+            {
+                Debug.LogWarning("[PMR_Framework] A ScenesFramework requires a non-empty framework key.", sceneRuntime);
+                return;
+            }
+
+            if (sceneRuntimesByKey.TryGetValue(sceneKey, out PMR_SceneRuntime keyedExisting) &&
+                keyedExisting != null && keyedExisting != sceneRuntime)
+            {
+                Debug.LogWarning(
+                    $"[PMR_Framework] Scene framework key '{sceneKey}' is already in use.", sceneRuntime);
+                return;
+            }
+
             int sceneHandle = sceneRuntime.Scene.handle;
             if (sceneRuntimes.TryGetValue(sceneHandle, out PMR_SceneRuntime existing) &&
                 existing != null && existing != sceneRuntime)
                 existing.ExitFromGlobalRuntime(true);
 
             sceneRuntimes[sceneHandle] = sceneRuntime;
-            activeSceneRuntime = sceneRuntime;
+            sceneRuntimesByKey[sceneKey] = sceneRuntime;
             sceneRuntime.EnterFromGlobalRuntime(this);
         }
 
@@ -107,8 +208,11 @@ namespace PMR
                 registered == sceneRuntime)
                 sceneRuntimes.Remove(sceneHandle);
 
-            if (activeSceneRuntime == sceneRuntime)
-                activeSceneRuntime = FindAnySceneRuntime();
+            string sceneKey = NormalizeSceneKey(sceneRuntime.FrameworkKey);
+            if (sceneRuntimesByKey.TryGetValue(sceneKey, out PMR_SceneRuntime keyedRegistered) &&
+                keyedRegistered == sceneRuntime)
+                sceneRuntimesByKey.Remove(sceneKey);
+
         }
 
         private void Update()
@@ -139,12 +243,14 @@ namespace PMR
                 for (int i = 0; i < runtimes.Count; i++)
                     runtimes[i]?.ExitFromGlobalRuntime(false);
                 sceneRuntimes.Clear();
-                activeSceneRuntime = null;
+                sceneRuntimesByKey.Clear();
             }
 
             systemMgr?.Dispose();
             modelMgr?.Clear();
             services?.Clear();
+            pendingSystemRegistrations.Clear();
+            pendingModelRegistrations.Clear();
             initialized = false;
         }
 
@@ -248,6 +354,11 @@ namespace PMR
 
         public static T CreateModel<T>() where T : PMR_BaseModel, new()
         {
+            RegisterModelAttribute attribute = Attribute.GetCustomAttribute(
+                typeof(T), typeof(RegisterModelAttribute), true) as RegisterModelAttribute;
+            if (attribute != null && attribute.FrameworkType == FrameworkType.Scene)
+                return CreateModel<T>(PMR_RegistrationScope.Scene, attribute.SceneKey);
+
             return CreateModel<T>(PMR_RegistrationScope.Global);
         }
 
@@ -262,6 +373,11 @@ namespace PMR
 
         public static bool TryCreateModel<T>(out T model) where T : PMR_BaseModel, new()
         {
+            RegisterModelAttribute attribute = Attribute.GetCustomAttribute(
+                typeof(T), typeof(RegisterModelAttribute), true) as RegisterModelAttribute;
+            if (attribute != null && attribute.FrameworkType == FrameworkType.Scene)
+                return TryCreateModel(PMR_RegistrationScope.Scene, attribute.SceneKey, out model);
+
             return TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
         }
 
@@ -290,6 +406,157 @@ namespace PMR
                    framework.modelMgr.DestroyModel<T>(scope, sceneName);
         }
 
+        private bool RegisterGlobalSystem(PMR_BaseSystem system)
+        {
+            if (system == null || systemMgr == null)
+                return false;
+
+            bool wasRegistered = systemMgr.IsRegistered(system);
+            PMR_SystemRegistrationInfo registration =
+                new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
+            systemMgr.RegisterSystem(system, registration.Scope, registration.SceneName);
+            PMR_RuntimeRegistry.ApplySystemBinding(services, system);
+            services?.Inject(system);
+            if (!wasRegistered)
+                system.NotifyRegistered(registration);
+            if (!system.IsInitialized)
+                system.InitSystem(true);
+            return true;
+        }
+
+        private bool RegisterModelNow(
+            FrameworkType frameworkType,
+            string sceneKey,
+            PMR_BaseModel model)
+        {
+            if (modelMgr == null || model == null)
+                return false;
+
+            PMR_RegistrationScope scope = frameworkType == FrameworkType.Scene
+                ? PMR_RegistrationScope.Scene
+                : PMR_RegistrationScope.Global;
+            if (scope == PMR_RegistrationScope.Scene &&
+                !CanAccessModelOwner(this, scope, sceneKey, false))
+                return false;
+
+            return modelMgr.RegisterModel(model.GetType(), model, scope, sceneKey);
+        }
+
+        internal void FlushPendingSceneSystemRegistrations(PMR_SceneRuntime runtime)
+        {
+            if (runtime == null)
+                return;
+
+            string sceneKey = NormalizeSceneKey(runtime.FrameworkKey);
+            for (int i = pendingSystemRegistrations.Count - 1; i >= 0; i--)
+            {
+                PendingSystemRegistration pending = pendingSystemRegistrations[i];
+                if (pending.FrameworkType != FrameworkType.Scene || pending.SceneKey != sceneKey)
+                    continue;
+
+                pendingSystemRegistrations.RemoveAt(i);
+                if (pending.System != null && !runtime.RegisterExplicitSystem(pending.System))
+                    QueueSystemRegistration(pending.FrameworkType, pending.SceneKey, pending.System);
+            }
+        }
+
+        private void FlushPendingMainSystemRegistrations()
+        {
+            for (int i = pendingSystemRegistrations.Count - 1; i >= 0; i--)
+            {
+                PendingSystemRegistration pending = pendingSystemRegistrations[i];
+                if (pending.FrameworkType != FrameworkType.Main)
+                    continue;
+
+                pendingSystemRegistrations.RemoveAt(i);
+                if (pending.System != null && !RegisterGlobalSystem(pending.System))
+                    QueueSystemRegistration(pending.FrameworkType, pending.SceneKey, pending.System);
+            }
+        }
+
+        internal void FlushPendingSceneModelRegistrations(PMR_SceneRuntime runtime)
+        {
+            if (runtime == null)
+                return;
+
+            string sceneKey = NormalizeSceneKey(runtime.FrameworkKey);
+            for (int i = pendingModelRegistrations.Count - 1; i >= 0; i--)
+            {
+                PendingModelRegistration pending = pendingModelRegistrations[i];
+                if (pending.FrameworkType != FrameworkType.Scene || pending.SceneKey != sceneKey)
+                    continue;
+
+                pendingModelRegistrations.RemoveAt(i);
+                if (pending.Model != null &&
+                    !RegisterModelNow(pending.FrameworkType, pending.SceneKey, pending.Model))
+                    QueueModelRegistration(pending.FrameworkType, pending.SceneKey, pending.Model);
+            }
+        }
+
+        private void FlushPendingMainModelRegistrations()
+        {
+            for (int i = pendingModelRegistrations.Count - 1; i >= 0; i--)
+            {
+                PendingModelRegistration pending = pendingModelRegistrations[i];
+                if (pending.FrameworkType != FrameworkType.Main)
+                    continue;
+
+                pendingModelRegistrations.RemoveAt(i);
+                if (pending.Model != null &&
+                    !RegisterModelNow(pending.FrameworkType, pending.SceneKey, pending.Model))
+                    QueueModelRegistration(pending.FrameworkType, pending.SceneKey, pending.Model);
+            }
+        }
+
+        internal void CancelPendingSystemRegistration(PMR_BaseSystem system)
+        {
+            if (system == null)
+                return;
+
+            for (int i = pendingSystemRegistrations.Count - 1; i >= 0; i--)
+            {
+                if (pendingSystemRegistrations[i].System == system)
+                    pendingSystemRegistrations.RemoveAt(i);
+            }
+        }
+
+        private static void QueueSystemRegistration(
+            FrameworkType frameworkType,
+            string sceneKey,
+            PMR_BaseSystem system)
+        {
+            for (int i = pendingSystemRegistrations.Count - 1; i >= 0; i--)
+            {
+                if (pendingSystemRegistrations[i].System == system)
+                    pendingSystemRegistrations.RemoveAt(i);
+            }
+
+            pendingSystemRegistrations.Add(new PendingSystemRegistration(frameworkType, sceneKey, system));
+        }
+
+        private static void QueueModelRegistration(
+            FrameworkType frameworkType,
+            string sceneKey,
+            PMR_BaseModel model)
+        {
+            for (int i = pendingModelRegistrations.Count - 1; i >= 0; i--)
+            {
+                if (pendingModelRegistrations[i].Model == model)
+                    pendingModelRegistrations.RemoveAt(i);
+            }
+
+            pendingModelRegistrations.Add(new PendingModelRegistration(frameworkType, sceneKey, model));
+        }
+
+        private static void RemovePendingModelRegistration(PMR_BaseModel model)
+        {
+            for (int i = pendingModelRegistrations.Count - 1; i >= 0; i--)
+            {
+                if (pendingModelRegistrations[i].Model == model)
+                    pendingModelRegistrations.RemoveAt(i);
+            }
+        }
+
         private void CreateGlobalSystems()
         {
             if (systemMgr == null)
@@ -306,7 +573,9 @@ namespace PMR
 
                 GameObject go = new GameObject(registration.SystemType.Name);
                 go.transform.SetParent(transform, false);
-                registration.Factory(go);
+                PMR_BaseSystem system = registration.Factory(go);
+                if (system != null)
+                    RegisterGlobalSystem(system);
             }
         }
 
@@ -364,7 +633,8 @@ namespace PMR
             {
                 foreach (PMR_SceneRuntime runtime in framework.sceneRuntimes.Values)
                 {
-                    if (runtime != null && runtime.IsEntered && runtime.Scene.name == sceneName)
+                    if (runtime != null && runtime.IsEntered &&
+                        NormalizeSceneKey(runtime.FrameworkKey) == NormalizeSceneKey(sceneName))
                     {
                         isEnteredOwner = true;
                         break;
@@ -381,11 +651,43 @@ namespace PMR
             return isEnteredOwner;
         }
 
-        private PMR_SceneRuntime FindAnySceneRuntime()
+        private static string NormalizeSceneKey(string sceneKey)
         {
-            foreach (PMR_SceneRuntime runtime in sceneRuntimes.Values)
-                if (runtime != null && runtime.IsEntered) return runtime;
-            return null;
+            return string.IsNullOrWhiteSpace(sceneKey) ? string.Empty : sceneKey.Trim();
+        }
+
+        private sealed class PendingSystemRegistration
+        {
+            public PendingSystemRegistration(
+                FrameworkType frameworkType,
+                string sceneKey,
+                PMR_BaseSystem system)
+            {
+                FrameworkType = frameworkType;
+                SceneKey = sceneKey ?? string.Empty;
+                System = system;
+            }
+
+            public FrameworkType FrameworkType { get; }
+            public string SceneKey { get; }
+            public PMR_BaseSystem System { get; }
+        }
+
+        private sealed class PendingModelRegistration
+        {
+            public PendingModelRegistration(
+                FrameworkType frameworkType,
+                string sceneKey,
+                PMR_BaseModel model)
+            {
+                FrameworkType = frameworkType;
+                SceneKey = sceneKey ?? string.Empty;
+                Model = model;
+            }
+
+            public FrameworkType FrameworkType { get; }
+            public string SceneKey { get; }
+            public PMR_BaseModel Model { get; }
         }
 
         public static bool TryResolve<T>(out T service)

@@ -54,7 +54,10 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 
 Choose ownership deliberately:
 
-- Scene System: place the component in a scene; it registers in `Awake` and is discovered during framework initialization.
+- Scene System: place the component in a scene with a `ScenesFramework`, set its `FrameworkKey`, and call `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly.
+- Global placed System: place the component under `MainFrameWork` and call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` explicitly.
+- Attribute shorthand: add `[RegisterSystem(FrameworkType.Main)]` or `[RegisterSystem(FrameworkType.Scene, "key")]` to a `PMR_BaseSystem` class.
+- Model owner metadata: add `[RegisterModel(FrameworkType.Main)]` or `[RegisterModel(FrameworkType.Scene, "key")]`; use `RegisterModel` for an existing instance.
 - Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` from a Bootstrap component before the first MainFrameWork `Awake`. Pre-place and configure it instead when it needs serialized references or non-default values.
 - Optional module System: keep its `BeforeSceneLoad` registration beside the module runtime source. Module JSON is editor package metadata and does not gate initialization.
 

@@ -29,14 +29,14 @@ Primary sources:
 Add one `ScenesFramework` to a scene when its `PMR_BaseSystem` components should be scene-owned rather than global.
 
 - `Start` locates the active framework and waits for it to initialize. It creates neither a framework nor any systems when no framework exists.
-- `Enter` collects `PMR_BaseSystem` components from every root in its own scene. `includeInactive` controls whether inactive descendants participate.
-- Each collected System is registered with `PMR_RegistrationScope.Scene` and the owning scene name. Registration updates the metadata even if the System was already discovered by `PMR_SystemMgr`.
+- `Enter` exposes the serialized `FrameworkKey` and prepares the scene service container. Systems enter the scene scope only through `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)`.
+- Each explicitly registered System is registered with `PMR_RegistrationScope.Scene` and the FrameworkKey. Registration updates the metadata even if the System was already registered elsewhere.
 - With `initializeSystemsOnEnter`, uninitialized Systems receive `InitSystem(false)`, which avoids moving root objects into `DontDestroyOnLoad`.
 - Scene entry initializes the collected hierarchy order, not the manager's priority-sorted order. Priority still controls manager ticks and reverse manager disposal; express strict scene initialization dependencies explicitly.
 - `Exit` unregisters owned Systems in reverse manager order only while they still belong to that scene. This manager-direct path calls `OnSceneRuntimeDestroying` and disposes initialized Systems, but it does not call `PMR_BaseSystem.OnUnregisterSystem` or raise `PMR_FrameworkEventCenter.UnregisterSystem`.
 - `Exit` destroys every Model owned by that scene name without affecting a same-type Global Model.
 
-Without `ScenesFramework`, automatic discovery registers scene components through the default `Global` path. Scope metadata does not unload or dispose anything by itself; `ScenesFramework.Exit` provides the scene lifecycle boundary.
+Without `ScenesFramework`, a System can still be registered explicitly to the default `Global` path. A scope key does not unload or dispose anything by itself; `ScenesFramework.Exit` provides the scene lifecycle boundary.
 
 In the PF sample project, `StartInterface` owns the persistent `MainFrameWork`, while `ForgeRoom` owns a `ScenesFramework` for its round, time, and customer systems. Ordinary scene MonoBehaviours remain outside the PMR manager.
 
@@ -44,15 +44,15 @@ In the PF sample project, `StartInterface` owns the persistent `MainFrameWork`, 
 
 `PMR_BaseSystem` is a `MonoBehaviour` implementing `ISystem`.
 
-- `Awake` registers the component. Registration alone does not guarantee initialization.
+- A `PMR_BaseSystem` component is not registered automatically. Call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` or `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly.
 - `GetSystem` and `TryGetSystem` lazily call `InitSystem` if necessary. `HasSystem` is a query-only registration check and supports interface/base-type queries. Default lookups return `Global` systems; scene-owned instances use `ScenesFramework.GetSystem<T>()` or the scope-aware `PMR_SystemMgr`/`MainFrameWork` overloads.
 - Built-in systems are explicitly initialized during auto-creation.
 - `Priority` is serialized; lower values are inserted earlier. Equal priorities retain registration order.
-- `RegisterSystem(system)` is the `Global` shorthand. The scoped overload updates `PMR_SystemRegistrationInfo` before checking whether the same instance is already in the list, so a `ScenesFramework` can classify an already discovered System. Registration does not enforce one instance per concrete type or scope; scoped type/interface queries return the first matching System in priority order.
+- `PMR_Framework.RegisterSystem` is the public registration facade. Main registrations use the Global scope; Scene registrations use the configured FrameworkKey. Registration does not enforce one instance per concrete type or scope; scoped type/interface queries return the first matching System in priority order.
 - A System opts into framework-driven ticks by implementing `IUpdateSystem`, `ILateUpdateSystem`, or `IFixedUpdateSystem`. Do not add ordinary Unity `Update` methods when framework ordering matters.
 - Framework-driven ticks iterate registered Systems without checking `IsInitialized`; registration and initialization must guarantee that tick implementations are ready or internally guarded.
 - `IAsyncInitSystem.OnAsyncInit` uses a one-time snapshot of every currently registered implementation, without scope or `IsInitialized` filtering. Async systems are processed sequentially, not concurrently, and later registrations do not join the active batch.
-- `OnDestroy` unregisters the System, and unregistration disposes it.
+- `OnDestroy` unregisters an already registered System, and unregistration disposes it.
 
 Important source files: `Base/PMR_BaseSystem.cs`, `Interfaces/ISystem.cs`, `Interfaces/IUpdateSystem.cs`, and `Interfaces/IAsyncInitSystem.cs`.
 
@@ -60,11 +60,11 @@ Important source files: `Base/PMR_BaseSystem.cs`, `Interfaces/ISystem.cs`, `Inte
 
 Player runtime does not read attributes or members through reflection. Register metadata from a Bootstrap component before `MainFrameWork.Awake`; `MainFrameWork` runs at a late execution order so scene registration is complete before manager discovery.
 
-- `PMR_RuntimeRegistry.RegisterSystem<T>(scope, priority)` defines auto-creation, default scope, and optional priority. A pre-placed unregistered System still registers from `Awake`, using scene ownership or Global defaults.
+- `PMR_RuntimeRegistry.RegisterSystem<T>(scope, priority)` defines auto-creation, default scope, and optional priority. A pre-placed component still requires an explicit `PMR_Framework.RegisterSystem` call; registry entries are used for framework-created Systems and priority metadata.
 - `PMR_RuntimeRegistry.RegisterService`, `RegisterSystemBinding`, and `RegisterInjector` replace runtime `[PMR_Service]` and `[PMR_Inject]` discovery with typed delegates.
 - Model construction does not require runtime registration. `PMR_ModelMgr` directly creates `PMR_BaseModel` subclasses with their public parameterless constructor.
 - `PMR_RuntimeRegistry.RegisterFlow<T>` supplies flow metadata returned by `PMR_FlowMetadata`.
-- Attribute types remain source-compatible metadata for Editor tooling, but player behavior must not depend on them being discovered.
+- `RegisterSystemAttribute` is an opt-in component registration shorthand; `RegisterModelAttribute` declares the default owner used by `CreateModel<T>()`. Other Attribute types remain metadata for Editor tooling.
 
 ## Model Contract
 

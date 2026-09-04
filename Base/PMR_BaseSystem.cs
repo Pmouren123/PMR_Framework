@@ -1,3 +1,4 @@
+using System;
 using PMR;
 using PMR_System;
 using UnityEngine;
@@ -11,32 +12,31 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     public void RegisterSystem()
     {
-        PMR_SystemRegistrationInfo registration = ResolveRegistration();
-        PMR_SystemMgr manager = ResolveManager(registration);
-
-        if (manager == null) return;
-
-        manager.RegisterSystem(this, registration.Scope, registration.SceneName);
-        PMR_ServiceContainer services = ResolveServices(registration);
-        PMR_RuntimeRegistry.ApplySystemBinding(services, this);
-        services?.Inject(this);
-
-        PMR_FrameworkEventCenter.RegisterSystem.Invoke(this);
-        OnRegisterSystem(registration);
+        PMR_Framework.RegisterSystem(FrameworkType.Main, this);
     }
 
     public void UnRegisterSystem()
     {
-        PMR_SystemRegistrationInfo registration = ResolveRegistration();
-        PMR_SystemMgr manager = ResolveManager(registration);
+        PMR_Framework framework = PMR_Framework.Instance;
+        PMR_SystemMgr manager = framework != null ? framework.SystemMgr : null;
 
-        if (manager == null || !manager.IsRegistered(this)) return;
+        if (manager == null || !manager.IsRegistered(this))
+        {
+            framework?.CancelPendingSystemRegistration(this);
+            return;
+        }
 
-        registration = manager.GetRegistration(this);
+        PMR_SystemRegistrationInfo registration = manager.GetRegistration(this);
         OnUnregisterSystem(registration);
 
         manager.UnRegisterSystem(this);
         PMR_FrameworkEventCenter.UnregisterSystem.Invoke(this);
+    }
+
+    internal void NotifyRegistered(PMR_SystemRegistrationInfo registration)
+    {
+        PMR_FrameworkEventCenter.RegisterSystem.Invoke(this);
+        OnRegisterSystem(registration);
     }
 
     public void InitSystem(bool dontDestroyOnLoad = true)
@@ -71,60 +71,14 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     protected virtual void Awake()
     {
-        RegisterSystem();
+        RegisterSystemAttribute attribute = Attribute.GetCustomAttribute(
+            GetType(), typeof(RegisterSystemAttribute), true) as RegisterSystemAttribute;
+        if (attribute != null)
+            PMR_Framework.RegisterSystem(attribute.FrameworkType, attribute.SceneKey, this);
     }
 
     protected virtual void OnDestroy()
     {
         UnRegisterSystem();
-    }
-
-    private PMR_SystemRegistrationInfo ResolveRegistration()
-    {
-        bool hasDefaults = PMR_RuntimeRegistry.TryGetSystemDefaults(
-            this, out PMR_RegistrationScope registeredScope, out _);
-        if (hasDefaults && registeredScope == PMR_RegistrationScope.Global)
-        {
-            return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
-        }
-
-        if (PMR_RuntimeContext.CurrentScope == PMR_RegistrationScope.Scene)
-            return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, PMR_RuntimeContext.CurrentSceneName);
-
-        if (hasDefaults && registeredScope == PMR_RegistrationScope.Scene && gameObject.scene.IsValid())
-            return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, gameObject.scene.name);
-
-        if (PMR_SceneRuntime.IsSceneManaged(gameObject.scene))
-            return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, gameObject.scene.name);
-
-        return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
-    }
-
-    private PMR_SystemMgr ResolveManager(PMR_SystemRegistrationInfo registration)
-    {
-        PMR_ServiceContainer services = ResolveServices(registration);
-        if (services != null && services.TryResolve(out PMR_SystemMgr manager))
-            return manager;
-
-        return TryGetFramework(out PMR_Framework framework) ? framework.SystemMgr : null;
-    }
-
-    private PMR_ServiceContainer ResolveServices(PMR_SystemRegistrationInfo registration)
-    {
-        if (PMR_RuntimeContext.CurrentServices != null)
-            return PMR_RuntimeContext.CurrentServices;
-
-        if (registration.Scope == PMR_RegistrationScope.Scene)
-        {
-            PMR_SceneRuntime runtime = PMR_SceneRuntime.GetRuntime(gameObject.scene);
-            if (runtime != null) return runtime.Services;
-        }
-
-        return TryGetFramework(out PMR_Framework framework) ? framework.Services : null;
-    }
-
-    private static bool TryGetFramework(out PMR_Framework framework)
-    {
-        return PMR_Framework.TryGetExistingInstance(out framework) && framework != null;
     }
 }

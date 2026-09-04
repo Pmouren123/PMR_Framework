@@ -4,6 +4,38 @@ using UnityEngine;
 
 namespace PMR
 {
+    [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+    public sealed class RegisterSystemAttribute : Attribute
+    {
+        public RegisterSystemAttribute(FrameworkType frameworkType)
+            : this(frameworkType, string.Empty) { }
+
+        public RegisterSystemAttribute(FrameworkType frameworkType, string sceneKey)
+        {
+            FrameworkType = frameworkType;
+            SceneKey = sceneKey ?? string.Empty;
+        }
+
+        public FrameworkType FrameworkType { get; }
+        public string SceneKey { get; }
+    }
+
+    [AttributeUsage(AttributeTargets.Class, Inherited = false)]
+    public sealed class RegisterModelAttribute : Attribute
+    {
+        public RegisterModelAttribute(FrameworkType frameworkType)
+            : this(frameworkType, string.Empty) { }
+
+        public RegisterModelAttribute(FrameworkType frameworkType, string sceneKey)
+        {
+            FrameworkType = frameworkType;
+            SceneKey = sceneKey ?? string.Empty;
+        }
+
+        public FrameworkType FrameworkType { get; }
+        public string SceneKey { get; }
+    }
+
     public enum PMR_ServiceLifetime
     {
         Singleton,

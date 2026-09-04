@@ -6,6 +6,5 @@ namespace PMR
     [AddComponentMenu("PMR_Framework/ScenesFramework")]
     public sealed class ScenesFramework : PMR_SceneRuntime
     {
-        public new static ScenesFramework Current => PMR_SceneRuntime.Current as ScenesFramework;
     }
 }

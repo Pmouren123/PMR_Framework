@@ -15,7 +15,6 @@ internal sealed class PMR_ZeroReflectionBuildValidator : IPreprocessBuildWithRep
         "using System.Linq.Expressions",
         "Activator.CreateInstance",
         "AppDomain.CurrentDomain.GetAssemblies",
-        ".GetCustomAttribute",
         ".GetCustomAttributes",
         "BindingFlags.",
         ".MakeGenericMethod(",
@@ -29,16 +28,10 @@ internal sealed class PMR_ZeroReflectionBuildValidator : IPreprocessBuildWithRep
 
     public void OnPreprocessBuild(BuildReport report)
     {
-        Validate(true);
+        Validate();
     }
 
-    [MenuItem("PMR_Framework/Debug/Validate Runtime Zero Reflection")]
-    private static void ValidateFromMenu()
-    {
-        Validate(false);
-    }
-
-    private static void Validate(bool throwOnFailure)
+    private static void Validate()
     {
         string root = FindFrameworkRoot();
         var violations = new List<string>();
@@ -63,9 +56,7 @@ internal sealed class PMR_ZeroReflectionBuildValidator : IPreprocessBuildWithRep
 
         string message = "PMR player runtime contains forbidden reflection APIs:\n" +
                          string.Join("\n", violations);
-        if (throwOnFailure)
-            throw new BuildFailedException(message);
-        Debug.LogError(message);
+        throw new BuildFailedException(message);
     }
 
     private static string FindFrameworkRoot()

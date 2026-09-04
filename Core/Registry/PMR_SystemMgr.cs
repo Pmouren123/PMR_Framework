@@ -34,7 +34,6 @@ namespace PMR
 
             eventsEnabled = enableEvents;
             isListening = true;
-            RegisterSceneSystems();
         }
 
         public void Dispose()
@@ -252,32 +251,6 @@ namespace PMR
             return new List<ISystem>(systems);
         }
 
-        public void RegisterSceneSystems()
-        {
-            PMR_BaseSystem[] sceneSystems = UnityEngine.Object.FindObjectsOfType<PMR_BaseSystem>(true);
-            for (int i = 0; i < sceneSystems.Length; i++)
-            {
-                PMR_BaseSystem system = sceneSystems[i];
-                if (system == null) continue;
-
-                bool hasDefaults = PMR_RuntimeRegistry.TryGetSystemDefaults(
-                    system, out PMR_RegistrationScope registeredScope, out _);
-                if (hasDefaults && registeredScope == PMR_RegistrationScope.Global)
-                {
-                    RegisterSystem(system, PMR_RegistrationScope.Global, string.Empty);
-                }
-                else if ((hasDefaults && registeredScope == PMR_RegistrationScope.Scene) ||
-                         PMR_SceneRuntime.IsSceneManaged(system.gameObject.scene))
-                {
-                    RegisterSystem(system, PMR_RegistrationScope.Scene, system.gameObject.scene.name);
-                }
-                else
-                {
-                    RegisterSystem(system, PMR_RegistrationScope.Global, string.Empty);
-                }
-            }
-        }
-
         public IEnumerator AsyncInitSystems(MonoBehaviour host)
         {
             IsAsyncInitializing = true;
@@ -350,31 +323,12 @@ namespace PMR
         {
             if (system == null || IsRegistered(system)) return;
 
-            PMR_SystemRegistrationInfo registration = ResolveDefaultRegistration(system);
-            RegisterSystem(system, registration.Scope, registration.SceneName);
+            RegisterSystem(system, PMR_RegistrationScope.Global, string.Empty);
         }
 
         private void OnExternalUnRegister(ISystem system)
         {
             UnRegisterSystem(system);
-        }
-
-        private PMR_SystemRegistrationInfo ResolveDefaultRegistration(ISystem system)
-        {
-            bool hasDefaults = PMR_RuntimeRegistry.TryGetSystemDefaults(
-                system, out PMR_RegistrationScope registeredScope, out _);
-            if (hasDefaults && registeredScope == PMR_RegistrationScope.Global)
-            {
-                return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
-            }
-
-            if (hasDefaults && registeredScope == PMR_RegistrationScope.Scene && system is Component taggedComponent)
-                return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, taggedComponent.gameObject.scene.name);
-
-            if (system is Component component && PMR_SceneRuntime.IsSceneManaged(component.gameObject.scene))
-                return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Scene, component.gameObject.scene.name);
-
-            return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
         }
 
         private void InvalidateCache()

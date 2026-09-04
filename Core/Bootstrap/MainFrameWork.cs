@@ -14,8 +14,6 @@ namespace PMR
 
         public new static MainFrameWork Instance => Current;
 
-        public ScenesFramework ActiveSceneFramework => ActiveSceneRuntime as ScenesFramework;
-
         /// <summary>Raised after the synchronous framework managers have been created.</summary>
         public event Action<MainFrameWork> Ready;
 
