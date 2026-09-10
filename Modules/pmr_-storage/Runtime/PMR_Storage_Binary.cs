@@ -28,8 +28,14 @@ namespace PMR
             try
             {
                 using var stream = new FileStream(path, FileMode.Create);
+#if UNITY_6000_6_OR_NEWER
+#pragma warning disable UAC0023 // Binary provider keeps BinaryFormatter for existing .bin save compatibility.
+#endif
                 var formatter = new BinaryFormatter();
                 formatter.Serialize(stream, data);
+#if UNITY_6000_6_OR_NEWER
+#pragma warning restore UAC0023
+#endif
             }
             catch (Exception e)
             {
@@ -46,8 +52,14 @@ namespace PMR
             try
             {
                 using var stream = new FileStream(path, FileMode.Open);
+#if UNITY_6000_6_OR_NEWER
+#pragma warning disable UAC0023 // Binary provider keeps BinaryFormatter for existing .bin save compatibility.
+#endif
                 var formatter = new BinaryFormatter();
                 data = (T)formatter.Deserialize(stream);
+#if UNITY_6000_6_OR_NEWER
+#pragma warning restore UAC0023
+#endif
                 return true;
             }
             catch (Exception e)

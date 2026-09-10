@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using PMR;
 using UnityEditor;
@@ -73,8 +74,8 @@ public static class PMR_FrameworkMenu
 
     private static Type FindType(string typeName)
     {
-        Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-        for (int i = 0; i < assemblies.Length; i++)
+        IReadOnlyList<Assembly> assemblies = PMR_DebugPanelUtility.GetLoadedAssemblies();
+        for (int i = 0; i < assemblies.Count; i++)
         {
             Type type = assemblies[i].GetType(typeName);
             if (type != null) return type;

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-/// <summary>出生点接口, 实现此接口后 PMR_NetworkSync 自动识别为玩家出生点</summary>
+/// <summary>出生点接口, 实现此接口后可由 PMR_NetworkSync.GetNextSpawnPoint / PMR_NetworkPlayer.Spawn*AtSpawnPoint 循环取用</summary>
 public interface IPlayerSpawnPoint
 {
     Vector3 Position { get; }

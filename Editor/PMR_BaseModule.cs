@@ -13,7 +13,7 @@ namespace PMR.Editor
         [SerializeField] private int order;
         [SerializeField] private bool enabled = true;
         [SerializeField] private string version;
-        [SerializeField] private string gitPath;
+        [SerializeField] private string frameworkVersion;
         [SerializeField] private string jsonConfigPath;
 
         public virtual string ModuleId => string.IsNullOrWhiteSpace(moduleId) ? GetType().FullName : moduleId;
@@ -21,7 +21,7 @@ namespace PMR.Editor
         public virtual int Order => order;
         public bool Enabled => enabled;
         public string Version => version;
-        public string GitPath => gitPath;
+        public string FrameworkVersion => frameworkVersion;
         public string JsonConfigPath => jsonConfigPath;
 
         public virtual string CreateJson(bool prettyPrint = true)
@@ -31,7 +31,7 @@ namespace PMR.Editor
 
         public virtual PMR_ModuleJsonDocument CreateJsonDocument(bool prettyPrint = true)
         {
-            return PMR_ModuleJsonDocument.Create(this, CreatePayloadJson(prettyPrint));
+            return PMR_ModuleJsonDocument.Create(this);
         }
 
         public virtual void ReadJson(string json)
@@ -40,9 +40,6 @@ namespace PMR.Editor
 
             if (PMR_ModuleJsonProtocol.TryParse(json, out PMR_ModuleJsonDocument document))
             {
-                if (!string.IsNullOrWhiteSpace(document.payload))
-                    JsonUtility.FromJsonOverwrite(document.payload, this);
-
                 ApplyJsonDocumentMetadata(document);
                 return;
             }
@@ -151,13 +148,8 @@ namespace PMR.Editor
             return new string(chars);
         }
 
-        protected virtual string CreatePayloadJson(bool prettyPrint)
-        {
-            return JsonUtility.ToJson(this, prettyPrint);
-        }
-
         public virtual void SetModuleMetadata(string moduleId = null, string displayName = null,
-            int? order = null, bool? enabled = null, string version = null, string gitPath = null,
+            int? order = null, bool? enabled = null, string version = null, string frameworkVersion = null,
             string jsonConfigPath = null)
         {
             if (moduleId != null)
@@ -170,8 +162,8 @@ namespace PMR.Editor
                 this.enabled = enabled.Value;
             if (version != null)
                 this.version = version;
-            if (gitPath != null)
-                this.gitPath = gitPath;
+            if (frameworkVersion != null)
+                this.frameworkVersion = frameworkVersion;
             if (jsonConfigPath != null)
                 this.jsonConfigPath = jsonConfigPath;
         }
@@ -186,11 +178,10 @@ namespace PMR.Editor
                 moduleId = metadata.id;
             if (!string.IsNullOrWhiteSpace(metadata.displayName))
                 displayName = metadata.displayName;
-            enabled = metadata.enabled;
             if (!string.IsNullOrWhiteSpace(metadata.version))
                 version = metadata.version;
-            if (!string.IsNullOrWhiteSpace(metadata.gitPath))
-                gitPath = metadata.gitPath;
+            if (!string.IsNullOrWhiteSpace(metadata.frameworkVersion))
+                frameworkVersion = metadata.frameworkVersion;
         }
     }
 }

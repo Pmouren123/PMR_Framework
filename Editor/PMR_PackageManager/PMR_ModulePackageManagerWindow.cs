@@ -20,9 +20,6 @@ namespace PMR.Editor
         private const string LocalOfficialCategoryLabel = "\u672C\u5730 / \u5B98\u65B9";
         private const string LocalUserCategoryLabel = "\u672C\u5730 / \u81EA\u6709";
 
-        private static readonly Dictionary<string, Texture2D> packageImageCache =
-            new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
-
         private string operationStatus;
         private GUIStyle headerTitleStyle;
         private GUIStyle headerSubTitleStyle;
@@ -220,7 +217,15 @@ namespace PMR.Editor
                         : (item.HasCode ? PMR_Text.PackageManagerCode : PMR_Text.PackageManagerNoCode),
                     item.IsRegistryRegistration || item.HasCode
                         ? GetAccentBadgeBackground()
-                        : GetWarningBadgeBackground()));
+                        : GetWarningBadgeBackground()),
+                CreateBadge(
+                    PMR_Text.PackageManagerModuleVersion + " " +
+                    (string.IsNullOrWhiteSpace(item.Version) ? "-" : item.Version),
+                    GetAccentBadgeBackground()),
+                CreateBadge(
+                    PMR_Text.PackageManagerFrameworkVersion + " " +
+                    (string.IsNullOrWhiteSpace(item.FrameworkVersion) ? "-" : item.FrameworkVersion),
+                    GetAccentBadgeBackground()));
 
             EditorGUILayout.HelpBox(item.IsRegistryRegistration
                 ? PMR_Text.PackageManagerRegistrationEditHelp
@@ -277,18 +282,19 @@ namespace PMR.Editor
             menu.AddItem(new GUIContent(PMR_Text.PackageManagerCopyConfigPath), false,
                 () => EditorGUIUtility.systemCopyBuffer = item.ConfigPath);
 
-            if (!string.IsNullOrWhiteSpace(item.GitPath))
+            string gitUrl = GetCloneGitUrl(item);
+            if (!string.IsNullOrWhiteSpace(gitUrl))
                 menu.AddItem(new GUIContent(PMR_Text.PackageManagerCopyGitPath), false,
-                    () => EditorGUIUtility.systemCopyBuffer = item.GitPath);
+                    () => EditorGUIUtility.systemCopyBuffer = gitUrl);
             else
                 menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerCopyGitPath));
 
-            if (item.IsRegistryRegistration && !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
+            if (item.IsRegistryRegistration && !string.IsNullOrWhiteSpace(gitUrl))
                 menu.AddItem(new GUIContent(PMR_Text.PackageManagerQuickClone), false, () => QuickClone(item));
             else
                 menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerQuickClone));
 
-            if (item.Source != null && item.Source.IsOfficial && !string.IsNullOrWhiteSpace(item.GitPath))
+            if (item.Source != null && item.Source.IsOfficial && !string.IsNullOrWhiteSpace(gitUrl))
                 menu.AddItem(new GUIContent(PMR_Text.PackageManagerPullGit), false, () => PullGit(item));
             else
                 menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerPullGit));
@@ -311,17 +317,14 @@ namespace PMR.Editor
             if (info == null)
                 return;
 
-            List<PMR_ModuleJsonImageReference> images = info.images;
             List<string> registryParagraphs = item.IsRegistryRegistration
                 ? item.RegistryDescriptionParagraphs
                 : null;
             bool hasRegistryParagraphs = registryParagraphs != null && registryParagraphs.Count > 0;
             bool hasText = !string.IsNullOrWhiteSpace(info.summary) ||
                            hasRegistryParagraphs ||
-                           !string.IsNullOrWhiteSpace(info.description) ||
-                           !string.IsNullOrWhiteSpace(info.documentationUrl);
-            bool hasImages = images != null && images.Count > 0;
-            if (!hasText && !hasImages)
+                           !string.IsNullOrWhiteSpace(info.description);
+            if (!hasText)
                 return;
 
             DrawSection(PMR_Text.PackageManagerPackageInfo);
@@ -333,18 +336,6 @@ namespace PMR.Editor
                 DrawDescriptionParagraphs(registryParagraphs);
             else if (!string.IsNullOrWhiteSpace(info.description))
                 EditorGUILayout.HelpBox(info.description, MessageType.None);
-
-            if (!string.IsNullOrWhiteSpace(info.documentationUrl))
-            {
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField(PMR_Text.PackageManagerDocs, GUILayout.Width(104f));
-                EditorGUILayout.SelectableLabel(info.documentationUrl, EditorStyles.textField, GUILayout.Height(18f));
-                if (GUILayout.Button(PMR_Text.PackageManagerOpen, EditorStyles.miniButton, GUILayout.Width(54f)))
-                    Application.OpenURL(info.documentationUrl);
-                EditorGUILayout.EndHorizontal();
-            }
-
-            DrawPackageImages(item, images);
         }
 
         private static void DrawDescriptionParagraphs(IReadOnlyList<string> paragraphs)
@@ -356,106 +347,6 @@ namespace PMR.Editor
                 if (i > 0) EditorGUILayout.Space(4f);
                 EditorGUILayout.LabelField(paragraph, EditorStyles.wordWrappedLabel);
             }
-        }
-
-        private void DrawPackageImages(PMR_ModulePackageInfo item, List<PMR_ModuleJsonImageReference> images)
-        {
-            if (images == null || images.Count == 0)
-                return;
-
-            DrawSection(PMR_Text.PackageManagerImages);
-
-            for (int i = 0; i < images.Count; i++)
-            {
-                PMR_ModuleJsonImageReference image = images[i];
-                if (image == null) continue;
-
-                string title = !string.IsNullOrWhiteSpace(image.caption)
-                    ? image.caption
-                    : (!string.IsNullOrWhiteSpace(image.alt) ? image.alt : image.id);
-                if (!string.IsNullOrWhiteSpace(title))
-                    EditorGUILayout.LabelField(title, EditorStyles.miniBoldLabel);
-
-                Texture2D texture = TryLoadPackageImage(item, image);
-                if (texture != null)
-                {
-                    Rect rect = GUILayoutUtility.GetAspectRect((float)texture.width / texture.height,
-                        GUILayout.MaxHeight(140f));
-                    GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit);
-                }
-
-                if (!string.IsNullOrWhiteSpace(image.path))
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    EditorGUILayout.LabelField(PMR_Text.PackageManagerPath, GUILayout.Width(104f));
-                    EditorGUILayout.SelectableLabel(ResolvePackageImagePath(item, image.path),
-                        EditorStyles.textField,
-                        GUILayout.Height(18f));
-                    EditorGUILayout.EndHorizontal();
-                }
-
-                if (!string.IsNullOrWhiteSpace(image.url))
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    EditorGUILayout.LabelField(PMR_Text.PackageManagerUrl, GUILayout.Width(104f));
-                    EditorGUILayout.SelectableLabel(image.url, EditorStyles.textField, GUILayout.Height(18f));
-                    EditorGUILayout.EndHorizontal();
-                }
-            }
-        }
-
-        private static Texture2D TryLoadPackageImage(PMR_ModulePackageInfo item, PMR_ModuleJsonImageReference image)
-        {
-            string path = ResolvePackageImagePath(item, image?.path);
-            if (string.IsNullOrWhiteSpace(path))
-                return null;
-
-            string assetPath = PMR_ModulePath.ToAssetPath(path);
-            if (!string.IsNullOrWhiteSpace(assetPath))
-                return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-
-            string absolutePath = PMR_ModulePath.ToAbsolutePath(path);
-            if (string.IsNullOrWhiteSpace(absolutePath) || !File.Exists(absolutePath))
-                return null;
-
-            if (packageImageCache.TryGetValue(absolutePath, out Texture2D cached) && cached != null)
-                return cached;
-
-            try
-            {
-                byte[] bytes = File.ReadAllBytes(absolutePath);
-                var texture = new Texture2D(2, 2)
-                {
-                    hideFlags = HideFlags.HideAndDontSave
-                };
-
-                if (!ImageConversion.LoadImage(texture, bytes))
-                    return null;
-
-                packageImageCache[absolutePath] = texture;
-                return texture;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning("[PMR_ModulePackageManagerWindow] Failed to load package image: " +
-                                 exception.Message);
-                return null;
-            }
-        }
-
-        private static string ResolvePackageImagePath(PMR_ModulePackageInfo item, string imagePath)
-        {
-            if (string.IsNullOrWhiteSpace(imagePath))
-                return string.Empty;
-            if (Path.IsPathRooted(imagePath) || imagePath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
-                return PMR_ModulePath.NormalizePath(imagePath);
-            if (item != null && !string.IsNullOrWhiteSpace(item.WorkspacePath))
-                return PMR_ModulePath.ResolvePath(item.WorkspacePath, imagePath);
-            if (item != null && item.IsRegistryRegistration && item.Source != null &&
-                !string.IsNullOrWhiteSpace(item.Source.RootPath))
-                return PMR_ModulePath.ResolvePath(item.Source.RootPath, imagePath);
-
-            return PMR_ModulePath.ResolveModulesPath(imagePath);
         }
 
         private static string GetPackageLabel(PMR_ModulePackageInfo item)
@@ -478,11 +369,11 @@ namespace PMR.Editor
             node.SearchText = string.Join(" ",
                 package.ModuleId,
                 package.RegistryId,
-                package.PackageName,
                 package.PackageSummary,
                 package.PackageDescription,
                 package.Version,
-                package.GitPath,
+                package.FrameworkVersion,
+                GetCloneGitUrl(package),
                 package.ConfigPath);
             node.RowBackground = GetListRowBackground(package);
             group.Add(node);
@@ -674,7 +565,7 @@ namespace PMR.Editor
             {
                 PMR_ModulePackageInfo item = items[i];
                 if (item != null && item.Source != null && item.Source.IsOfficial &&
-                    !string.IsNullOrWhiteSpace(item.GitPath))
+                    !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
                 {
                     packageQueue.Enqueue(PackageQueueOperation.Pull(item));
                 }
@@ -728,7 +619,7 @@ namespace PMR.Editor
             {
                 PMR_ModulePackageInfo item = items[i];
                 if (item != null && item.Source != null && item.Source.IsOfficial &&
-                    !string.IsNullOrWhiteSpace(item.GitPath))
+                    !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
                 {
                     result.Add(item);
                 }
@@ -984,10 +875,17 @@ namespace PMR.Editor
         private void ProcessQueuedPull(PMR_ModulePackageInfo item)
         {
             if (item == null) return;
+            string gitUrl = GetCloneGitUrl(item);
+            if (string.IsNullOrWhiteSpace(gitUrl))
+            {
+                operationStatus = PMR_Text.PackageManagerGitEmptyWarning;
+                return;
+            }
+
             var source = new PMR_ModulePackageSourceStore.GitSource
             {
-                gitUrl = item.GitPath,
-                cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(item.GitPath)
+                gitUrl = gitUrl,
+                cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(gitUrl)
             };
 
             if (!PMR_ModulePackageGit.PullOrClone(source, out string output))
@@ -998,7 +896,7 @@ namespace PMR.Editor
             }
 
             packageQueueRefreshPending = true;
-            operationStatus = PMR_Text.PackageManagerPullGitSuccessPrefix + item.GitPath;
+            operationStatus = PMR_Text.PackageManagerPullGitSuccessPrefix + gitUrl;
         }
 
         private void FinishPackageQueue()
@@ -1059,7 +957,7 @@ namespace PMR.Editor
                 return item.ImportGitUrl;
             if (item.Source != null && !string.IsNullOrWhiteSpace(item.Source.GitUrl))
                 return item.Source.GitUrl;
-            return item.GitPath ?? string.Empty;
+            return string.Empty;
         }
 
         private void RunImport(Func<bool, PMR_ModulePackageImportResult> import)
@@ -1113,7 +1011,8 @@ namespace PMR.Editor
             if (item == null)
                 return;
 
-            if (string.IsNullOrWhiteSpace(item.GitPath))
+            string gitUrl = GetCloneGitUrl(item);
+            if (string.IsNullOrWhiteSpace(gitUrl))
             {
                 Debug.LogWarning(PMR_Text.PackageManagerGitEmptyWarning);
                 operationStatus = PMR_Text.PackageManagerGitEmptyWarning;
@@ -1123,8 +1022,8 @@ namespace PMR.Editor
 
             var source = new PMR_ModulePackageSourceStore.GitSource
             {
-                gitUrl = item.GitPath,
-                cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(item.GitPath)
+                gitUrl = gitUrl,
+                cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(gitUrl)
             };
 
             if (!PMR_ModulePackageGit.PullOrClone(source, out string output))
@@ -1155,7 +1054,7 @@ namespace PMR.Editor
 
             AssetDatabase.Refresh();
             if (!updated)
-                operationStatus = PMR_Text.PackageManagerPullGitSuccessPrefix + item.GitPath;
+                operationStatus = PMR_Text.PackageManagerPullGitSuccessPrefix + gitUrl;
             ReloadTree();
         }
 

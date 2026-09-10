@@ -8,7 +8,11 @@ namespace PMR
     public static class PMR_AopLogger
     {
         /// <summary>追踪方法入口</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void TraceEntry(
             object[] args = null,
             [CallerMemberName] string member = "",
@@ -24,7 +28,11 @@ namespace PMR
         }
 
         /// <summary>追踪方法出口</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void TraceExit(
             object returnValue = null,
             [CallerMemberName] string member = "",
@@ -37,7 +45,11 @@ namespace PMR
         }
 
         /// <summary>追踪方法异常</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void TraceException(
             System.Exception ex,
             [CallerMemberName] string member = "",
@@ -49,7 +61,11 @@ namespace PMR
         }
 
         /// <summary>性能追踪: 创建计时器 (需配合 TraceProfile 使用)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void TraceProfileStart(
             [CallerMemberName] string member = "",
             [CallerFilePath] string file = "")
@@ -60,7 +76,11 @@ namespace PMR
         }
 
         /// <summary>性能追踪: 结束并输出耗时</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void TraceProfileEnd(
             [CallerMemberName] string member = "",
             [CallerFilePath] string file = "")

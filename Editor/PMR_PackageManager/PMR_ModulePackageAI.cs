@@ -54,6 +54,7 @@ namespace PMR.Editor
         public string packageName;
         public string displayName;
         public string version;
+        public string frameworkVersion;
         public string summary;
         public string description;
         public string category;
@@ -72,16 +73,6 @@ namespace PMR.Editor
         public bool removable;
         public bool hasCode;
         public bool hasAsset;
-        public List<string> tags = new List<string>();
-        public List<PMR_ModulePackageAIDependency> dependencies =
-            new List<PMR_ModulePackageAIDependency>();
-    }
-
-    [Serializable]
-    public sealed class PMR_ModulePackageAIDependency
-    {
-        public string id;
-        public string version;
     }
 
     /// <summary>Structured, confirmation-gated bridge for AI package manager operations.</summary>
@@ -529,6 +520,7 @@ namespace PMR.Editor
                 packageName = package?.PackageName ?? string.Empty,
                 displayName = package?.DisplayName ?? string.Empty,
                 version = package?.Version ?? string.Empty,
+                frameworkVersion = package?.FrameworkVersion ?? string.Empty,
                 summary = package?.PackageSummary ?? string.Empty,
                 description = package?.PackageDescription ?? string.Empty,
                 category = record.Category,
@@ -550,24 +542,6 @@ namespace PMR.Editor
                 hasCode = package != null && package.HasCode,
                 hasAsset = package != null && package.HasAsset
             };
-
-            if (package?.Document?.tags != null)
-                item.tags.AddRange(package.Document.tags);
-
-            List<PMR_ModuleJsonDependency> dependencies = package?.Document?.dependencies;
-            if (dependencies != null)
-            {
-                for (int i = 0; i < dependencies.Count; i++)
-                {
-                    PMR_ModuleJsonDependency dependency = dependencies[i];
-                    if (dependency == null) continue;
-                    item.dependencies.Add(new PMR_ModulePackageAIDependency
-                    {
-                        id = dependency.id ?? string.Empty,
-                        version = dependency.version ?? string.Empty
-                    });
-                }
-            }
 
             return item;
         }
@@ -721,11 +695,7 @@ namespace PMR.Editor
 
         private static string GetGitUrl(PMR_ModulePackageInfo package)
         {
-            if (package == null) return string.Empty;
-            if (!string.IsNullOrWhiteSpace(package.ImportGitUrl)) return package.ImportGitUrl;
-            if (package.Source != null && !string.IsNullOrWhiteSpace(package.Source.GitUrl))
-                return package.Source.GitUrl;
-            return package.GitPath ?? string.Empty;
+            return package?.GitPath ?? string.Empty;
         }
 
         private static int CountCustom(List<PMR_ModulePackageInfo> packages)

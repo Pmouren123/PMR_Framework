@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using PMR;
 using UnityEditor;
 using UnityEngine;
 
@@ -13,18 +12,6 @@ namespace PMR.Editor
         private const float HeaderHeight = 82f;
         private const float FooterHeight = 44f;
 
-        private static readonly string[] OwnershipValues =
-        {
-            PMR_ModuleJsonProtocol.UserOwnership,
-            PMR_ModuleJsonProtocol.OfficialOwnership
-        };
-
-        private static readonly string[] OwnershipLabels =
-        {
-            PMR_Text.ModuleCreatorOwnershipUser,
-            PMR_Text.ModuleCreatorOwnershipOfficial
-        };
-
         [SerializeField] private string moduleStem = DefaultStem;
         [SerializeField] private string moduleRootFolder = PMR_ModuleJsonGenerator.BuildDefaultModuleRootFolder(DefaultStem);
         [SerializeField] private PMR_ModuleJsonGenerator.ModuleCreationOptions options;
@@ -35,9 +22,6 @@ namespace PMR.Editor
 
         [SerializeField] private bool moduleSectionExpanded = true;
         [SerializeField] private bool packageSectionExpanded = true;
-        [SerializeField] private bool dependencySectionExpanded;
-        [SerializeField] private bool tagSectionExpanded;
-        [SerializeField] private bool imageSectionExpanded;
 
         private GUIStyle headerTitleStyle;
         private GUIStyle headerSubtitleStyle;
@@ -45,7 +29,6 @@ namespace PMR.Editor
         private GUIStyle plannedPathStyle;
         private GUIContent windowIcon;
         private GUIContent addIcon;
-        private GUIContent removeIcon;
 
         [MenuItem(PMR_Text.MenuModuleCreator)]
         private static void OpenChinese()
@@ -55,7 +38,7 @@ namespace PMR.Editor
 
         private void OnEnable()
         {
-            minSize = new Vector2(520f, 620f);
+            minSize = new Vector2(520f, 520f);
             NormalizeFields();
             EnsureStyles();
             titleContent = new GUIContent(PMR_Text.ModuleCreatorWindowTitle, windowIcon.image);
@@ -77,12 +60,6 @@ namespace PMR.Editor
             DrawModuleSection();
             EditorGUILayout.Space(4f);
             DrawPackageSection();
-            EditorGUILayout.Space(4f);
-            DrawDependenciesSection();
-            EditorGUILayout.Space(4f);
-            DrawTagsSection();
-            EditorGUILayout.Space(4f);
-            DrawImagesSection();
             EditorGUILayout.Space(12f);
             DrawPlannedFiles();
 
@@ -149,20 +126,11 @@ namespace PMR.Editor
             {
                 options.ModuleId = EditorGUILayout.TextField(PMR_Text.ModuleCreatorModuleId, options.ModuleId);
                 options.RegistryId = EditorGUILayout.TextField(PMR_Text.ModuleCreatorRegistryId, options.RegistryId);
-                options.PackageName = EditorGUILayout.TextField(PMR_Text.ModuleCreatorPackageName, options.PackageName);
                 options.DisplayName = EditorGUILayout.TextField(PMR_Text.ModuleCreatorDisplayName, options.DisplayName);
-                options.Enabled = EditorGUILayout.Toggle(PMR_Text.ModuleCreatorEnabled, options.Enabled);
                 options.Version = EditorGUILayout.TextField(PMR_Text.ModuleCreatorVersion, options.Version);
-                options.GitPath = EditorGUILayout.TextField(PMR_Text.ModuleCreatorGitPath, options.GitPath);
-                options.Scope = EditorGUILayout.TextField(PMR_Text.ModuleCreatorScope, options.Scope);
-
-                int ownershipIndex = Array.IndexOf(OwnershipValues, options.Ownership);
-                ownershipIndex = EditorGUILayout.Popup(
-                    PMR_Text.ModuleCreatorOwnership,
-                    ownershipIndex < 0 ? 0 : ownershipIndex,
-                    OwnershipLabels);
-                options.Ownership = OwnershipValues[ownershipIndex];
-
+                options.FrameworkVersion = EditorGUILayout.TextField(
+                    PMR_Text.ModuleCreatorFrameworkVersion,
+                    options.FrameworkVersion);
                 options.CodeType = EditorGUILayout.TextField(PMR_Text.ModuleCreatorCodeType, options.CodeType);
                 options.CodeAssembly = EditorGUILayout.TextField(
                     PMR_Text.ModuleCreatorCodeAssembly,
@@ -184,124 +152,6 @@ namespace PMR.Editor
                 options.Summary = EditorGUILayout.TextField(PMR_Text.ModuleCreatorSummary, options.Summary);
                 EditorGUILayout.LabelField(PMR_Text.ModuleCreatorDescription);
                 options.Description = EditorGUILayout.TextArea(options.Description, GUILayout.MinHeight(62f));
-                options.DocumentationUrl = EditorGUILayout.TextField(
-                    PMR_Text.ModuleCreatorDocUrl,
-                    options.DocumentationUrl);
-            });
-        }
-
-        private void DrawDependenciesSection()
-        {
-            dependencySectionExpanded = PMR_InspectorGUI.SectionBar(
-                dependencySectionExpanded,
-                PMR_Text.ModuleCreatorDependenciesSection,
-                PMR_InspectorSectionLevel.Primary,
-                options.Dependencies.Count.ToString());
-            if (!dependencySectionExpanded)
-                return;
-
-            DrawIndented(() =>
-            {
-                for (int i = 0; i < options.Dependencies.Count; i++)
-                {
-                    PMR_ModuleJsonDependency dependency =
-                        options.Dependencies[i] ?? new PMR_ModuleJsonDependency();
-                    options.Dependencies[i] = dependency;
-
-                    EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                    DrawItemHeader(PMR_Text.ModuleCreatorDependency + " " + (i + 1), () =>
-                    {
-                        options.Dependencies.RemoveAt(i);
-                        GUIUtility.ExitGUI();
-                    });
-                    dependency.id = EditorGUILayout.TextField(
-                        PMR_Text.ModuleCreatorDependencyId,
-                        dependency.id);
-                    dependency.version = EditorGUILayout.TextField(
-                        PMR_Text.ModuleCreatorDependencyVersion,
-                        dependency.version);
-                    EditorGUILayout.EndVertical();
-                }
-
-                if (GUILayout.Button(
-                        CreateAddContent(PMR_Text.ModuleCreatorAddDependency),
-                        EditorStyles.miniButton,
-                        GUILayout.Height(23f)))
-                    options.Dependencies.Add(new PMR_ModuleJsonDependency());
-            });
-        }
-
-        private void DrawTagsSection()
-        {
-            tagSectionExpanded = PMR_InspectorGUI.SectionBar(
-                tagSectionExpanded,
-                PMR_Text.ModuleCreatorTagsSection,
-                PMR_InspectorSectionLevel.Primary,
-                options.Tags.Count.ToString());
-            if (!tagSectionExpanded)
-                return;
-
-            DrawIndented(() =>
-            {
-                for (int i = 0; i < options.Tags.Count; i++)
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    options.Tags[i] = EditorGUILayout.TextField(
-                        PMR_Text.ModuleCreatorTag + " " + (i + 1),
-                        options.Tags[i]);
-                    if (DrawRemoveButton())
-                    {
-                        options.Tags.RemoveAt(i);
-                        GUIUtility.ExitGUI();
-                    }
-                    EditorGUILayout.EndHorizontal();
-                }
-
-                if (GUILayout.Button(
-                        CreateAddContent(PMR_Text.ModuleCreatorAddTag),
-                        EditorStyles.miniButton,
-                        GUILayout.Height(23f)))
-                    options.Tags.Add(string.Empty);
-            });
-        }
-
-        private void DrawImagesSection()
-        {
-            imageSectionExpanded = PMR_InspectorGUI.SectionBar(
-                imageSectionExpanded,
-                PMR_Text.ModuleCreatorImagesSection,
-                PMR_InspectorSectionLevel.Primary,
-                options.Images.Count.ToString());
-            if (!imageSectionExpanded)
-                return;
-
-            DrawIndented(() =>
-            {
-                for (int i = 0; i < options.Images.Count; i++)
-                {
-                    PMR_ModuleJsonImageReference image =
-                        options.Images[i] ?? new PMR_ModuleJsonImageReference();
-                    options.Images[i] = image;
-
-                    EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                    DrawItemHeader(PMR_Text.ModuleCreatorImage + " " + (i + 1), () =>
-                    {
-                        options.Images.RemoveAt(i);
-                        GUIUtility.ExitGUI();
-                    });
-                    image.id = EditorGUILayout.TextField(PMR_Text.ModuleCreatorImageId, image.id);
-                    image.path = EditorGUILayout.TextField(PMR_Text.ModuleCreatorImagePath, image.path);
-                    image.url = EditorGUILayout.TextField(PMR_Text.ModuleCreatorImageUrl, image.url);
-                    image.alt = EditorGUILayout.TextField(PMR_Text.ModuleCreatorImageAlt, image.alt);
-                    image.caption = EditorGUILayout.TextField(PMR_Text.ModuleCreatorImageCaption, image.caption);
-                    EditorGUILayout.EndVertical();
-                }
-
-                if (GUILayout.Button(
-                        CreateAddContent(PMR_Text.ModuleCreatorAddImage),
-                        EditorStyles.miniButton,
-                        GUILayout.Height(23f)))
-                    options.Images.Add(new PMR_ModuleJsonImageReference());
             });
         }
 
@@ -362,24 +212,6 @@ namespace PMR.Editor
             EditorGUILayout.EndVertical();
         }
 
-        private void DrawItemHeader(string title, Action removeAction)
-        {
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField(title, itemTitleStyle);
-            if (DrawRemoveButton())
-                removeAction();
-            EditorGUILayout.EndHorizontal();
-        }
-
-        private bool DrawRemoveButton()
-        {
-            return GUILayout.Button(
-                removeIcon,
-                EditorStyles.miniButton,
-                GUILayout.Width(26f),
-                GUILayout.Height(19f));
-        }
-
         private static void DrawIndented(Action drawContent)
         {
             EditorGUILayout.BeginHorizontal();
@@ -391,11 +223,6 @@ namespace PMR.Editor
             EditorGUILayout.EndVertical();
             GUILayout.Space(3f);
             EditorGUILayout.EndHorizontal();
-        }
-
-        private GUIContent CreateAddContent(string text)
-        {
-            return new GUIContent(text, addIcon.image, text);
         }
 
         private void CreateModule()
@@ -425,12 +252,6 @@ namespace PMR.Editor
             moduleRootFolder = PMR_ModuleJsonGenerator.NormalizeModuleRootFolder(moduleRootFolder, moduleStem);
             if (options == null)
                 options = PMR_ModuleJsonGenerator.CreateDefaultOptions(moduleStem);
-            if (options.Dependencies == null)
-                options.Dependencies = new List<PMR_ModuleJsonDependency>();
-            if (options.Tags == null)
-                options.Tags = new List<string>();
-            if (options.Images == null)
-                options.Images = new List<PMR_ModuleJsonImageReference>();
         }
 
         private bool CanCreate()
@@ -457,6 +278,7 @@ namespace PMR.Editor
             ReplaceDefault(ref options.DisplayName, previous.DisplayName, next.DisplayName);
             ReplaceDefault(ref options.CodeType, previous.CodeType, next.CodeType);
             ReplaceDefault(ref options.Summary, previous.Summary, next.Summary);
+            ReplaceDefault(ref options.Version, previous.Version, next.Version);
 
             string previousRoot = PMR_ModuleJsonGenerator.BuildDefaultModuleRootFolder(previousStem);
             if (string.IsNullOrWhiteSpace(moduleRootFolder) ||
@@ -477,9 +299,7 @@ namespace PMR.Editor
             {
                 windowIcon = EditorGUIUtility.IconContent("Prefab Icon");
                 GUIContent plus = EditorGUIUtility.IconContent("Toolbar Plus");
-                GUIContent minus = EditorGUIUtility.IconContent("Toolbar Minus");
                 addIcon = new GUIContent(string.Empty, plus.image);
-                removeIcon = new GUIContent(string.Empty, minus.image, PMR_Text.ModuleCreatorRemove);
             }
 
             if (headerTitleStyle == null)

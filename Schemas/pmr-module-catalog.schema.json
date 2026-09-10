@@ -30,7 +30,11 @@
                     "packageSummary": { "type": "string" },
                     "packageDescription": { "type": "string" },
                     "version": { "type": "string" },
-                    "gitPath": { "type": "string" },
+                    "frameworkVersion": { "type": "string" },
+                    "gitUrl": {
+                        "type": "string",
+                        "description": "Install/clone URL from registry or import origin. Module JSON does not store self URLs."
+                    },
                     "codeType": { "type": "string" },
                     "codeAssembly": { "type": "string" },
                     "configPath": { "type": "string" },
@@ -42,7 +46,6 @@
                     "sourceGitUrl": { "type": "string" },
                     "imageRefs": {
                         "type": "array",
-                        "description": "Resolved image references collected from packageManager metadata.",
                         "items": { "type": "string" }
                     },
                     "enabledInConfig": { "type": "boolean" },

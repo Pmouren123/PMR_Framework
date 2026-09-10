@@ -326,7 +326,11 @@ public class PMR_UISortingTool : EditorWindow
 
     private static T[] FindSceneObjects<T>() where T : UnityEngine.Object
     {
+#if UNITY_6000_6_OR_NEWER
+        return UnityEngine.Object.FindObjectsByType<T>(FindObjectsInactive.Include);
+#else
         return UnityEngine.Object.FindObjectsOfType<T>(true);
+#endif
     }
 
     private static Color GetLayerColor(PMR_PanelLayer layer)

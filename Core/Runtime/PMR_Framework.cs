@@ -189,7 +189,7 @@ namespace PMR
                 return;
             }
 
-            int sceneHandle = sceneRuntime.Scene.handle;
+            int sceneHandle = PMR_SceneRuntime.GetSceneHandleId(sceneRuntime.Scene);
             if (sceneRuntimes.TryGetValue(sceneHandle, out PMR_SceneRuntime existing) &&
                 existing != null && existing != sceneRuntime)
                 existing.ExitFromGlobalRuntime(true);
@@ -203,7 +203,7 @@ namespace PMR
         {
             if (sceneRuntime == null) return;
 
-            int sceneHandle = sceneRuntime.Scene.handle;
+            int sceneHandle = PMR_SceneRuntime.GetSceneHandleId(sceneRuntime.Scene);
             if (sceneRuntimes.TryGetValue(sceneHandle, out PMR_SceneRuntime registered) &&
                 registered == sceneRuntime)
                 sceneRuntimes.Remove(sceneHandle);

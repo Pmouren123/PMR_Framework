@@ -168,7 +168,11 @@ public class PMR_Sorting : MonoBehaviour
     /// <summary>重新应用当前场景中所有 PMR_Sorting 的设置。</summary>
     public static void ApplyAll()
     {
+#if UNITY_6000_6_OR_NEWER
+        PMR_Sorting[] all = FindObjectsByType<PMR_Sorting>(FindObjectsInactive.Include);
+#else
         PMR_Sorting[] all = FindObjectsOfType<PMR_Sorting>(true);
+#endif
         for (int i = 0; i < all.Length; i++)
             if (all[i] != null) all[i].ApplySorting();
     }

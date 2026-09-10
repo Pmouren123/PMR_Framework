@@ -38,13 +38,25 @@ namespace PMR.Editor
 
         public string ModuleId => Document?.module?.id ?? string.Empty;
         public string RegistryId => Document?.module?.registryId ?? string.Empty;
-        public string PackageName => Document?.module?.packageName ?? string.Empty;
+        public string PackageName => string.Empty;
         public string DisplayName => Document?.module?.displayName ?? ModuleId;
         public string PackageSummary => Document?.packageManager?.summary ?? string.Empty;
         public string PackageDescription => Document?.packageManager?.description ?? string.Empty;
         public string Version => Document?.module?.version ?? string.Empty;
-        public string GitPath => Document?.module?.gitPath ?? string.Empty;
-        public bool Enabled => Document?.module == null || Document.module.enabled;
+        public string FrameworkVersion => Document?.module?.frameworkVersion ?? string.Empty;
+        /// <summary>Git URL from import origin or source registry. Module JSON does not store self URLs.</summary>
+        public string GitPath
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(ImportGitUrl))
+                    return ImportGitUrl;
+                if (Source != null && !string.IsNullOrWhiteSpace(Source.GitUrl))
+                    return Source.GitUrl;
+                return string.Empty;
+            }
+        }
+        public bool Enabled => true;
         public bool HasCode => CodeType != null;
         public bool HasAsset => !string.IsNullOrWhiteSpace(AssetPath);
 
@@ -996,14 +1008,13 @@ namespace PMR.Editor
                 return null;
 
             Type codeType = ResolveCodeType(document.module?.codeType, document.module?.codeAssembly);
-            string assetPath = PMR_ModulePackagePathUtility.NormalizePath(document.unity?.assetPath);
 
             var package = new PMR_ModulePackageInfo
             {
                 Source = source,
                 ConfigPath = PMR_ModulePackagePathUtility.ToAssetOrAbsolutePath(path),
                 WorkspacePath = PMR_ModulePackagePathUtility.ToAssetOrAbsolutePath(Path.GetDirectoryName(path)),
-                AssetPath = assetPath,
+                AssetPath = string.Empty,
                 RawJson = json,
                 Document = document,
                 CodeType = codeType
@@ -1091,7 +1102,7 @@ namespace PMR.Editor
                     return qualified;
             }
 
-            foreach (System.Reflection.Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (System.Reflection.Assembly assembly in PMR_DebugPanelUtility.GetLoadedAssemblies())
             {
                 Type type = assembly.GetType(typeName, false);
                 if (type != null)

@@ -26,7 +26,8 @@ namespace PMR.Editor
         public string packageSummary;
         public string packageDescription;
         public string version;
-        public string gitPath;
+        public string frameworkVersion;
+        public string gitUrl;
         public string codeType;
         public string codeAssembly;
         public string configPath;
@@ -129,7 +130,8 @@ namespace PMR.Editor
             entry.packageSummary = package.PackageSummary;
             entry.packageDescription = package.PackageDescription;
             entry.version = package.Version;
-            entry.gitPath = package.GitPath;
+            entry.frameworkVersion = package.FrameworkVersion;
+            entry.gitUrl = package.GitPath;
             entry.codeType = package.Document?.module?.codeType;
             entry.codeAssembly = package.Document?.module?.codeAssembly;
             entry.configPath = package.ConfigPath;
@@ -141,7 +143,7 @@ namespace PMR.Editor
                 ? package.WorkspacePath
                 : package.Source?.RootPath;
             entry.sourceGitUrl = package.Source?.GitUrl;
-            entry.imageRefs = GetImageRefs(package.Document);
+            entry.imageRefs = new List<string>();
             entry.enabledInConfig = package.Enabled;
             entry.hasCode = package.HasCode;
             entry.hasAsset = package.HasAsset;
@@ -181,27 +183,6 @@ namespace PMR.Editor
             if (entry.hasCode) return "CodeOnly";
             if (!string.IsNullOrWhiteSpace(entry.configPath)) return "ConfigOnly";
             return "Missing";
-        }
-
-        private static List<string> GetImageRefs(PMR_ModuleJsonDocument document)
-        {
-            var refs = new List<string>();
-            List<PMR_ModuleJsonImageReference> images = document?.packageManager?.images;
-            if (images == null)
-                return refs;
-
-            for (int i = 0; i < images.Count; i++)
-            {
-                PMR_ModuleJsonImageReference image = images[i];
-                if (image == null) continue;
-
-                if (!string.IsNullOrWhiteSpace(image.path))
-                    refs.Add(image.path);
-                else if (!string.IsNullOrWhiteSpace(image.url))
-                    refs.Add(image.url);
-            }
-
-            return refs;
         }
 
         private static int CompareEntries(PMR_ModuleCatalogEntry left, PMR_ModuleCatalogEntry right)

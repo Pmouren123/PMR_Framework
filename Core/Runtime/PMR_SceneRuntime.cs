@@ -142,9 +142,19 @@ namespace PMR
 
         public static PMR_SceneRuntime GetRuntime(Scene scene)
         {
-            return scene.IsValid() && runtimesByScene.TryGetValue(scene.handle, out PMR_SceneRuntime runtime)
+            return scene.IsValid() && runtimesByScene.TryGetValue(GetSceneHandleId(scene), out PMR_SceneRuntime runtime)
                 ? runtime
                 : null;
+        }
+
+        /// <summary>Scene.handle as int. Unity 6.6+ deprecates the implicit SceneHandle-to-int conversion.</summary>
+        internal static int GetSceneHandleId(Scene scene)
+        {
+#if UNITY_6000_6_OR_NEWER
+            return (int)scene.handle.GetRawData();
+#else
+            return scene.handle;
+#endif
         }
 
         public static bool IsSceneManaged(Scene scene)
@@ -197,7 +207,7 @@ namespace PMR
             services.RegisterInstance(this);
             services.RegisterInstance(systemManager);
             services.RegisterInstance(gameObject.scene);
-            runtimesByScene[gameObject.scene.handle] = this;
+            runtimesByScene[GetSceneHandleId(gameObject.scene)] = this;
 
             using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
             {
@@ -245,8 +255,9 @@ namespace PMR
             systemManager = null;
             entered = false;
 
-            if (runtimesByScene.TryGetValue(gameObject.scene.handle, out PMR_SceneRuntime runtime) && runtime == this)
-                runtimesByScene.Remove(gameObject.scene.handle);
+            int sceneHandle = GetSceneHandleId(gameObject.scene);
+            if (runtimesByScene.TryGetValue(sceneHandle, out PMR_SceneRuntime runtime) && runtime == this)
+                runtimesByScene.Remove(sceneHandle);
 
             Exited?.Invoke(this);
             framework?.UnregisterSceneRuntime(this);

@@ -11,43 +11,40 @@ namespace PMR.Editor
         public string protocolVersion = PMR_ModuleJsonProtocol.ProtocolVersion;
         public PMR_ModuleJsonModule module = new PMR_ModuleJsonModule();
         public PMR_ModuleJsonPackageManager packageManager = new PMR_ModuleJsonPackageManager();
-        public List<PMR_ModuleJsonDependency> dependencies = new List<PMR_ModuleJsonDependency>();
-        public List<string> tags = new List<string>();
-        public PMR_ModuleJsonUnity unity = new PMR_ModuleJsonUnity();
-        public string payloadFormat = PMR_ModuleJsonProtocol.UnityJsonPayloadFormat;
-        public string payload;
 
-        public static PMR_ModuleJsonDocument Create(string moduleId, string displayName, bool enabled,
-            string version, string gitPath, string codeType, string codeAssembly, string payload,
-            string registryId = null, string packageName = null, string scope = null, string ownership = null)
+        public static PMR_ModuleJsonDocument Create(
+            string moduleId,
+            string displayName,
+            string version,
+            string frameworkVersion,
+            string codeType,
+            string codeAssembly,
+            string registryId = null)
         {
-            var document = new PMR_ModuleJsonDocument
-            {
-                payload = payload ?? string.Empty
-            };
-
+            var document = new PMR_ModuleJsonDocument();
             document.module.id = moduleId ?? string.Empty;
             document.module.registryId = string.IsNullOrWhiteSpace(registryId) ? document.module.id : registryId;
-            document.module.packageName = packageName ?? string.Empty;
             document.module.displayName = displayName ?? string.Empty;
-            document.module.enabled = enabled;
             document.module.version = version ?? string.Empty;
-            document.module.gitPath = gitPath ?? string.Empty;
-            document.module.scope = scope ?? string.Empty;
-            document.module.ownership = ownership ?? string.Empty;
+            document.module.frameworkVersion = frameworkVersion ?? string.Empty;
             document.module.codeType = codeType ?? string.Empty;
             document.module.codeAssembly = codeAssembly ?? string.Empty;
             return document;
         }
 
-        public static PMR_ModuleJsonDocument Create(BaseModule module, string payload)
+        public static PMR_ModuleJsonDocument Create(BaseModule module)
         {
             if (module == null)
-                return Create(string.Empty, string.Empty, true, string.Empty, string.Empty, string.Empty, string.Empty, payload);
+                return Create(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
             Type type = module.GetType();
-            return Create(module.ModuleId, module.DisplayName, module.Enabled, module.Version, module.GitPath,
-                type.FullName, type.Assembly.GetName().Name, payload);
+            return Create(
+                module.ModuleId,
+                module.DisplayName,
+                module.Version,
+                module.FrameworkVersion,
+                type.FullName,
+                type.Assembly.GetName().Name);
         }
     }
 
@@ -56,22 +53,11 @@ namespace PMR.Editor
     {
         public string id;
         public string registryId;
-        public string packageName;
         public string displayName;
-        public bool enabled = true;
         public string version;
-        public string gitPath;
-        public string scope;
-        public string ownership;
+        public string frameworkVersion;
         public string codeType;
         public string codeAssembly;
-    }
-
-    [Serializable]
-    public sealed class PMR_ModuleJsonDependency
-    {
-        public string id;
-        public string version;
     }
 
     [Serializable]
@@ -79,10 +65,17 @@ namespace PMR.Editor
     {
         public string summary;
         public string description;
-        public string documentationUrl;
-        public List<PMR_ModuleJsonImageReference> images = new List<PMR_ModuleJsonImageReference>();
     }
 
+    /// <summary>Registry-only dependency row. Not part of module instance JSON.</summary>
+    [Serializable]
+    public sealed class PMR_ModuleJsonDependency
+    {
+        public string id;
+        public string version;
+    }
+
+    /// <summary>Registry-only image row. Not part of module instance JSON.</summary>
     [Serializable]
     public sealed class PMR_ModuleJsonImageReference
     {
@@ -93,19 +86,10 @@ namespace PMR.Editor
         public string caption;
     }
 
-    [Serializable]
-    public sealed class PMR_ModuleJsonUnity
-    {
-        public string assetGuid;
-        public string assetPath;
-    }
-
     public static class PMR_ModuleJsonProtocol
     {
         public const string Protocol = "com.pmr.framework.module";
-        public const string ProtocolVersion = "1.3.0";
-        public const string UnityJsonPayloadFormat = "UnityJsonUtility";
-        public const string DefaultConfigDirectory = "";
+        public const string ProtocolVersion = "1.4.0";
         public const string OfficialOwnership = "official";
         public const string UserOwnership = "user";
 

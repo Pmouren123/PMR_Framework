@@ -26,7 +26,7 @@ The protocol is `com.pmr.framework.package-ai` version `1.1.0`. The `protocol` r
 
 Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `install`, `import`, or `update`.
 
-Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, Git source, tags, and dependencies.
+Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source from registry/import origin (not from module JSON self-URL).
 
 Important response codes:
 

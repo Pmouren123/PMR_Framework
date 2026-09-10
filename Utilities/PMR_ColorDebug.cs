@@ -30,77 +30,121 @@ namespace PMR
         }
 
         /// <summary>普通日志 (白色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Log(object message, Object context = null)
         {
             Debug.Log(Prefix + message, context);
         }
 
         /// <summary>普通日志 (自定义颜色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Log(object message, Color color, Object context = null)
         {
             Debug.Log(ToRichText(message, color), context);
         }
 
         /// <summary>信息日志 (青色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Info(object message, Object context = null)
         {
             Debug.Log(ToRichText(message, InfoColor), context);
         }
 
         /// <summary>成功日志 (绿色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Success(object message, Object context = null)
         {
             Debug.Log(ToRichText(message, SuccessColor), context);
         }
 
         /// <summary>警告日志 (黄色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Warning(object message, Object context = null)
         {
             Debug.LogWarning(ToRichText(message, WarningColor), context);
         }
 
         /// <summary>错误日志 (红色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Error(object message, Object context = null)
         {
             Debug.LogError(ToRichText(message, ErrorColor), context);
         }
 
         /// <summary>严重错误 (红底白字加粗)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Fatal(object message, Object context = null)
         {
             Debug.LogError($"{Prefix}<color=white><b>{message}</b></color>", context);
         }
 
         /// <summary>高亮日志 (亮橙色加粗)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Highlight(object message, Object context = null)
         {
             Debug.Log(ToRichTextBold(message, HighlightColor), context);
         }
 
         /// <summary>网络相关日志 (紫色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Net(object message, Object context = null)
         {
             Debug.Log(ToRichText(message, NetColor), context);
         }
 
         /// <summary>UI相关日志 (蓝色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void UI(object message, Object context = null)
         {
             Debug.Log(ToRichText(message, UIColor), context);
         }
 
         /// <summary>音频相关日志 (粉红色)</summary>
+#if UNITY_6000_6_OR_NEWER
+        [Conditional("UNITY_EDITOR"), Conditional("DEBUG")]
+#else
         [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+#endif
         public static void Audio(object message, Object context = null)
         {
             Debug.Log(ToRichText(message, AudioColor), context);

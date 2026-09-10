@@ -315,8 +315,8 @@ public class PMR_EventRegister : EditorWindow
         eventInfos.Clear();
         scriptCache.Clear();
 
-        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
-        for (int i = 0; i < assemblies.Length; i++)
+        var assemblies = PMR_DebugPanelUtility.GetLoadedAssemblies();
+        for (int i = 0; i < assemblies.Count; i++)
         {
             var asm = assemblies[i];
             if (PMR_DebugPanelUtility.IsSystemAssembly(asm))

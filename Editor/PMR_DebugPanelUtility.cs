@@ -44,6 +44,18 @@ internal static class PMR_DebugPanelUtility
                name.StartsWith("ICSharpCode", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Unity 6.6+ prefers CurrentAssemblies over AppDomain.GetAssemblies (UAC0005).
+    /// </summary>
+    public static IReadOnlyList<Assembly> GetLoadedAssemblies()
+    {
+#if UNITY_6000_6_OR_NEWER
+        return UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
+#else
+        return AppDomain.CurrentDomain.GetAssemblies();
+#endif
+    }
+
     public static bool TryLocateScript(Type type, Dictionary<Type, MonoScript> cache, out MonoScript script)
     {
         script = null;

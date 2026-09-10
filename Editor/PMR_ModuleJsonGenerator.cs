@@ -15,21 +15,13 @@ namespace PMR.Editor
         {
             public string ModuleId;
             public string RegistryId;
-            public string PackageName;
             public string DisplayName;
-            public bool Enabled = true;
             public string Version;
-            public string GitPath;
-            public string Scope;
-            public string Ownership;
+            public string FrameworkVersion;
             public string CodeType;
             public string CodeAssembly;
             public string Summary;
             public string Description;
-            public string DocumentationUrl;
-            public List<PMR_ModuleJsonDependency> Dependencies = new List<PMR_ModuleJsonDependency>();
-            public List<string> Tags = new List<string>();
-            public List<PMR_ModuleJsonImageReference> Images = new List<PMR_ModuleJsonImageReference>();
         }
 
         public sealed class GenerationResult
@@ -106,13 +98,7 @@ namespace PMR.Editor
             return CombineAssetPath(PMR_ModulePath.ModulesRootPath, NormalizeModuleRootFolder(rootFolder, moduleName));
         }
 
-        public static string BuildModuleNotice(string moduleName, string moduleRootPath, string documentationUrl)
-        {
-            return BuildModuleNotice(moduleName, moduleRootPath, string.Empty, documentationUrl);
-        }
-
-        public static string BuildModuleNotice(string moduleName, string moduleRootPath,
-            string description, string documentationUrl)
+        public static string BuildModuleNotice(string moduleName, string moduleRootPath, string description)
         {
             moduleName = NormalizeModuleName(moduleName);
             moduleRootPath = NormalizeAssetPath(moduleRootPath);
@@ -138,8 +124,6 @@ namespace PMR.Editor
                 builder.AppendLine();
                 builder.AppendLine("\u6A21\u5757\u63CF\u8FF0: " + description.Trim());
             }
-            if (!string.IsNullOrWhiteSpace(documentationUrl))
-                builder.AppendLine("\u6587\u6863\u5730\u5740: " + documentationUrl.Trim());
 
             builder.AppendLine();
             builder.AppendLine(PMR_Text.ModuleCreatorPlannedFilesTitle + ":");
@@ -165,17 +149,10 @@ namespace PMR.Editor
         }
 
         public static GenerationResult GenerateModule(string moduleName, string rootFolder,
-            string documentationUrl, bool overwriteExisting)
-        {
-            return GenerateModule(moduleName, rootFolder, string.Empty, documentationUrl, overwriteExisting);
-        }
-
-        public static GenerationResult GenerateModule(string moduleName, string rootFolder,
-            string description, string documentationUrl, bool overwriteExisting)
+            string description, bool overwriteExisting)
         {
             ModuleCreationOptions options = CreateDefaultOptions(moduleName);
             options.Description = description;
-            options.DocumentationUrl = documentationUrl;
             return GenerateModuleWithOptions(moduleName, rootFolder, options, overwriteExisting);
         }
 
@@ -207,7 +184,7 @@ namespace PMR.Editor
                 { "Editor/PMR_" + stem + "Module.cs", BuildModuleSource(stem) },
                 { "Editor/PMR_" + stem + "ModuleEditor.cs", BuildEditorSource(stem) },
                 { "PMR." + stem + "Module.json", BuildModuleJsonWithOptions(stem, options) },
-                { "README.md", BuildModuleNotice(stem, moduleRoot, options.Description, options.DocumentationUrl) }
+                { "README.md", BuildModuleNotice(stem, moduleRoot, options.Description) }
             };
 
             foreach (KeyValuePair<string, string> file in files)
@@ -332,16 +309,10 @@ namespace PMR.Editor
                    "    }\n}\n#endif\n";
         }
 
-        public static string BuildModuleJson(string moduleName, string documentationUrl)
-        {
-            return BuildModuleJson(moduleName, string.Empty, documentationUrl);
-        }
-
-        public static string BuildModuleJson(string moduleName, string description, string documentationUrl)
+        public static string BuildModuleJson(string moduleName, string description = null)
         {
             ModuleCreationOptions options = CreateDefaultOptions(moduleName);
             options.Description = description;
-            options.DocumentationUrl = documentationUrl;
             return BuildModuleJsonWithOptions(moduleName, options);
         }
 
@@ -349,19 +320,18 @@ namespace PMR.Editor
         {
             string stem = NormalizeModuleName(moduleName);
             options = NormalizeOptions(stem, options);
-            string payload = "{\"moduleId\":\"\",\"displayName\":\"\",\"order\":0,\"enabled\":true,\"version\":\"\",\"gitPath\":\"\",\"jsonConfigPath\":\"\"}";
-            PMR_ModuleJsonDocument document = PMR_ModuleJsonDocument.Create(options.ModuleId,
-                options.DisplayName, options.Enabled, options.Version, options.GitPath, options.CodeType,
-                options.CodeAssembly, payload, options.RegistryId, options.PackageName, options.Scope,
-                options.Ownership);
+            PMR_ModuleJsonDocument document = PMR_ModuleJsonDocument.Create(
+                options.ModuleId,
+                options.DisplayName,
+                options.Version,
+                options.FrameworkVersion,
+                options.CodeType,
+                options.CodeAssembly,
+                options.RegistryId);
             document.packageManager.summary = options.Summary;
             document.packageManager.description = string.IsNullOrWhiteSpace(options.Description)
                 ? "Generated PMR module scaffold."
                 : options.Description;
-            document.packageManager.documentationUrl = options.DocumentationUrl;
-            document.packageManager.images = CloneImages(options.Images);
-            document.dependencies = CloneDependencies(options.Dependencies);
-            document.tags = NormalizeTags(options.Tags);
             return JsonUtility.ToJson(document, true) + Environment.NewLine;
         }
 
@@ -374,8 +344,8 @@ namespace PMR.Editor
                 ModuleId = moduleId,
                 RegistryId = moduleId,
                 DisplayName = stem + " Module",
-                Enabled = true,
-                Ownership = PMR_ModuleJsonProtocol.UserOwnership,
+                Version = "0.1.0",
+                FrameworkVersion = string.Empty,
                 CodeType = "PMR.Editor.PMR_" + stem + "Module",
                 Summary = stem + " PMR module"
             };
@@ -431,112 +401,20 @@ namespace PMR.Editor
             {
                 ModuleId = ValueOrDefault(options.ModuleId, defaults.ModuleId),
                 RegistryId = ValueOrDefault(options.RegistryId, ValueOrDefault(options.ModuleId, defaults.RegistryId)),
-                PackageName = Trim(options.PackageName),
                 DisplayName = ValueOrDefault(options.DisplayName, defaults.DisplayName),
-                Enabled = options.Enabled,
-                Version = Trim(options.Version),
-                GitPath = Trim(options.GitPath),
-                Scope = Trim(options.Scope),
-                Ownership = NormalizeOwnership(options.Ownership),
+                Version = ValueOrDefault(options.Version, defaults.Version),
+                FrameworkVersion = Trim(options.FrameworkVersion),
                 CodeType = ValueOrDefault(options.CodeType, defaults.CodeType),
                 CodeAssembly = Trim(options.CodeAssembly),
                 Summary = ValueOrDefault(options.Summary, defaults.Summary),
-                Description = Trim(options.Description),
-                DocumentationUrl = Trim(options.DocumentationUrl),
-                Dependencies = CloneDependencies(options.Dependencies),
-                Tags = NormalizeTags(options.Tags),
-                Images = CloneImages(options.Images)
+                Description = Trim(options.Description)
             };
-        }
-
-        private static List<PMR_ModuleJsonDependency> CloneDependencies(
-            IList<PMR_ModuleJsonDependency> dependencies)
-        {
-            var result = new List<PMR_ModuleJsonDependency>();
-            if (dependencies == null)
-                return result;
-
-            for (int i = 0; i < dependencies.Count; i++)
-            {
-                PMR_ModuleJsonDependency dependency = dependencies[i];
-                if (dependency == null || string.IsNullOrWhiteSpace(dependency.id))
-                    continue;
-
-                result.Add(new PMR_ModuleJsonDependency
-                {
-                    id = dependency.id.Trim(),
-                    version = Trim(dependency.version)
-                });
-            }
-
-            return result;
-        }
-
-        private static List<PMR_ModuleJsonImageReference> CloneImages(
-            IList<PMR_ModuleJsonImageReference> images)
-        {
-            var result = new List<PMR_ModuleJsonImageReference>();
-            if (images == null)
-                return result;
-
-            for (int i = 0; i < images.Count; i++)
-            {
-                PMR_ModuleJsonImageReference image = images[i];
-                if (image == null)
-                    continue;
-
-                string id = Trim(image.id);
-                string path = Trim(image.path);
-                string url = Trim(image.url);
-                string alt = Trim(image.alt);
-                string caption = Trim(image.caption);
-                if (string.IsNullOrWhiteSpace(id) && string.IsNullOrWhiteSpace(path) &&
-                    string.IsNullOrWhiteSpace(url) && string.IsNullOrWhiteSpace(alt) &&
-                    string.IsNullOrWhiteSpace(caption))
-                    continue;
-
-                result.Add(new PMR_ModuleJsonImageReference
-                {
-                    id = id,
-                    path = path,
-                    url = url,
-                    alt = alt,
-                    caption = caption
-                });
-            }
-
-            return result;
-        }
-
-        private static List<string> NormalizeTags(IList<string> tags)
-        {
-            var result = new List<string>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (tags == null)
-                return result;
-
-            for (int i = 0; i < tags.Count; i++)
-            {
-                string tag = Trim(tags[i]);
-                if (!string.IsNullOrWhiteSpace(tag) && seen.Add(tag))
-                    result.Add(tag);
-            }
-
-            return result;
         }
 
         private static string ValueOrDefault(string value, string fallback)
         {
             value = Trim(value);
             return string.IsNullOrWhiteSpace(value) ? fallback : value;
-        }
-
-        private static string NormalizeOwnership(string ownership)
-        {
-            return string.Equals(ownership, PMR_ModuleJsonProtocol.OfficialOwnership,
-                StringComparison.OrdinalIgnoreCase)
-                ? PMR_ModuleJsonProtocol.OfficialOwnership
-                : PMR_ModuleJsonProtocol.UserOwnership;
         }
 
         private static string Trim(string value)

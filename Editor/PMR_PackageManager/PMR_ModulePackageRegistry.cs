@@ -201,28 +201,18 @@ namespace PMR.Editor
             string moduleId = string.IsNullOrWhiteSpace(entry.moduleId) ? entry.id : entry.moduleId;
             string registryId = string.IsNullOrWhiteSpace(entry.registryId) ? entry.id : entry.registryId;
             string displayName = string.IsNullOrWhiteSpace(entry.displayName) ? moduleId : entry.displayName;
-            string gitPath = string.IsNullOrWhiteSpace(entry.gitPath) ? entry.gitUrl : entry.gitPath;
             PMR_ModuleJsonDocument module = PMR_ModuleJsonDocument.Create(
                 moduleId,
                 displayName,
-                entry.enabled,
                 entry.version,
-                gitPath,
+                string.Empty,
                 entry.codeType,
                 entry.codeAssembly,
-                string.Empty,
-                registryId,
-                entry.packageName,
-                entry.scope,
-                PMR_ModuleJsonProtocol.OfficialOwnership);
+                registryId);
             module.packageManager.summary = entry.summary ?? string.Empty;
             List<string> descriptionParagraphs = GetDescriptionParagraphs(entry);
             module.packageManager.description = string.Join(Environment.NewLine + Environment.NewLine,
                 descriptionParagraphs.ToArray());
-            module.packageManager.documentationUrl = entry.documentationUrl ?? string.Empty;
-            module.packageManager.images = entry.images ?? new List<PMR_ModuleJsonImageReference>();
-            module.dependencies = entry.dependencies ?? new List<PMR_ModuleJsonDependency>();
-            module.tags = entry.tags ?? new List<string>();
 
             return new PMR_ModulePackageInfo
             {

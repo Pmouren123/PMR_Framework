@@ -6,16 +6,15 @@
     "required": [
         "protocol",
         "protocolVersion",
-        "module",
-        "payloadFormat",
-        "payload"
+        "module"
     ],
     "properties": {
         "protocol": {
             "const": "com.pmr.framework.module"
         },
         "protocolVersion": {
-            "type": "string"
+            "type": "string",
+            "description": "Module config protocol version. Current value is 1.4.0."
         },
         "module": {
             "type": "object",
@@ -30,32 +29,16 @@
                 "registryId": {
                     "type": "string"
                 },
-                "packageName": {
-                    "type": "string"
-                },
                 "displayName": {
                     "type": "string"
                 },
-                "enabled": {
-                    "type": "boolean"
-                },
                 "version": {
-                    "type": "string"
-                },
-                "gitPath": {
-                    "type": "string"
-                },
-                "scope": {
-                    "type": "string"
-                },
-                "ownership": {
                     "type": "string",
-                    "enum": [
-                        "",
-                        "official",
-                        "user"
-                    ],
-                    "description": "Package-manager display ownership. Empty means the module does not declare an ownership override."
+                    "description": "Module version."
+                },
+                "frameworkVersion": {
+                    "type": "string",
+                    "description": "Compatible PMR framework version."
                 },
                 "codeType": {
                     "type": "string"
@@ -68,7 +51,7 @@
         },
         "packageManager": {
             "type": "object",
-            "description": "Package-manager metadata for a module's self description and preview assets.",
+            "description": "Package-manager introduction text for the module.",
             "properties": {
                 "summary": {
                     "type": "string",
@@ -77,85 +60,9 @@
                 "description": {
                     "type": "string",
                     "description": "Longer package description shown in the package manager."
-                },
-                "documentationUrl": {
-                    "type": "string",
-                    "description": "External documentation URL."
-                },
-                "images": {
-                    "type": "array",
-                    "description": "Preview images or image links for the module package manager.",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "id": {
-                                "type": "string",
-                                "description": "Stable image identifier."
-                            },
-                            "path": {
-                                "type": "string",
-                                "description": "Image path. Prefer a module-workspace relative path; the framework resolves it through Application dataPath and the Modules folder. Assets-relative and absolute paths are also allowed."
-                            },
-                            "url": {
-                                "type": "string",
-                                "description": "Optional remote image URL."
-                            },
-                            "alt": {
-                                "type": "string",
-                                "description": "Alternative text."
-                            },
-                            "caption": {
-                                "type": "string",
-                                "description": "Display caption."
-                            }
-                        },
-                        "additionalProperties": false
-                    }
                 }
             },
             "additionalProperties": false
-        },
-        "dependencies": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": [
-                    "id"
-                ],
-                "properties": {
-                    "id": {
-                        "type": "string"
-                    },
-                    "version": {
-                        "type": "string"
-                    }
-                },
-                "additionalProperties": false
-            }
-        },
-        "tags": {
-            "type": "array",
-            "items": {
-                "type": "string"
-            }
-        },
-        "unity": {
-            "type": "object",
-            "properties": {
-                "assetGuid": {
-                    "type": "string"
-                },
-                "assetPath": {
-                    "type": "string"
-                }
-            },
-            "additionalProperties": false
-        },
-        "payloadFormat": {
-            "const": "UnityJsonUtility"
-        },
-        "payload": {
-            "type": "string"
         }
     },
     "additionalProperties": false
