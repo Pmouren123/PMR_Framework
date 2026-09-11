@@ -325,7 +325,7 @@ Command 不需要 `MainFrameWork.CreateCommand` 或其他注册代码；谁创�
 
 `PMR_Framework > 模块 > 创建器`
 
-在创建器中填写模块名称、模块 ID、包名、版本、代码类型和程序集等信息，也可以补充依赖、标签、预览图和文档地址。点击“生成模块骨架”后，框架会在 `Assets/pmr_-framework/Modules/` 下创建一个模块工作区：
+在创建器中填写模块名称、模块 ID、注册 ID、版本和介绍。显示名和程序集名与模块名相同，框架版本自动写入当前框架版本，都不需要单独填写。点击“生成模块骨架”后，框架会在 `Assets/pmr_-framework/Modules/` 下创建一个模块工作区：
 
 ```text
 Assets/pmr_-framework/Modules/PMR_Inventory/
@@ -350,7 +350,7 @@ Assets/pmr_-framework/Modules/PMR_Inventory/
 
 `Assets > PMR > 将文件夹变为PMR模块`
 
-这个操作会在原文件夹中补充模块 JSON 和基础模块脚本，不会修改文件夹里的其他内容。之后即可通过包管理器查看和维护它。
+这个操作会在原文件夹中补上和创建器相同的模块骨架：JSON、模块脚本、编辑器窗口和 README。显示名和程序集名与文件夹对应的模块名相同，框架版本自动写入当前框架版本。不会修改文件夹里的其他内容。之后即可通过包管理器查看和维护它。
 
 ## 八、常见问题
 

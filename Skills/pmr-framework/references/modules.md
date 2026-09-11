@@ -22,6 +22,7 @@ Installed modules own their implementation guidance. Load the matching Skill ins
 | Excel | [pmr-excel](../../../Modules/pmr_-excel/Skills/pmr-excel/SKILL.md) |
 | LocalNet | [pmr-local-net](../../../Modules/pmr_-local-net/Skills/pmr-local-net/SKILL.md) |
 | Net | [pmr-net](../../../Modules/pmr_-net/Skills/pmr-net/SKILL.md) |
+| RoomNet | [pmr-room-net](../../../Modules/pmr_-room-net/Skills/pmr-room-net/SKILL.md) |
 | Storage | [pmr-storage](../../../Modules/pmr_-storage/Skills/pmr-storage/SKILL.md) |
 | UI | [pmr-ui](../../../Modules/pmr_-ui/Skills/pmr-ui/SKILL.md) |
 | UI structured automation | [pmr-ui-ai](../../../Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md) |
@@ -52,12 +53,12 @@ The core contract is that loaded concrete `PMR_BaseSystem` types participate in 
 - The package manager maintains a project-local module catalog at `ProjectSettings/PMRModuleCatalog.json` using the `com.pmr.framework.module-catalog` protocol. It is derived only from local module JSON instances below `Modules/`; official registry definitions are not catalog instances. Each entry records the owning `workspacePath` for folder-based import. Do not hand-maintain module arrays in package manager code.
 - `Editor/PMR_SystemRegister.cs`: runtime System diagnostics.
 - `Editor/PMR_EventRegister.cs`: event diagnostics.
-- `Editor/PMR_FrameworkMenu.cs`: framework entrance creation.
+- `Editor/PMR_FrameworkMenu.cs`: framework entrance creation (`GameObject/PMR_Framework/MainFrameWork` and `ScenesFramework`). RoomNet hangs Punch/Room/Network on MainFrameWork from `GameObject/PMR_Framework/RoomNet`.
 
 When adding a runtime module, put runtime Systems and services under its `Runtime` directory and place serialized runtime configuration on the consuming component or asset. Add a dedicated runtime assembly only when the dependency boundary requires one. Keep package metadata in an adjacent `PMR.<Name>Module.json` using the `com.pmr.framework.module` protocol (`1.4.0`): identity, `version`, `frameworkVersion`, `codeType`/`codeAssembly`, and `packageManager.summary`/`description`. Do not put the module's own Git URL in that JSON. The schema lives at `Schemas/pmr-module-config.schema.json`.
 
-The module creator edits those same fields. Its options APIs are `GenerateModuleWithOptions` and `BuildModuleJsonWithOptions`.
+The module creator and `Assets/PMR/将文件夹变为PMR模块` both derive `displayName` and `codeAssembly` from the module name, `codeType` from the generated `PMR.Editor.PMR_<Name>Module` class, and `frameworkVersion` from `PMR_Framework.Version`. Creator options APIs are `GenerateModuleWithOptions` and `BuildModuleJsonWithOptions`; conversion uses `ConvertFolderToModule`.
 
 Local modules are grouped by recorded import provenance and source discovery. Acquisition provenance is stored in `ProjectSettings/PMRModuleImportOrigins.json`. List rows use distinct colors for local official modules, local user modules, and external disk/Git imports; external-import coloring takes precedence.
 
-The `PMR_Framework/模块/创建器` window creates a self-contained workspace below `Modules/`: a serializable editor metadata class, an editor window scaffold, a protocol `PMR.<Name>Module.json`, and a README. The generated files do not require a module-specific asmdef; modules that need the richer `BaseModule` API can opt into an assembly that references `PMRFrameworkEditor`. A created workspace is registered as a user source so it appears under `我的模块` in the package manager. It generates no runtime System or asset, refuses to write outside the Modules root, and requires the overwrite option before replacing existing files.
+The `PMR_Framework/模块/创建器` window creates a self-contained workspace below `Modules/`: a serializable editor metadata class, an editor window scaffold, a protocol `PMR.<Name>Module.json`, and a README. `Assets/PMR/将文件夹变为PMR模块` writes that same scaffold into an existing Assets folder and does not require the Modules root. The generated files do not require a module-specific asmdef; modules that need the richer `BaseModule` API can opt into an assembly that references `PMRFrameworkEditor`. A created or converted workspace is registered as a user source so it appears under `我的模块` in the package manager. Neither path generates a runtime System or asset, and both require the overwrite option before replacing existing scaffold files. The creator refuses to write outside the Modules root.

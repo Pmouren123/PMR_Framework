@@ -111,7 +111,7 @@ Project convention is a small static event-center class per domain. Events signa
 
 ## Configuration and Assets
 
-Runtime configuration is owned by the concrete component or asset that consumes it. `PMR_AudioSystem` serializes its `PMR_AudioConfig`, `PMR_UISystem` serializes its `PMR_Panel` database, and Storage/LocalNet configuration lives directly on their System components. Auto-created Systems use source defaults; pre-place configured components before `MainFrameWork.Awake` when a project needs asset references or overridden values.
+Runtime configuration is owned by the concrete component or asset that consumes it. `PMR_AudioSystem` serializes its `PMR_AudioConfig`, `PMR_UISystem` serializes its `PMR_Panel` database, and Storage/RoomNet configuration lives directly on their System components. Auto-created Systems use source defaults; pre-place configured components before `MainFrameWork.Awake` when a project needs asset references or overridden values. RoomNet editor entry is `GameObject/PMR_Framework/RoomNet`, not a separate top-level `PMR` menu.
 
 Module metadata is editor-only. `Editor/PMR_ModuleJsonProtocol.cs` defines the `com.pmr.framework.module` protocol (`1.4.0`), while `Editor/PMR_BaseModule.cs` and `Editor/PMR_ModulePath.cs` support module creation and package discovery. Module JSON keeps identity (`id`/`registryId`/`displayName`), `version` + `frameworkVersion`, representative `codeType`/`codeAssembly`, and package-manager `summary`/`description`. It does not store the module's own Git URL, docs URL, images, tags, dependencies, or Unity asset identity. Install URLs live in the official registry / import origins. Module JSON does not configure, install, enable, or disable runtime Systems.
 

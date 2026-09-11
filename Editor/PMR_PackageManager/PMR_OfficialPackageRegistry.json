@@ -34,21 +34,6 @@
             "enabled": true
         },
         {
-            "id": "pmr-localnet",
-            "moduleId": "PMR.LocalNet",
-            "registryId": "PMR.LocalNet",
-            "displayName": "PMR LocalNet",
-            "summary": "局域网主机与客户端、房间、RPC 及对象同步。",
-            "descriptionParagraphs": [
-                "PMR LocalNet 面向局域网多人连接，提供主机与客户端生命周期、传输层、房间发现、心跳和消息处理能力。",
-                "NetworkSync、RPC 与 SyncVar 用于协调网络对象生成和状态复制，并支持配置可见性范围及同步行为。"
-            ],
-            "type": "local",
-            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_LocalNet",
-            "gitUrl": "https://gitee.com/PXY2333/pmr_-local-net.git",
-            "enabled": true
-        },
-        {
             "id": "pmr-net",
             "moduleId": "PMR.Net",
             "registryId": "PMR.Net",
@@ -61,6 +46,21 @@
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-net",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-net.git",
+            "enabled": true
+        },
+        {
+            "id": "pmr-room-net",
+            "moduleId": "PMR.RoomNet",
+            "registryId": "PMR.RoomNet",
+            "displayName": "PMR RoomNet",
+            "summary": "局域网房间、NAT 穿透与状态同步。",
+            "descriptionParagraphs": [
+                "PMR RoomNet 用 UDP 广播搜房，对局默认走可靠 UDP，可选 TCP 或 Steam P2P。PunchSystem 负责 STUN、打洞和 Steam 大厅对接。",
+                "业务代码通过 PMR_RoomNet 开房、进房、生成玩家和同步。需要改端口、人数或预制体时，用 GameObject/PMR_Framework/RoomNet/挂到 MainFrameWork。"
+            ],
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-room-net",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-room-net.git",
             "enabled": true
         },
         {

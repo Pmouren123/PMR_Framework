@@ -30,6 +30,7 @@ namespace PMR
         public PMR_ServiceContainer Services => services;
         public IReadOnlyCollection<PMR_SceneRuntime> SceneRuntimes => sceneRuntimes.Values;
         public bool IsInitialized => initialized;
+        public const string Version = "1.0.0";
 
         /// <summary>Returns the placed MainFrameWork without creating an implicit GameObject.</summary>
         public new static PMR_Framework Instance

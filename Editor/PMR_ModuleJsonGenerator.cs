@@ -15,11 +15,7 @@ namespace PMR.Editor
         {
             public string ModuleId;
             public string RegistryId;
-            public string DisplayName;
             public string Version;
-            public string FrameworkVersion;
-            public string CodeType;
-            public string CodeAssembly;
             public string Summary;
             public string Description;
         }
@@ -117,7 +113,7 @@ namespace PMR.Editor
             var builder = new StringBuilder();
             builder.AppendLine("# " + moduleName);
             builder.AppendLine();
-            builder.AppendLine("\u6A21\u5757\u540D / \u663E\u793A\u540D: " + moduleName);
+            builder.AppendLine("\u6A21\u5757\u540D: " + moduleName);
             builder.AppendLine("\u6A21\u5757\u6839\u76EE\u5F55: " + displayRoot);
             if (!string.IsNullOrWhiteSpace(description))
             {
@@ -179,36 +175,14 @@ namespace PMR.Editor
                 return result;
             }
 
-            var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "Editor/PMR_" + stem + "Module.cs", BuildModuleSource(stem) },
-                { "Editor/PMR_" + stem + "ModuleEditor.cs", BuildEditorSource(stem) },
-                { "PMR." + stem + "Module.json", BuildModuleJsonWithOptions(stem, options) },
-                { "README.md", BuildModuleNotice(stem, moduleRoot, options.Description) }
-            };
-
-            foreach (KeyValuePair<string, string> file in files)
-            {
-                string absolutePath = PMR_ModulePath.ResolvePath(absoluteRoot, file.Key);
-                if (!overwriteExisting && File.Exists(absolutePath))
-                {
-                    result.Error = "A generated file already exists: " + PMR_ModulePath.ToProjectRelativePath(absolutePath);
-                    return result;
-                }
-            }
-
             try
             {
-                Directory.CreateDirectory(absoluteRoot);
-                foreach (KeyValuePair<string, string> file in files)
-                {
-                    string absolutePath = PMR_ModulePath.ResolvePath(absoluteRoot, file.Key);
-                    string directory = Path.GetDirectoryName(absolutePath);
-                    if (!string.IsNullOrWhiteSpace(directory))
-                        Directory.CreateDirectory(directory);
-                    File.WriteAllText(absolutePath, file.Value ?? string.Empty, Encoding.UTF8);
-                    result.WrittenFiles.Add(PMR_ModulePath.ToProjectRelativePath(absolutePath));
-                }
+                if (!TryWriteScaffoldFiles(
+                        absoluteRoot,
+                        BuildScaffoldFiles(stem, moduleRoot, options),
+                        overwriteExisting,
+                        result))
+                    return result;
 
                 // Creator-owned workspaces are user modules even though they live below
                 // the framework's default Modules directory. Register the exact workspace
@@ -228,8 +202,8 @@ namespace PMR.Editor
         }
 
         /// <summary>
-        /// Adds PMR module metadata and the starter module type to an existing Unity
-        /// folder without touching unrelated files in that folder.
+        /// Writes the same module scaffold as the creator into an existing Unity folder
+        /// without touching unrelated files in that folder.
         /// </summary>
         public static GenerationResult ConvertFolderToModule(string folderAssetPath, bool overwriteExisting)
         {
@@ -244,34 +218,22 @@ namespace PMR.Editor
             }
 
             string stem = NormalizeModuleName(Path.GetFileName(absoluteFolder));
-            ModuleCreationOptions options = CreateDefaultOptions(stem);
-            string configName = "PMR." + stem + "Module.json";
-            string configPath = PMR_ModulePath.ResolvePath(absoluteFolder, configName);
-            string moduleSourcePath = PMR_ModulePath.ResolvePath(
-                absoluteFolder, "Editor/PMR_" + stem + "Module.cs");
             result.ModuleRootPath = folderPath;
-
-            if (!overwriteExisting && (File.Exists(configPath) || File.Exists(moduleSourcePath)))
-            {
-                result.Error = "A generated module file already exists in the selected folder.";
-                return result;
-            }
 
             try
             {
-                string sourceDirectory = Path.GetDirectoryName(moduleSourcePath);
-                if (!string.IsNullOrWhiteSpace(sourceDirectory))
-                    Directory.CreateDirectory(sourceDirectory);
-                File.WriteAllText(moduleSourcePath, BuildModuleSource(stem), Encoding.UTF8);
-                File.WriteAllText(configPath, BuildModuleJsonWithOptions(stem, options), Encoding.UTF8);
+                if (!TryWriteScaffoldFiles(
+                        absoluteFolder,
+                        BuildScaffoldFiles(stem, folderPath, CreateDefaultOptions(stem)),
+                        overwriteExisting,
+                        result))
+                    return result;
 
                 // Converted folders are user-owned workspaces so they appear in My Modules,
                 // including folders outside the framework's built-in Modules directory.
                 PMR_ModulePackageImporter.MarkCreatorWorkspace(folderPath);
                 PMR_ModulePackageSourceStore.AddUserSource(folderPath);
                 PMR_ModuleCatalogStore.SyncFromCurrentProject();
-                result.WrittenFiles.Add(PMR_ModulePath.ToProjectRelativePath(moduleSourcePath));
-                result.WrittenFiles.Add(PMR_ModulePath.ToProjectRelativePath(configPath));
                 result.Succeeded = true;
                 AssetDatabase.Refresh();
                 return result;
@@ -281,6 +243,23 @@ namespace PMR.Editor
                 result.Error = exception.Message;
                 return result;
             }
+        }
+
+        public static bool AnyPlannedFileExists(string folderAssetPath, string moduleName)
+        {
+            string absoluteFolder = PMR_ModulePath.ToAbsolutePath(
+                NormalizeAssetPath(folderAssetPath).TrimEnd('/'));
+            if (string.IsNullOrWhiteSpace(absoluteFolder))
+                return false;
+
+            List<string> plannedFiles = GetPlannedFiles(moduleName);
+            for (int i = 0; i < plannedFiles.Count; i++)
+            {
+                if (File.Exists(PMR_ModulePath.ResolvePath(absoluteFolder, plannedFiles[i])))
+                    return true;
+            }
+
+            return false;
         }
 
         public static string BuildModuleSource(string moduleName)
@@ -303,7 +282,7 @@ namespace PMR.Editor
                    "    public sealed class PMR_" + stem + "ModuleEditor : EditorWindow\n    {\n" +
                    "        [MenuItem(\"PMR_Framework/Modules/" + stem + "\")]\n" +
                    "        private static void Open()\n        {\n" +
-                   "            GetWindow<PMR_" + stem + "ModuleEditor>(\"PMR " + stem + " Module\");\n        }\n\n" +
+                   "            GetWindow<PMR_" + stem + "ModuleEditor>(\"" + stem + "\");\n        }\n\n" +
                    "        private void OnGUI()\n        {\n" +
                    "            EditorGUILayout.HelpBox(\"Add module-specific editor controls here. Module metadata is stored in the adjacent JSON file.\", MessageType.Info);\n        }\n" +
                    "    }\n}\n#endif\n";
@@ -322,11 +301,11 @@ namespace PMR.Editor
             options = NormalizeOptions(stem, options);
             PMR_ModuleJsonDocument document = PMR_ModuleJsonDocument.Create(
                 options.ModuleId,
-                options.DisplayName,
+                stem,
                 options.Version,
-                options.FrameworkVersion,
-                options.CodeType,
-                options.CodeAssembly,
+                PMR_Framework.Version,
+                BuildCodeType(stem),
+                stem,
                 options.RegistryId);
             document.packageManager.summary = options.Summary;
             document.packageManager.description = string.IsNullOrWhiteSpace(options.Description)
@@ -343,12 +322,14 @@ namespace PMR.Editor
             {
                 ModuleId = moduleId,
                 RegistryId = moduleId,
-                DisplayName = stem + " Module",
                 Version = "0.1.0",
-                FrameworkVersion = string.Empty,
-                CodeType = "PMR.Editor.PMR_" + stem + "Module",
                 Summary = stem + " PMR module"
             };
+        }
+
+        private static string BuildCodeType(string moduleName)
+        {
+            return "PMR.Editor.PMR_" + NormalizeModuleName(moduleName) + "Module";
         }
 
         public static string BuildDefaultModuleRootFolder(string moduleName)
@@ -391,6 +372,51 @@ namespace PMR.Editor
             return result;
         }
 
+        private static Dictionary<string, string> BuildScaffoldFiles(
+            string moduleName, string moduleRootPath, ModuleCreationOptions options)
+        {
+            string stem = NormalizeModuleName(moduleName);
+            options = NormalizeOptions(stem, options);
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Editor/PMR_" + stem + "Module.cs", BuildModuleSource(stem) },
+                { "Editor/PMR_" + stem + "ModuleEditor.cs", BuildEditorSource(stem) },
+                { "PMR." + stem + "Module.json", BuildModuleJsonWithOptions(stem, options) },
+                { "README.md", BuildModuleNotice(stem, moduleRootPath, options.Description) }
+            };
+        }
+
+        private static bool TryWriteScaffoldFiles(
+            string absoluteRoot,
+            Dictionary<string, string> files,
+            bool overwriteExisting,
+            GenerationResult result)
+        {
+            foreach (KeyValuePair<string, string> file in files)
+            {
+                string absolutePath = PMR_ModulePath.ResolvePath(absoluteRoot, file.Key);
+                if (!overwriteExisting && File.Exists(absolutePath))
+                {
+                    result.Error = "A generated file already exists: " +
+                                   PMR_ModulePath.ToProjectRelativePath(absolutePath);
+                    return false;
+                }
+            }
+
+            Directory.CreateDirectory(absoluteRoot);
+            foreach (KeyValuePair<string, string> file in files)
+            {
+                string absolutePath = PMR_ModulePath.ResolvePath(absoluteRoot, file.Key);
+                string directory = Path.GetDirectoryName(absolutePath);
+                if (!string.IsNullOrWhiteSpace(directory))
+                    Directory.CreateDirectory(directory);
+                File.WriteAllText(absolutePath, file.Value ?? string.Empty, Encoding.UTF8);
+                result.WrittenFiles.Add(PMR_ModulePath.ToProjectRelativePath(absolutePath));
+            }
+
+            return true;
+        }
+
         private static ModuleCreationOptions NormalizeOptions(string moduleName, ModuleCreationOptions options)
         {
             ModuleCreationOptions defaults = CreateDefaultOptions(moduleName);
@@ -401,11 +427,7 @@ namespace PMR.Editor
             {
                 ModuleId = ValueOrDefault(options.ModuleId, defaults.ModuleId),
                 RegistryId = ValueOrDefault(options.RegistryId, ValueOrDefault(options.ModuleId, defaults.RegistryId)),
-                DisplayName = ValueOrDefault(options.DisplayName, defaults.DisplayName),
                 Version = ValueOrDefault(options.Version, defaults.Version),
-                FrameworkVersion = Trim(options.FrameworkVersion),
-                CodeType = ValueOrDefault(options.CodeType, defaults.CodeType),
-                CodeAssembly = Trim(options.CodeAssembly),
                 Summary = ValueOrDefault(options.Summary, defaults.Summary),
                 Description = Trim(options.Description)
             };

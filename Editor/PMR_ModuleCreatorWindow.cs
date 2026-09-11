@@ -126,15 +126,7 @@ namespace PMR.Editor
             {
                 options.ModuleId = EditorGUILayout.TextField(PMR_Text.ModuleCreatorModuleId, options.ModuleId);
                 options.RegistryId = EditorGUILayout.TextField(PMR_Text.ModuleCreatorRegistryId, options.RegistryId);
-                options.DisplayName = EditorGUILayout.TextField(PMR_Text.ModuleCreatorDisplayName, options.DisplayName);
                 options.Version = EditorGUILayout.TextField(PMR_Text.ModuleCreatorVersion, options.Version);
-                options.FrameworkVersion = EditorGUILayout.TextField(
-                    PMR_Text.ModuleCreatorFrameworkVersion,
-                    options.FrameworkVersion);
-                options.CodeType = EditorGUILayout.TextField(PMR_Text.ModuleCreatorCodeType, options.CodeType);
-                options.CodeAssembly = EditorGUILayout.TextField(
-                    PMR_Text.ModuleCreatorCodeAssembly,
-                    options.CodeAssembly);
             });
         }
 
@@ -257,8 +249,7 @@ namespace PMR.Editor
         private bool CanCreate()
         {
             return !string.IsNullOrWhiteSpace(moduleStem) &&
-                   !string.IsNullOrWhiteSpace(options.ModuleId) &&
-                   !string.IsNullOrWhiteSpace(options.CodeType);
+                   !string.IsNullOrWhiteSpace(options.ModuleId);
         }
 
         private string GetStem()
@@ -275,8 +266,6 @@ namespace PMR.Editor
 
             ReplaceDefault(ref options.ModuleId, previous.ModuleId, next.ModuleId);
             ReplaceDefault(ref options.RegistryId, previous.RegistryId, next.RegistryId);
-            ReplaceDefault(ref options.DisplayName, previous.DisplayName, next.DisplayName);
-            ReplaceDefault(ref options.CodeType, previous.CodeType, next.CodeType);
             ReplaceDefault(ref options.Summary, previous.Summary, next.Summary);
             ReplaceDefault(ref options.Version, previous.Version, next.Version);
 

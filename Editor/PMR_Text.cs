@@ -14,11 +14,7 @@ namespace PMR.Editor
         internal const string ModuleCreatorPackageSection = "\u4ECB\u7ECD";
         internal const string ModuleCreatorModuleId = "\u6A21\u5757 ID";
         internal const string ModuleCreatorRegistryId = "\u6CE8\u518C ID";
-        internal const string ModuleCreatorDisplayName = "\u663E\u793A\u540D";
         internal const string ModuleCreatorVersion = "\u6A21\u5757\u7248\u672C";
-        internal const string ModuleCreatorFrameworkVersion = "\u6846\u67B6\u7248\u672C";
-        internal const string ModuleCreatorCodeType = "\u4EE3\u7801\u7C7B\u578B";
-        internal const string ModuleCreatorCodeAssembly = "\u4EE3\u7801\u7A0B\u5E8F\u96C6";
         internal const string ModuleCreatorSummary = "\u7B80\u4ECB";
         internal const string ModuleCreatorDescription = "\u6A21\u5757\u63CF\u8FF0";
         internal const string ModuleCreatorRootPath = "\u6A21\u5757\u6839\u76EE\u5F55";
