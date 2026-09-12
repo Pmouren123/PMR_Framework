@@ -219,6 +219,11 @@ namespace PMR
             PMR_FrameworkEventCenter.SceneRuntimeRegistered.Invoke(this);
             owner.FlushPendingSceneSystemRegistrations(this);
             owner.FlushPendingSceneModelRegistrations(this);
+            PMR_ColorDebug.Success(
+                "ScenesFramework 创建成功 场景=" + gameObject.scene.name +
+                " Key=" + FrameworkKey +
+                " System=" + ownedSystems.Count,
+                this);
         }
 
         public void Exit()

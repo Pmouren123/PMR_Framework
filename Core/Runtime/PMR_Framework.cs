@@ -155,7 +155,6 @@ namespace PMR
             systemMgr.Initialize(true);
 
             initialized = true;
-            PMR_ColorDebug.Success("PMR_Framework initialized.");
 
             FlushPendingMainSystemRegistrations();
             FlushPendingMainModelRegistrations();
@@ -166,6 +165,11 @@ namespace PMR
                 CreateGlobalSystems();
                 InitializeGlobalSystems();
             }
+
+            int globalSystemCount = systemMgr != null ? systemMgr.Count : 0;
+            PMR_ColorDebug.Success(
+                "MainFrameWork 创建成功 版本=" + Version + " 全局System=" + globalSystemCount,
+                this);
 
             if (systemMgr != null)
                 StartCoroutine(systemMgr.AsyncInitSystems(this));
