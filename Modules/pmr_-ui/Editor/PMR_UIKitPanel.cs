@@ -316,7 +316,12 @@ public class PMR_UIKitPanel : EditorWindow
         sb.AppendLine($"{indent}    public override void OnOpen(object userData)");
         sb.AppendLine($"{indent}    {{");
         sb.AppendLine($"{indent}        base.OnOpen(userData);");
-        sb.AppendLine($"{indent}        // TODO: 接收上层传参, 刷新 UI");
+        sb.AppendLine($"{indent}    }}");
+        sb.AppendLine();
+        sb.AppendLine($"{indent}    public override void Refresh(object userData)");
+        sb.AppendLine($"{indent}    {{");
+        sb.AppendLine($"{indent}        base.Refresh(userData);");
+        sb.AppendLine($"{indent}        // TODO: 根据 userData 刷新 UI");
         sb.AppendLine($"{indent}    }}");
 
         sb.AppendLine($"{indent}}}");

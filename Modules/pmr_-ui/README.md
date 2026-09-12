@@ -99,17 +99,20 @@ bool isOpen = PMR_UI.IsOpen("PanelId");
 | --- | --- |
 | `OnInit()` | 面板实例创建后调用一次 |
 | `OnOpen(object userData)` | 新实例第一次打开时调用 |
+| `Refresh(object userData)` | 每次打开时调用，随后面板进入对应分类的 UI 栈 |
 | `OnShow()` | 每次面板显示时调用 |
 | `OnHide()` | 面板隐藏时调用 |
 | `OnClose()` | 面板被关闭并销毁时调用 |
+
+打开面板时会调用 `Refresh` 并进入对应分类的栈；关闭则出栈。全屏 UI 同时只显示栈顶，关闭后恢复上一层；弹窗和悬浮窗叠在上面，不会顶掉全屏。同一父节点下的显示顺序与栈一致：全屏 → 弹窗 → 悬浮窗，后进栈的在上面。
 
 ## 面板设置
 
 在 `PMR_BasePanel` Inspector 中可以设置：
 
 - Panel ID：面板的唯一 ID。
-- Layer：`Normal`、`Popup` 或 `TopMost`。
-- Is Modal：打开时显示遮罩并阻止点击下面的面板。
+- Panel Name：面板显示名称，空则使用物体名。
+- Category：面板分类，只能是「全屏UI」、「弹窗UI」或「悬浮窗」。
 - Enable Fade：是否使用淡入淡出。
 - Fade In/Out Duration：淡入和淡出的默认时长。
 - Fade In/Out Curve：淡入和淡出的默认曲线。

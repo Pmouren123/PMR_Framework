@@ -6,12 +6,12 @@ namespace PMR
     /// <summary>Unified runtime panel lifecycle base.</summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(CanvasGroup))]
-    public abstract class PMR_BasePanel : MonoBehaviour
+    public class PMR_BasePanel : MonoBehaviour
     {
         [Header("Panel")]
         [SerializeField] private string panelId;
-        [SerializeField] private PMR_PanelLayer layer = PMR_PanelLayer.Normal;
-        [SerializeField] private bool isModal;
+        [SerializeField] private string panelName;
+        [SerializeField] private PMR_PanelCategory category = PMR_PanelCategory.Fullscreen;
 
         [Header("Fade")]
         [SerializeField] private bool enableFade = true;
@@ -22,8 +22,8 @@ namespace PMR
 
         [System.NonSerialized] public CanvasGroup CanvasGroup;
         public string PanelId => string.IsNullOrWhiteSpace(panelId) ? name : panelId;
-        public PMR_PanelLayer Layer => layer;
-        public bool IsModal => isModal;
+        public string PanelName => string.IsNullOrWhiteSpace(panelName) ? name : panelName;
+        public PMR_PanelCategory Category => category;
         public bool EnableFade => enableFade;
         public float FadeInDuration => fadeInDuration;
         public float FadeOutDuration => fadeOutDuration;
@@ -36,6 +36,7 @@ namespace PMR
 
         public virtual void OnInit() { }
         public virtual void OnOpen(object userData = null) { }
+        public virtual void Refresh(object userData = null) { }
         public virtual void OnShow() { }
         public virtual void OnHide() { }
         public virtual void OnClose() { }
@@ -88,6 +89,8 @@ namespace PMR
                 CanvasGroup = gameObject.AddComponent<CanvasGroup>();
         }
 
-        internal void SetPanelId(string id) => panelId = id;
+        public void SetPanelId(string value) => panelId = value;
+        public void SetPanelName(string value) => panelName = value;
+        public void SetCategory(PMR_PanelCategory value) => category = value;
     }
 }

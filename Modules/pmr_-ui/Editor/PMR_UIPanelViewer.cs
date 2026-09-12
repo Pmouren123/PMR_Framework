@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -7,10 +8,10 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
     private static readonly Color Accent = new Color(0.18f, 0.58f, 0.78f);
     private PMR_Panel database;
     private SerializedObject serializedDatabase;
-    private PMR_UIPanelViewerSettings settings;
+    private readonly HashSet<string> collapsedPanelIds = new HashSet<string>();
+    private readonly HashSet<string> collapsedCategories = new HashSet<string>();
     private Vector2 scrollPosition;
     private string searchFilter = string.Empty;
-    private bool settingsLoaded;
     private GUIStyle rowStyle;
     private GUIStyle rowHeaderStyle;
 
@@ -24,10 +25,15 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
     }
 
     [MenuItem(PMR_UIEditorPaths.GameObjectMenuRoot + "/查看已注册面板", false, -98)]
-    private static void OpenFromGameObjectMenu() => Open();
+    private static void OpenFromGameObjectMenu()
+    {
+        GameObject selected = Selection.activeGameObject;
+        Open();
+        if (selected != null)
+            Selection.activeGameObject = selected;
+    }
 
-    private void OnEnable() { LoadSettings(); LoadDatabase(); }
-    private void OnDisable() => SaveSettings();
+    private void OnEnable() => LoadDatabase();
 
     private void OnGUI()
     {
@@ -46,17 +52,8 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         DrawOverview(panels.arraySize);
         DrawSearch();
         scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
-        int visible = 0;
-        for (int i = 0; i < panels.arraySize; i++)
-        {
-            var entry = panels.GetArrayElementAtIndex(i);
-            string id = entry.FindPropertyRelative("panelId").stringValue ?? string.Empty;
-            string name = entry.FindPropertyRelative("panelName").stringValue ?? string.Empty;
-            if (!MatchesSearch(id, name)) continue;
-            visible++;
-            if (DrawPanelEntry(panels, i)) break;
-        }
-        if (visible == 0) EditorGUILayout.HelpBox("没有匹配的面板。", MessageType.Info);
+        if (!DrawGroupedPanels(panels))
+            EditorGUILayout.HelpBox("没有匹配的面板。", MessageType.Info);
         EditorGUILayout.EndScrollView();
         if (serializedDatabase.targetObject != null) serializedDatabase.ApplyModifiedProperties();
     }
@@ -118,6 +115,77 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         EditorGUILayout.EndHorizontal();
     }
 
+    private bool DrawGroupedPanels(SerializedProperty panels)
+    {
+        var fullscreen = new List<int>();
+        var popup = new List<int>();
+        var floating = new List<int>();
+
+        for (int i = 0; i < panels.arraySize; i++)
+        {
+            var entry = panels.GetArrayElementAtIndex(i);
+            string id = entry.FindPropertyRelative("panelId").stringValue ?? string.Empty;
+            string name = entry.FindPropertyRelative("panelName").stringValue ?? string.Empty;
+            PMR.PMR_PanelCategory category = ReadCategory(entry);
+            string label = PMR.PMR_PanelCategoryUtil.DisplayName(category);
+            if (!MatchesSearch(id, name, label, category.ToString())) continue;
+
+            if (category == PMR.PMR_PanelCategory.Popup)
+                popup.Add(i);
+            else if (category == PMR.PMR_PanelCategory.Floating)
+                floating.Add(i);
+            else
+                fullscreen.Add(i);
+        }
+
+        bool any = fullscreen.Count > 0 || popup.Count > 0 || floating.Count > 0;
+        if (fullscreen.Count > 0 && DrawCategoryGroup(panels, PMR.PMR_PanelCategoryUtil.DisplayName(PMR.PMR_PanelCategory.Fullscreen), fullscreen, true))
+            return true;
+        if (popup.Count > 0 && DrawCategoryGroup(panels, PMR.PMR_PanelCategoryUtil.DisplayName(PMR.PMR_PanelCategory.Popup), popup, true))
+            return true;
+        if (floating.Count > 0 && DrawCategoryGroup(panels, PMR.PMR_PanelCategoryUtil.DisplayName(PMR.PMR_PanelCategory.Floating), floating, true))
+            return true;
+        return any;
+    }
+
+    private static PMR.PMR_PanelCategory ReadCategory(SerializedProperty entry)
+    {
+        SerializedProperty category = entry.FindPropertyRelative("category");
+        if (category == null)
+            return PMR.PMR_PanelCategory.Fullscreen;
+
+        int index = category.enumValueIndex;
+        if (Enum.IsDefined(typeof(PMR.PMR_PanelCategory), index))
+            return (PMR.PMR_PanelCategory)index;
+        return PMR.PMR_PanelCategory.Fullscreen;
+    }
+
+    private bool DrawCategoryGroup(SerializedProperty panels, string category, List<int> indices, bool showHeader)
+    {
+        if (showHeader)
+        {
+            bool collapsed = collapsedCategories.Contains(category);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button($"{(collapsed ? "▶" : "▼")}  {category}  ({indices.Count})", EditorStyles.boldLabel))
+            {
+                if (collapsed) collapsedCategories.Remove(category);
+                else collapsedCategories.Add(category);
+                collapsed = !collapsed;
+            }
+            EditorGUILayout.EndHorizontal();
+            if (collapsed)
+                return false;
+        }
+
+        for (int i = 0; i < indices.Count; i++)
+        {
+            if (DrawPanelEntry(panels, indices[i]))
+                return true;
+        }
+
+        return false;
+    }
+
     private bool DrawPanelEntry(SerializedProperty panels, int index)
     {
         var entry = panels.GetArrayElementAtIndex(index);
@@ -126,7 +194,7 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         var prefab = entry.FindPropertyRelative("prefab");
         string id = panelId.stringValue ?? string.Empty;
         string name = string.IsNullOrWhiteSpace(panelName.stringValue) ? id : panelName.stringValue;
-        bool collapsed = settings != null && settings.IsCollapsed(id);
+        bool collapsed = collapsedPanelIds.Contains(id);
 
         EditorGUILayout.BeginVertical(rowStyle);
         Rect rect = EditorGUILayout.BeginHorizontal();
@@ -136,7 +204,8 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
         if (GUILayout.Button($"{(collapsed ? "▶" : "▼")}  {index + 1}.  {name}{suffix}", rowHeaderStyle))
         {
             collapsed = !collapsed;
-            settings?.SetCollapsed(id, collapsed);
+            if (collapsed) collapsedPanelIds.Add(id);
+            else collapsedPanelIds.Remove(id);
         }
         GUILayout.FlexibleSpace();
         if (IconButton("SceneViewOrtho", "定位场景实例"))
@@ -167,18 +236,11 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
             EditorGUILayout.Space(5f);
             EditorGUILayout.PropertyField(panelId, new GUIContent("Panel ID"));
             EditorGUILayout.PropertyField(panelName, new GUIContent("显示名称"));
+            EditorGUILayout.PropertyField(entry.FindPropertyRelative("category"), new GUIContent("分类"));
             EditorGUILayout.PropertyField(prefab, new GUIContent("Prefab"));
             if (prefab.objectReferenceValue == null)
                 EditorGUILayout.HelpBox("未绑定 Prefab，该面板运行时无法创建。", MessageType.Warning);
-            EditorGUILayout.Space(3f);
-            EditorGUILayout.LabelField("显示行为", EditorStyles.boldLabel);
-            EditorGUI.indentLevel++;
-            EditorGUILayout.PropertyField(entry.FindPropertyRelative("layer"), new GUIContent("显示层级"));
-            EditorGUILayout.PropertyField(entry.FindPropertyRelative("stretchToFit"), new GUIContent("拉伸至父节点"));
-            EditorGUILayout.PropertyField(entry.FindPropertyRelative("isModal"), new GUIContent("使用模态遮罩"));
             EditorGUILayout.PropertyField(entry.FindPropertyRelative("keepInstanceOnHide"), new GUIContent("隐藏后保留实例"));
-            EditorGUILayout.PropertyField(entry.FindPropertyRelative("siblingIndex"), new GUIContent("兄弟节点索引", "-1 表示使用默认顺序"));
-            EditorGUI.indentLevel--;
         }
         EditorGUILayout.EndVertical();
         return false;
@@ -190,10 +252,12 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
     private static bool IconToolbarButton(string icon, string tooltip) =>
         GUILayout.Button(EditorGUIUtility.IconContent(icon, tooltip), EditorStyles.toolbarButton, GUILayout.Width(28f));
 
-    private bool MatchesSearch(string id, string name) =>
+    private bool MatchesSearch(string id, string name, string categoryLabel, string categoryName) =>
         string.IsNullOrWhiteSpace(searchFilter) ||
         id.IndexOf(searchFilter, StringComparison.OrdinalIgnoreCase) >= 0 ||
-        name.IndexOf(searchFilter, StringComparison.OrdinalIgnoreCase) >= 0;
+        name.IndexOf(searchFilter, StringComparison.OrdinalIgnoreCase) >= 0 ||
+        categoryLabel.IndexOf(searchFilter, StringComparison.OrdinalIgnoreCase) >= 0 ||
+        categoryName.IndexOf(searchFilter, StringComparison.OrdinalIgnoreCase) >= 0;
 
     private static bool ConfirmUnregister(string id)
     {
@@ -205,36 +269,10 @@ public class PMR_UIFrameWorkPanelViewer : EditorWindow
     {
         database = selected;
         serializedDatabase = database == null ? null : new SerializedObject(database);
-        if (database == null || settings == null) return;
-        settings.databaseAssetGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(database));
-        settings.Save();
-    }
-
-    private void LoadSettings()
-    {
-        if (settingsLoaded) return;
-        settings = PMR_UIPanelViewerSettings.Instance;
-        scrollPosition = settings.scrollPosition;
-        searchFilter = settings.searchFilter;
-        settingsLoaded = true;
-    }
-
-    private void SaveSettings()
-    {
-        if (settings == null) return;
-        settings.scrollPosition = scrollPosition;
-        settings.searchFilter = searchFilter;
-        settings.Save();
     }
 
     private void LoadDatabase()
     {
-        database = null;
-        if (settings != null && !string.IsNullOrEmpty(settings.databaseAssetGuid))
-        {
-            string path = AssetDatabase.GUIDToAssetPath(settings.databaseAssetGuid);
-            if (!string.IsNullOrEmpty(path)) database = AssetDatabase.LoadAssetAtPath<PMR_Panel>(path);
-        }
         if (database == null) database = PMR_UIEditorPaths.FindPanelDatabase();
         serializedDatabase = database == null ? null : new SerializedObject(database);
     }

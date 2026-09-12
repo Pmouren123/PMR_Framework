@@ -123,5 +123,5 @@ Runtime inclusion is controlled by assembly references and explicit registration
 
 - `PMR_UISystem` is the UI module's sole runtime Global System and owns all registered panel instances.
 - Runtime callers use the `PMR_UI` facade (`Open`, `Close`, `Get`, `IsOpen`); the manager type is for scene configuration and dependency injection.
-- Runtime panel prefabs use `PMR_BasePanel` for lifecycle and fade configuration. `PMR_UIPanel` is editor-only metadata used by the UIKit registration tools.
+- Runtime panel prefabs use `PMR_BasePanel` for identity, lifecycle, and fade configuration.
 - The folder is named `pmr_-framework`, including the underscore and hyphen. Do not normalize the path in generated references.

@@ -17,23 +17,47 @@ public static class PMR_UIMenu
             return;
         }
 
-        if (target.GetComponent<PMR.PMR_BasePanel>() == null)
+        // GameObject/ menus in Unity 6 rename the last created entity after the callback.
+        // Defer AddComponent so Hierarchy does not cast a MonoBehaviour to GameObject.
+        Selection.activeGameObject = target;
+        EntityId targetEntityId = target.GetEntityId();
+        EditorApplication.delayCall += () =>
         {
-            Debug.LogWarning("[PMR_UI] Runtime panels must inherit PMR_BasePanel.");
-            return;
+            GameObject delayedTarget = EditorUtility.EntityIdToObject(targetEntityId) as GameObject;
+            if (delayedTarget == null)
+            {
+                Debug.LogWarning("[PMR_UI] 注册面板失败：目标对象已不存在。");
+                return;
+            }
+
+            RegisterSelectedPanel(delayedTarget);
+        };
+    }
+
+    private static void RegisterSelectedPanel(GameObject target)
+    {
+        PMR.PMR_BasePanel basePanel = target.GetComponent<PMR.PMR_BasePanel>();
+        if (basePanel == null)
+        {
+            basePanel = Undo.AddComponent<PMR.PMR_BasePanel>(target);
+            if (basePanel == null)
+            {
+                Debug.LogError($"[PMR_UI] 无法为 '{target.name}' 添加 PMR_BasePanel。");
+                return;
+            }
+
+            Debug.Log($"[PMR_UI] 已为 '{target.name}' 添加 PMR_BasePanel。");
         }
 
         PMR_Panel database = EnsureDatabase();
-        PMR_UIPanel marker = target.GetComponent<PMR_UIPanel>();
-        if (marker == null)
+        if (database == null)
         {
-            marker = Undo.AddComponent<PMR_UIPanel>(target);
+            Debug.LogError("[PMR_UI] 无法创建或加载 Panel Database，请检查 Assets/PMRProjectSettings/UI 文件夹和工程写入权限。");
+            return;
         }
 
-        string panelId = marker.PanelId;
-        marker.SetPanelId(panelId);
-        marker.SetPanelName(target.name);
-        EditorUtility.SetDirty(marker);
+        string panelId = basePanel.PanelId;
+        ApplyPanelIdentity(basePanel, panelId, target.name, basePanel.Category);
 
         GameObject prefab = ResolvePrefab(target, out string createdPrefabPath);
         if (prefab == null)
@@ -51,24 +75,16 @@ public static class PMR_UIMenu
             panelId = GenerateNextPanelId(database);
         }
 
-        marker.SetPanelId(panelId);
-        marker.SetPanelName(target.name);
-        EditorUtility.SetDirty(marker);
+        ApplyPanelIdentity(basePanel, panelId, target.name, basePanel.Category);
 
         try
         {
-            PMR_UIPanel prefabMarker = prefab.GetComponent<PMR_UIPanel>();
-            if (prefabMarker != null)
-            {
-                prefabMarker.SetPanelId(panelId);
-                prefabMarker.SetPanelName(target.name);
-                EditorUtility.SetDirty(prefabMarker);
-            }
+            ApplyPanelIdentity(prefab.GetComponent<PMR.PMR_BasePanel>(), panelId, target.name, basePanel.Category);
 
             WarnIfPanelNameConflict(database, target.name, prefab);
 
             Undo.RecordObject(database, "Register Panel");
-            if (!database.RegisterOrUpdate(new PMR_PanelEntry(panelId, target.name, prefab)))
+            if (!database.RegisterOrUpdate(new PMR_PanelEntry(panelId, target.name, prefab, basePanel.Category)))
             {
                 RollbackCreatedPrefab(createdPrefabPath, database, panelId);
                 Debug.LogError($"[PMR_UI] Register panel failed: {target.name}");
@@ -86,7 +102,8 @@ public static class PMR_UIMenu
             return;
         }
 
-        Selection.activeObject = database;
+        Selection.activeGameObject = target;
+        EditorGUIUtility.PingObject(database);
         Debug.Log($"[PMR_UI] 已注册面板 '{panelId}' -> {AssetDatabase.GetAssetPath(prefab)}");
     }
 
@@ -94,6 +111,19 @@ public static class PMR_UIMenu
     private static bool ValidateRegisterPanel()
     {
         return Selection.activeGameObject != null;
+    }
+
+    private static void ApplyPanelIdentity(PMR.PMR_BasePanel panel, string panelId, string panelName, PMR.PMR_PanelCategory category)
+    {
+        if (panel == null)
+        {
+            return;
+        }
+
+        panel.SetPanelId(panelId);
+        panel.SetPanelName(panelName);
+        panel.SetCategory(category);
+        EditorUtility.SetDirty(panel);
     }
 
     private static GameObject GetTarget(MenuCommand command)

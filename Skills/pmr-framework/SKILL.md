@@ -32,7 +32,7 @@ Work from the implementation in `pmr_-framework/`; treat `README.md` as orientat
 - Re-read changed lifecycle paths and all call sites found by `rg`.
 - Check Unity console compilation after C# or `.asmdef` changes. If Unity MCP is available, refresh assets, inspect console errors, and run the relevant EditMode/PlayMode tests.
 - For persistence changes, round-trip representative data through every affected backend.
-- For UI changes, verify panel registration, open/close, pooling, modal behavior, and scene transitions.
+- For UI changes, verify panel registration, open/close, pooling, and scene transitions.
 - For networking changes, verify host and client paths separately; do not infer symmetry from one side.
 - Update this skill when a framework change invalidates its lifecycle rules, source map, or recommended workflow.
 

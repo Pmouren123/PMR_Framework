@@ -27,23 +27,23 @@ public static class PMR_UIFrameWorkPanelLocator
 
     public static GameObject FindSceneInstance(string panelId, GameObject prefab)
     {
-        PMR_UIPanel[] panelMarkers = Resources.FindObjectsOfTypeAll<PMR_UIPanel>();
-        for (int i = 0; i < panelMarkers.Length; i++)
+        PMR.PMR_BasePanel[] panels = Resources.FindObjectsOfTypeAll<PMR.PMR_BasePanel>();
+        for (int i = 0; i < panels.Length; i++)
         {
-            PMR_UIPanel marker = panelMarkers[i];
-            if (marker == null || EditorUtility.IsPersistent(marker.gameObject))
+            PMR.PMR_BasePanel panel = panels[i];
+            if (panel == null || EditorUtility.IsPersistent(panel.gameObject))
             {
                 continue;
             }
 
-            if (!marker.gameObject.scene.IsValid())
+            if (!panel.gameObject.scene.IsValid())
             {
                 continue;
             }
 
-            if (string.Equals(marker.PanelId, panelId, System.StringComparison.Ordinal))
+            if (string.Equals(panel.PanelId, panelId, System.StringComparison.Ordinal))
             {
-                return marker.gameObject;
+                return panel.gameObject;
             }
         }
 

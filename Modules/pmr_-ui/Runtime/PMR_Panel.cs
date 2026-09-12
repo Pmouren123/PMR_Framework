@@ -76,25 +76,21 @@ public class PMR_PanelEntry
 {
     [SerializeField] private string panelId;
     [SerializeField] private string panelName;
+    [SerializeField] private PMR.PMR_PanelCategory category = PMR.PMR_PanelCategory.Fullscreen;
     [SerializeField] private GameObject prefab;
     [FormerlySerializedAs("cacheInstance")]
     [SerializeField] private bool keepInstanceOnHide = true;
-    [SerializeField] private int siblingIndex = -1;
-
-    [Header("Panel Layout")]
-    [SerializeField] private PMR.PMR_PanelLayer layer = PMR.PMR_PanelLayer.Normal;
-    [Tooltip("开启后打开面板时自动生成半透明遮罩, 阻止点击下层面板")] [SerializeField] private bool isModal;
-    [Tooltip("是否拉伸到全屏(关掉则保持预制体原始大小)")] [SerializeField] private bool stretchToFit = true;
 
     public PMR_PanelEntry(string panelId, GameObject prefab)
         : this(panelId, prefab == null ? panelId : prefab.name, prefab)
     {
     }
 
-    public PMR_PanelEntry(string panelId, string panelName, GameObject prefab)
+    public PMR_PanelEntry(string panelId, string panelName, GameObject prefab, PMR.PMR_PanelCategory category = PMR.PMR_PanelCategory.Fullscreen)
     {
         this.panelId = panelId;
         this.panelName = panelName;
+        this.category = category;
         this.prefab = prefab;
     }
 
@@ -112,15 +108,17 @@ public class PMR_PanelEntry
         }
     }
 
+    public PMR.PMR_PanelCategory Category => category;
     public GameObject Prefab => prefab;
     public bool KeepInstanceOnHide => keepInstanceOnHide;
-    public int SiblingIndex => siblingIndex;
-    public PMR.PMR_PanelLayer Layer => layer;
-    public bool IsModal => isModal;
-    public bool StretchToFit => stretchToFit;
 
     public void SetPrefab(GameObject value)
     {
         prefab = value;
+    }
+
+    public void SetCategory(PMR.PMR_PanelCategory value)
+    {
+        category = value;
     }
 }

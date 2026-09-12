@@ -13,11 +13,8 @@ public static class PMR_UIAI
         public string panelId;
         public string panelName;
         public string prefabPath;
-        public string layer;
+        public string category;
         public string keepInstanceOnHide;
-        public string isModal;
-        public string stretchToFit;
-        public string siblingIndex;
     }
 
     [Serializable]
@@ -38,11 +35,8 @@ public static class PMR_UIAI
         public string panelId;
         public string panelName;
         public string prefabPath;
-        public string layer;
+        public string category;
         public bool keepInstanceOnHide;
-        public bool isModal;
-        public bool stretchToFit;
-        public int siblingIndex;
     }
 
     /// <summary>
@@ -141,7 +135,10 @@ public static class PMR_UIAI
         if (!exists)
         {
             string name = string.IsNullOrWhiteSpace(request.panelName) ? prefab.name : request.panelName;
-            database.RegisterOrUpdate(new PMR_PanelEntry(request.panelId, name, prefab));
+            PMR.PMR_PanelCategory createdCategory = PMR.PMR_PanelCategory.Fullscreen;
+            if (!string.IsNullOrWhiteSpace(request.category) && !PMR.PMR_PanelCategoryUtil.TryParse(request.category, out createdCategory))
+                throw new ArgumentException("Invalid category: " + request.category);
+            database.RegisterOrUpdate(new PMR_PanelEntry(request.panelId, name, prefab, createdCategory));
         }
 
         var serialized = new SerializedObject(database);
@@ -149,11 +146,8 @@ public static class PMR_UIAI
         if (item == null) return Error(operation, "Could not serialize panel: " + request.panelId);
         SetString(item, "panelName", request.panelName);
         if (!string.IsNullOrWhiteSpace(request.prefabPath)) item.FindPropertyRelative("prefab").objectReferenceValue = prefab;
-        SetEnum(item, "layer", request.layer);
+        SetCategory(item, request.category);
         SetBool(item, "keepInstanceOnHide", request.keepInstanceOnHide);
-        SetBool(item, "isModal", request.isModal);
-        SetBool(item, "stretchToFit", request.stretchToFit);
-        SetInt(item, "siblingIndex", request.siblingIndex);
         serialized.ApplyModifiedProperties();
         EditorUtility.SetDirty(database);
         AssetDatabase.SaveAssets();
@@ -209,14 +203,12 @@ public static class PMR_UIAI
     private static void SetBool(SerializedProperty item, string name, string value)
     { if (!string.IsNullOrWhiteSpace(value) && bool.TryParse(value, out bool parsed)) item.FindPropertyRelative(name).boolValue = parsed; }
 
-    private static void SetInt(SerializedProperty item, string name, string value)
-    { if (!string.IsNullOrWhiteSpace(value) && int.TryParse(value, out int parsed)) item.FindPropertyRelative(name).intValue = parsed; }
-
-    private static void SetEnum(SerializedProperty item, string name, string value)
+    private static void SetCategory(SerializedProperty item, string value)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        if (!Enum.TryParse(value, true, out PMR.PMR_PanelLayer parsed)) throw new ArgumentException("Invalid layer: " + value);
-        item.FindPropertyRelative(name).enumValueIndex = (int)parsed;
+        if (!PMR.PMR_PanelCategoryUtil.TryParse(value, out PMR.PMR_PanelCategory parsed))
+            throw new ArgumentException("Invalid category: " + value);
+        item.FindPropertyRelative("category").enumValueIndex = (int)parsed;
     }
 
     private static PanelData ToData(PMR_PanelEntry entry) => new PanelData
@@ -224,11 +216,8 @@ public static class PMR_UIAI
         panelId = entry.PanelId,
         panelName = entry.PanelName,
         prefabPath = entry.Prefab == null ? null : AssetDatabase.GetAssetPath(entry.Prefab),
-        layer = entry.Layer.ToString(),
-        keepInstanceOnHide = entry.KeepInstanceOnHide,
-        isModal = entry.IsModal,
-        stretchToFit = entry.StretchToFit,
-        siblingIndex = entry.SiblingIndex
+        category = entry.Category.ToString(),
+        keepInstanceOnHide = entry.KeepInstanceOnHide
     };
 
     private static Response BaseResponse(PMR_Panel database, string operation) => new Response

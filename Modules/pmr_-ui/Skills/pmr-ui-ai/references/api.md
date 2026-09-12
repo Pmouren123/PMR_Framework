@@ -19,7 +19,7 @@ string responseJson = PMR_UIAI.Execute(requestJson);
 | `upsert` | `panelId`; `prefabPath` for new entries | Created or updated `panel` |
 | `unregister` | `panelId` | Removes registry entry only |
 
-Optional `upsert` fields are `panelName`, `prefabPath`, `layer`, `keepInstanceOnHide`, `isModal`, `stretchToFit`, and `siblingIndex`. Boolean and integer values are strings so omitted fields remain distinguishable from explicit false or zero. Valid layers are `Normal`, `Popup`, and `TopMost`.
+Optional `upsert` fields are `panelName`, `prefabPath`, `category`, and `keepInstanceOnHide`. Boolean values are strings so omitted fields remain distinguishable from explicit false. Valid categories are `Fullscreen` / `全屏UI`, `Popup` / `弹窗UI`, and `Floating` / `悬浮窗`.
 
 ## Examples
 
@@ -36,8 +36,7 @@ Optional `upsert` fields are `panelName`, `prefabPath`, `layer`, `keepInstanceOn
   "operation": "upsert",
   "panelId": "SettingsPanel",
   "prefabPath": "Assets/Prefabs/PanelPrefabs/SettingsPanel.prefab",
-  "layer": "Popup",
-  "isModal": "true",
+  "category": "Popup",
   "keepInstanceOnHide": "true"
 }
 ```

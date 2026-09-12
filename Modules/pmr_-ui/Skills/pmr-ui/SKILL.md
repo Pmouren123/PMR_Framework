@@ -1,6 +1,6 @@
 ---
 name: pmr-ui
-description: Implement, configure, debug, or review the installed PMR UI runtime and editor module, including BasePanel lifecycle, panel databases, fades, modal behavior, and editor-only UIKit tools.
+description: Implement, configure, debug, or review the installed PMR UI runtime and editor module, including BasePanel lifecycle, panel databases, fades, and editor-only UIKit tools.
 ---
 
 # PMR UI
@@ -12,17 +12,18 @@ Treat the code in this module's `Runtime` and `Editor` directories as authoritat
 - `PMR_UISystem` is the single runtime Global System. It owns registry lookup, Show/Hide, fades, scene lookup, overlay canvases, and `PMR_BasePanel` lifecycle.
 - Application code should use the short `PMR_UI.Open`, `PMR_UI.Close`, `PMR_UI.Get`, and `PMR_UI.IsOpen` facade. `PMR_UISystem` remains the configurable system component and compatibility API.
 - `Open(id, duration[, curve])` and `Close(id, duration[, curve])` override one transition without changing the prefab's serialized settings.
-- Every runtime panel prefab registered in `PMR_Panel` must contain a `PMR_BasePanel` component. The old lightweight `PMR_UIPanel` marker is editor-only.
+- Every runtime panel prefab registered in `PMR_Panel` must contain a `PMR_BasePanel` component.
 - `PMR_UIKitPanel` and the UIKit menus/viewers are editor tooling for generating and registering `PMR_BasePanel` prefabs; there is no second UIKit runtime manager.
 
 ## Configuration
 
 - `PMR_UISystem` reads `PMR_Panel`. An auto-created manager has no database, so pre-place the manager and assign the asset before framework initialization.
 - Keep Panel ID stable. `PanelName` and Prefab name are lookup aliases, not safe replacements for the ID contract.
-- Modal settings exist on the `PMR_BasePanel` component; keep the database entry and prefab registration coherent.
-- Open and close panels through `PMR_UI` so lifecycle callbacks, fade state, and instance ownership remain synchronized.
+- Panel `category` is `PMR_PanelCategory.Fullscreen` (全屏UI), `Popup` (弹窗UI), or `Floating` (悬浮窗). Each category has its own open stack.
+- `PMR_UISystem` calls `Refresh(userData)` on open and then pushes the panel. Close pops it. Opening a fullscreen panel hides the previous fullscreen top; closing it shows the previous top. Popups and floating panels stack without hiding the fullscreen underneath. Sibling order under the same parent follows the stacks: fullscreens, then popups, then floating panels, later entries drawn above earlier ones.
+- Open and close panels through `PMR_UI` so lifecycle callbacks, fade state, stack order, and instance ownership remain synchronized.
 - `PMR_Sorting` applies Canvas/Sprite sorting directly and keeps configured UGUI siblings in stable ascending order; equal orders retain their previous sibling order.
 
 ## Verification
 
-Check registration and duplicate IDs, missing Prefabs or `PMR_BasePanel`, Show/Hide or Open/Close, fade interruption, modal masks, overlay behavior, stable sorting order, scene changes, manager disposal, and missing-database startup.
+Check registration and duplicate IDs, missing Prefabs or `PMR_BasePanel`, Show/Hide or Open/Close, fade interruption, overlay behavior, stable sorting order, scene changes, manager disposal, and missing-database startup.

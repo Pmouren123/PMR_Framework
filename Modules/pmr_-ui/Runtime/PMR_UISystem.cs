@@ -15,13 +15,14 @@ public class PMR_UISystem : PMR_BaseSystem
     private readonly Dictionary<string, PMR_PanelEntry> registeredPanels = new Dictionary<string, PMR_PanelEntry>();
     private readonly Dictionary<string, string> registeredPanelNames = new Dictionary<string, string>();
     private readonly Dictionary<string, PMR_BasePanel> activePanels = new Dictionary<string, PMR_BasePanel>();
+    private readonly List<PMR_BasePanel> fullscreenStack = new List<PMR_BasePanel>();
+    private readonly List<PMR_BasePanel> popupStack = new List<PMR_BasePanel>();
+    private readonly List<PMR_BasePanel> floatingStack = new List<PMR_BasePanel>();
     private readonly Dictionary<string, Coroutine> fadeRoutines = new Dictionary<string, Coroutine>();
     private readonly Dictionary<string, int> fadeTokens = new Dictionary<string, int>();
 
     /// <summary>独立 Overlay Canvas，不受场景 Canvas 缩放影响</summary>
     private Canvas overlayCanvas;
-    private GameObject modalMask;
-    private PMR_BasePanel modalOwner;
 
     /// <summary>框架主 Canvas 引用</summary>
     private Canvas mainCanvas;
@@ -64,16 +65,14 @@ public class PMR_UISystem : PMR_BaseSystem
             }
         }
         activePanels.Clear();
+        fullscreenStack.Clear();
+        popupStack.Clear();
+        floatingStack.Clear();
         overlayPanelIds.Clear();
 
         if (overlayCanvas != null)
             Destroy(overlayCanvas.gameObject);
         overlayCanvas = null;
-
-        if (modalMask != null)
-            Destroy(modalMask);
-        modalMask = null;
-        modalOwner = null;
 
         registeredPanels.Clear();
         registeredPanelNames.Clear();
@@ -158,8 +157,6 @@ public class PMR_UISystem : PMR_BaseSystem
             activePanels.Remove(panelId);
             return false;
         }
-
-        UpdateModalMask(basePanel, true);
 
         if ((animate && basePanel.EnableFade) || durationOverride.HasValue)
         {
@@ -363,15 +360,13 @@ public class PMR_UISystem : PMR_BaseSystem
             var existingCg = existing.CanvasGroup;
             if (existingCg != null)
                 PMR_UIFadeUtility.SetVisible(existingCg);
-            ApplySiblingIndex(existing.transform, panel.SiblingIndex);
+            EnterStack(existing, userData);
             instance = existing.gameObject;
             return true;
         }
 
         instance = Instantiate(panel.Prefab, root, false);
         instance.name = panel.Prefab.name;
-        if (panel.StretchToFit) StretchToRoot(instance.transform);
-        ApplySiblingIndex(instance.transform, panel.SiblingIndex);
         PMR_BasePanel basePanel = instance.GetComponent<PMR_BasePanel>();
         if (basePanel == null)
         {
@@ -381,8 +376,10 @@ public class PMR_UISystem : PMR_BaseSystem
         }
 
         basePanel.SetPanelId(panelId);
+        basePanel.SetCategory(panel.Category);
         basePanel.OnInit();
         basePanel.InternalOpen(userData);
+        EnterStack(basePanel, userData);
         activePanels[panelId] = basePanel;
 
         return true;
@@ -393,6 +390,7 @@ public class PMR_UISystem : PMR_BaseSystem
         if (!activePanels.TryGetValue(panelId, out PMR_BasePanel panel) || panel == null)
             return false;
 
+        LeaveStack(panel);
         GameObject instance = panel.gameObject;
 
         bool isOverlayPanel = overlayPanelIds.Contains(panelId);
@@ -410,8 +408,6 @@ public class PMR_UISystem : PMR_BaseSystem
                 overlayPanelIds.Remove(panelId);
             Destroy(instance);
         }
-
-        UpdateModalMask(panel, false);
 
         // overlay 面板关闭后，无活跃 overlay 面板时禁用 raycaster
         if (isOverlayPanel)
@@ -442,56 +438,6 @@ public class PMR_UISystem : PMR_BaseSystem
             var raycaster = overlayCanvas.GetComponent<GraphicRaycaster>();
             if (raycaster != null)
                 raycaster.enabled = false;
-        }
-    }
-
-    private void UpdateModalMask(PMR_BasePanel panel, bool open)
-    {
-        if (panel == null || !panel.IsModal)
-            return;
-
-        if (open)
-        {
-            if (modalMask == null)
-            {
-                modalMask = new GameObject("PMR_UIModalMask", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup), typeof(UnityEngine.UI.Image));
-                modalMask.transform.SetParent(mainCanvas != null ? mainCanvas.transform : transform, false);
-                RectTransform rect = modalMask.transform as RectTransform;
-                rect.anchorMin = Vector2.zero;
-                rect.anchorMax = Vector2.one;
-                rect.offsetMin = Vector2.zero;
-                rect.offsetMax = Vector2.zero;
-                modalMask.GetComponent<UnityEngine.UI.Image>().color = new Color(0f, 0f, 0f, 0.5f);
-                Canvas maskCanvas = modalMask.GetComponent<Canvas>();
-                maskCanvas.overrideSorting = true;
-                maskCanvas.sortingOrder = 98;
-            }
-
-            modalOwner = panel;
-            modalMask.SetActive(true);
-            modalMask.transform.SetSiblingIndex(Mathf.Max(0, panel.transform.GetSiblingIndex() - 1));
-            CanvasGroup group = modalMask.GetComponent<CanvasGroup>();
-            group.alpha = 1f;
-            group.blocksRaycasts = true;
-        }
-        else if (modalOwner == panel)
-        {
-            modalOwner = null;
-            foreach (PMR_BasePanel candidate in activePanels.Values)
-            {
-                if (candidate != null && candidate != panel && candidate.IsOpen && candidate.IsModal)
-                {
-                    modalOwner = candidate;
-                    break;
-                }
-            }
-
-            if (modalOwner == null && modalMask != null)
-            {
-                modalMask.GetComponent<CanvasGroup>().alpha = 0f;
-                modalMask.GetComponent<CanvasGroup>().blocksRaycasts = false;
-                modalMask.SetActive(false);
-            }
         }
     }
 
@@ -533,12 +479,135 @@ public class PMR_UISystem : PMR_BaseSystem
         return token;
     }
 
+    private void EnterStack(PMR_BasePanel panel, object userData)
+    {
+        if (panel == null)
+            return;
+
+        panel.Refresh(userData);
+        PushStack(panel);
+    }
+
+    private void PushStack(PMR_BasePanel panel)
+    {
+        List<PMR_BasePanel> stack = StackFor(panel.Category);
+        PruneStack(stack);
+
+        if (panel.Category == PMR_PanelCategory.Fullscreen)
+        {
+            PMR_BasePanel previous = TopOf(stack);
+            if (previous != null && previous != panel && previous.IsVisible)
+                previous.InternalHide();
+        }
+
+        stack.Remove(panel);
+        stack.Add(panel);
+        ApplyStackHierarchy();
+    }
+
+    private void LeaveStack(PMR_BasePanel panel)
+    {
+        if (panel == null)
+            return;
+
+        List<PMR_BasePanel> stack = StackFor(panel.Category);
+        PruneStack(stack);
+        bool wasTop = TopOf(stack) == panel;
+        stack.Remove(panel);
+
+        if (wasTop && panel.Category == PMR_PanelCategory.Fullscreen)
+        {
+            PMR_BasePanel previous = TopOf(stack);
+            if (previous != null)
+                previous.InternalShow();
+        }
+
+        ApplyStackHierarchy();
+    }
+
+    private void ApplyStackHierarchy()
+    {
+        PruneStack(fullscreenStack);
+        PruneStack(popupStack);
+        PruneStack(floatingStack);
+
+        var byParent = new Dictionary<Transform, List<Transform>>();
+        AppendHierarchy(byParent, fullscreenStack);
+        AppendHierarchy(byParent, popupStack);
+        AppendHierarchy(byParent, floatingStack);
+
+        foreach (List<Transform> siblings in byParent.Values)
+        {
+            for (int i = 0; i < siblings.Count; i++)
+                siblings[i].SetAsLastSibling();
+        }
+    }
+
+    private static void AppendHierarchy(Dictionary<Transform, List<Transform>> byParent, List<PMR_BasePanel> stack)
+    {
+        for (int i = 0; i < stack.Count; i++)
+        {
+            PMR_BasePanel panel = stack[i];
+            if (panel == null)
+                continue;
+
+            Transform parent = panel.transform.parent;
+            if (parent == null)
+                continue;
+
+            if (!byParent.TryGetValue(parent, out List<Transform> siblings))
+            {
+                siblings = new List<Transform>();
+                byParent.Add(parent, siblings);
+            }
+
+            siblings.Add(panel.transform);
+        }
+    }
+
+    private List<PMR_BasePanel> StackFor(PMR_PanelCategory category)
+    {
+        switch (category)
+        {
+            case PMR_PanelCategory.Popup:
+                return popupStack;
+            case PMR_PanelCategory.Floating:
+                return floatingStack;
+            default:
+                return fullscreenStack;
+        }
+    }
+
+    private static PMR_BasePanel TopOf(List<PMR_BasePanel> stack)
+    {
+        for (int i = stack.Count - 1; i >= 0; i--)
+        {
+            if (stack[i] != null)
+                return stack[i];
+            stack.RemoveAt(i);
+        }
+
+        return null;
+    }
+
+    private static void PruneStack(List<PMR_BasePanel> stack)
+    {
+        for (int i = stack.Count - 1; i >= 0; i--)
+        {
+            if (stack[i] == null)
+                stack.RemoveAt(i);
+        }
+    }
+
     #endregion
 
     #region Public
 
     public void HideAllPanels()
     {
+        fullscreenStack.Clear();
+        popupStack.Clear();
+        floatingStack.Clear();
         List<string> panelIds = new List<string>(activePanels.Keys);
         for (int i = 0; i < panelIds.Count; i++)
         {
@@ -630,6 +699,7 @@ public class PMR_UISystem : PMR_BaseSystem
             var existingCg = existing.CanvasGroup;
             if (existingCg != null)
                 PMR_UIFadeUtility.SetVisible(existingCg);
+            EnterStack(existing, null);
             overlayCanvas.GetComponent<GraphicRaycaster>().enabled = true;
             overlayPanelIds.Add(panelId);
             onComplete?.Invoke();
@@ -641,7 +711,6 @@ public class PMR_UISystem : PMR_BaseSystem
 
         GameObject instance = Instantiate(panel.Prefab, root, false);
         instance.name = panel.Prefab.name;
-        if (panel.StretchToFit) StretchToRoot(instance.transform);
         PMR_BasePanel basePanel = instance.GetComponent<PMR_BasePanel>();
         if (basePanel == null)
         {
@@ -651,9 +720,10 @@ public class PMR_UISystem : PMR_BaseSystem
         }
 
         basePanel.SetPanelId(panelId);
+        basePanel.SetCategory(panel.Category);
         basePanel.OnInit();
         basePanel.InternalOpen(null);
-        UpdateModalMask(basePanel, true);
+        EnterStack(basePanel, null);
         var cg = basePanel.CanvasGroup;
         if (cg != null)
             PMR_UIFadeUtility.SetVisible(cg);
@@ -831,31 +901,6 @@ public class PMR_UISystem : PMR_BaseSystem
         {
             SceneManager.MoveGameObjectToScene(target, activeScene);
         }
-    }
-
-    private static void StretchToRoot(Transform target)
-    {
-        RectTransform rectTransform = target as RectTransform;
-        if (rectTransform == null)
-        {
-            return;
-        }
-
-        rectTransform.anchorMin = Vector2.zero;
-        rectTransform.anchorMax = Vector2.one;
-        rectTransform.offsetMin = Vector2.zero;
-        rectTransform.offsetMax = Vector2.zero;
-        rectTransform.localScale = Vector3.one;
-    }
-
-    private static void ApplySiblingIndex(Transform target, int siblingIndex)
-    {
-        if (target == null || siblingIndex < 0)
-        {
-            return;
-        }
-
-        target.SetSiblingIndex(Mathf.Min(siblingIndex, target.parent.childCount - 1));
     }
 
     #endregion

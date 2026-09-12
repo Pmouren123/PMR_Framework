@@ -118,7 +118,7 @@ Use events for notifications rather than as the authoritative state store. Name 
 For the PMR UI runtime:
 
 1. Derive the prefab controller from `PMR_BasePanel` and ensure it has a `CanvasGroup`.
-2. Give the panel a stable ID and set its `PMR_PanelLayer` and modal behavior.
+2. Give the panel a stable ID and set its category.
 3. Register the prefab in a `PMR_Panel` database and assign that database directly to the manager component used by the project.
 4. Open and close through `PMR_UI.Open(id, userData, animate)` / `PMR_UI.Close(id)` so lifecycle callbacks and instance ownership remain consistent.
 5. Treat `OnInit` as once per instantiated object, `OnOpen`/`OnShow` as repeatable, and `OnHide`/`OnClose` as repeatable.
