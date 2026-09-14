@@ -105,6 +105,20 @@ namespace PMR.Editor
             if (!string.Equals(oldStem, newStem, StringComparison.Ordinal))
                 ApplyStemDefaults(oldStem, newStem);
 
+            string stem = GetStem();
+            using (new EditorGUI.DisabledScope(true))
+            {
+                EditorGUILayout.TextField(
+                    PMR_Text.ModuleCreatorModuleId,
+                    PMR_ModuleJsonGenerator.BuildModuleId(stem));
+                EditorGUILayout.TextField(
+                    PMR_Text.ModuleCreatorRegistryId,
+                    PMR_ModuleJsonGenerator.BuildModuleId(stem));
+                EditorGUILayout.TextField(
+                    PMR_Text.ModuleCreatorScriptName,
+                    PMR_ModuleJsonGenerator.BuildModuleTypeName(stem));
+            }
+
             EditorGUILayout.Space(5f);
             EditorGUILayout.LabelField(PMR_Text.ModuleCreatorRootPath, itemTitleStyle);
             EditorGUILayout.BeginHorizontal();
@@ -124,8 +138,6 @@ namespace PMR.Editor
 
             DrawIndented(() =>
             {
-                options.ModuleId = EditorGUILayout.TextField(PMR_Text.ModuleCreatorModuleId, options.ModuleId);
-                options.RegistryId = EditorGUILayout.TextField(PMR_Text.ModuleCreatorRegistryId, options.RegistryId);
                 options.Version = EditorGUILayout.TextField(PMR_Text.ModuleCreatorVersion, options.Version);
             });
         }
@@ -248,8 +260,7 @@ namespace PMR.Editor
 
         private bool CanCreate()
         {
-            return !string.IsNullOrWhiteSpace(moduleStem) &&
-                   !string.IsNullOrWhiteSpace(options.ModuleId);
+            return !string.IsNullOrWhiteSpace(moduleStem);
         }
 
         private string GetStem()
@@ -264,8 +275,6 @@ namespace PMR.Editor
             PMR_ModuleJsonGenerator.ModuleCreationOptions next =
                 PMR_ModuleJsonGenerator.CreateDefaultOptions(newStem);
 
-            ReplaceDefault(ref options.ModuleId, previous.ModuleId, next.ModuleId);
-            ReplaceDefault(ref options.RegistryId, previous.RegistryId, next.RegistryId);
             ReplaceDefault(ref options.Summary, previous.Summary, next.Summary);
             ReplaceDefault(ref options.Version, previous.Version, next.Version);
 

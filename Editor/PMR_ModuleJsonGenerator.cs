@@ -13,8 +13,6 @@ namespace PMR.Editor
         [Serializable]
         public sealed class ModuleCreationOptions
         {
-            public string ModuleId;
-            public string RegistryId;
             public string Version;
             public string Summary;
             public string Description;
@@ -137,8 +135,8 @@ namespace PMR.Editor
             moduleName = NormalizeModuleName(moduleName);
             return new List<string>
             {
-                "Editor/PMR_" + moduleName + "Module.cs",
-                "Editor/PMR_" + moduleName + "ModuleEditor.cs",
+                "Editor/" + BuildModuleTypeName(moduleName) + ".cs",
+                "Editor/" + BuildModuleEditorTypeName(moduleName) + ".cs",
                 "PMR." + moduleName + "Module.json",
                 "README.md"
             };
@@ -265,24 +263,26 @@ namespace PMR.Editor
         public static string BuildModuleSource(string moduleName)
         {
             string stem = NormalizeModuleName(moduleName);
+            string typeName = BuildModuleTypeName(stem);
             // Generated module scripts must compile without a module-specific asmdef.
             // BaseModule is editor-assembly code and is therefore not available from
             // Unity's predefined assembly used by a bare Modules/<name>/Editor folder.
             return "using System;\n\nnamespace PMR.Editor\n{\n" +
                    "    /// <summary>Configuration and metadata for the " + stem + " module.</summary>\n" +
-                   "    [Serializable]\n    public sealed class PMR_" + stem + "Module\n" +
+                   "    [Serializable]\n    public sealed class " + typeName + "\n" +
                    "    {\n        // Add package-manager metadata fields here.\n    }\n}\n";
         }
 
         public static string BuildEditorSource(string moduleName)
         {
             string stem = NormalizeModuleName(moduleName);
+            string editorTypeName = BuildModuleEditorTypeName(stem);
             return "#if UNITY_EDITOR\nusing UnityEditor;\nusing UnityEngine;\n\nnamespace PMR.Editor\n{\n" +
                    "    /// <summary>Starter editor surface for the " + stem + " module.</summary>\n" +
-                   "    public sealed class PMR_" + stem + "ModuleEditor : EditorWindow\n    {\n" +
+                   "    public sealed class " + editorTypeName + " : EditorWindow\n    {\n" +
                    "        [MenuItem(\"PMR_Framework/Modules/" + stem + "\")]\n" +
                    "        private static void Open()\n        {\n" +
-                   "            GetWindow<PMR_" + stem + "ModuleEditor>(\"" + stem + "\");\n        }\n\n" +
+                   "            GetWindow<" + editorTypeName + ">(\"" + stem + "\");\n        }\n\n" +
                    "        private void OnGUI()\n        {\n" +
                    "            EditorGUILayout.HelpBox(\"Add module-specific editor controls here. Module metadata is stored in the adjacent JSON file.\", MessageType.Info);\n        }\n" +
                    "    }\n}\n#endif\n";
@@ -299,14 +299,15 @@ namespace PMR.Editor
         {
             string stem = NormalizeModuleName(moduleName);
             options = NormalizeOptions(stem, options);
+            string moduleId = BuildModuleId(stem);
             PMR_ModuleJsonDocument document = PMR_ModuleJsonDocument.Create(
-                options.ModuleId,
+                moduleId,
                 stem,
                 options.Version,
                 PMR_Framework.Version,
                 BuildCodeType(stem),
                 stem,
-                options.RegistryId);
+                moduleId);
             document.packageManager.summary = options.Summary;
             document.packageManager.description = string.IsNullOrWhiteSpace(options.Description)
                 ? "Generated PMR module scaffold."
@@ -317,19 +318,31 @@ namespace PMR.Editor
         public static ModuleCreationOptions CreateDefaultOptions(string moduleName)
         {
             string stem = NormalizeModuleName(moduleName);
-            string moduleId = "PMR." + stem;
             return new ModuleCreationOptions
             {
-                ModuleId = moduleId,
-                RegistryId = moduleId,
                 Version = "0.1.0",
                 Summary = stem + " PMR module"
             };
         }
 
+        public static string BuildModuleId(string moduleName)
+        {
+            return "PMR." + NormalizeModuleName(moduleName);
+        }
+
+        public static string BuildModuleTypeName(string moduleName)
+        {
+            return "PMR_" + NormalizeModuleName(moduleName) + "Module";
+        }
+
+        public static string BuildModuleEditorTypeName(string moduleName)
+        {
+            return "PMR_" + NormalizeModuleName(moduleName) + "ModuleEditor";
+        }
+
         private static string BuildCodeType(string moduleName)
         {
-            return "PMR.Editor.PMR_" + NormalizeModuleName(moduleName) + "Module";
+            return "PMR.Editor." + BuildModuleTypeName(moduleName);
         }
 
         public static string BuildDefaultModuleRootFolder(string moduleName)
@@ -379,8 +392,8 @@ namespace PMR.Editor
             options = NormalizeOptions(stem, options);
             return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                { "Editor/PMR_" + stem + "Module.cs", BuildModuleSource(stem) },
-                { "Editor/PMR_" + stem + "ModuleEditor.cs", BuildEditorSource(stem) },
+                { "Editor/" + BuildModuleTypeName(stem) + ".cs", BuildModuleSource(stem) },
+                { "Editor/" + BuildModuleEditorTypeName(stem) + ".cs", BuildEditorSource(stem) },
                 { "PMR." + stem + "Module.json", BuildModuleJsonWithOptions(stem, options) },
                 { "README.md", BuildModuleNotice(stem, moduleRootPath, options.Description) }
             };
@@ -425,8 +438,6 @@ namespace PMR.Editor
 
             return new ModuleCreationOptions
             {
-                ModuleId = ValueOrDefault(options.ModuleId, defaults.ModuleId),
-                RegistryId = ValueOrDefault(options.RegistryId, ValueOrDefault(options.ModuleId, defaults.RegistryId)),
                 Version = ValueOrDefault(options.Version, defaults.Version),
                 Summary = ValueOrDefault(options.Summary, defaults.Summary),
                 Description = Trim(options.Description)
