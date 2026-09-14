@@ -14,12 +14,14 @@ string responseJson = PMR_UIAI.Execute(requestJson);
 | --- | --- | --- |
 | `status` | none | Database path, readiness, validation issues |
 | `list` | none | Full `panels` array |
-| `get` | `panelId` | One `panel` |
-| `validate` | none | Missing Prefabs, empty IDs, duplicate IDs |
-| `upsert` | `panelId`; `prefabPath` for new entries | Created or updated `panel` |
-| `unregister` | `panelId` | Removes registry entry only |
+| `get` | `panelName` | One `panel` |
+| `validate` | none | Missing Prefabs, empty names, duplicate names |
+| `upsert` | `panelName`; `prefabPath` for new entries | Created or updated `panel` |
+| `unregister` | `panelName` | Removes registry entry only |
 
-Optional `upsert` fields are `panelName`, `prefabPath`, `category`, and `keepInstanceOnHide`. Boolean values are strings so omitted fields remain distinguishable from explicit false. Valid categories are `Fullscreen` / `全屏UI`, `Popup` / `弹窗UI`, and `Floating` / `悬浮窗`.
+Optional `upsert` fields are `prefabPath`, `category`, `editorGroup`, and `keepInstanceOnHide`. Boolean values are strings so omitted fields remain distinguishable from explicit false. Valid categories are `Fullscreen` / `全屏UI`, `Popup` / `弹窗UI`, and `Floating` / `悬浮窗`. `editorGroup` is editor-only organization; an empty string ungroups the panel. `list` also returns `groups`.
+
+Panels are identified only by name. A legacy `panelId` field is still accepted as a fallback for `panelName`.
 
 ## Examples
 
@@ -28,13 +30,13 @@ Optional `upsert` fields are `panelName`, `prefabPath`, `category`, and `keepIns
 ```
 
 ```json
-{"operation":"get","panelId":"SettingsPanel"}
+{"operation":"get","panelName":"SettingsPanel"}
 ```
 
 ```json
 {
   "operation": "upsert",
-  "panelId": "SettingsPanel",
+  "panelName": "SettingsPanel",
   "prefabPath": "Assets/Prefabs/PanelPrefabs/SettingsPanel.prefab",
   "category": "Popup",
   "keepInstanceOnHide": "true"
@@ -42,7 +44,7 @@ Optional `upsert` fields are `panelName`, `prefabPath`, `category`, and `keepIns
 ```
 
 ```json
-{"operation":"unregister","panelId":"SettingsPanel"}
+{"operation":"unregister","panelName":"SettingsPanel"}
 ```
 
 All responses contain `ok`, `operation`, and `message`. Successful responses may also contain `databasePath`, `panel`, `panels`, or `issues`. Treat `ok: false` as a failed operation even when the Unity invocation itself completed.

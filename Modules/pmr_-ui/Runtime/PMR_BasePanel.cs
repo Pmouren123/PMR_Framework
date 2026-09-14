@@ -8,7 +8,6 @@ namespace PMR
     public class PMR_BasePanel : MonoBehaviour
     {
         [Header("Panel")]
-        [SerializeField] private string panelId;
         [SerializeField] private string panelName;
         [SerializeField] private PMR_PanelCategory category = PMR_PanelCategory.Fullscreen;
 
@@ -23,7 +22,6 @@ namespace PMR
         [SerializeField, HideInInspector] private bool fadeMigratedToFader;
         [SerializeField, HideInInspector] private bool faderSlotMigrated;
 
-        public string PanelId => string.IsNullOrWhiteSpace(panelId) ? name : panelId;
         public string PanelName => string.IsNullOrWhiteSpace(panelName) ? name : panelName;
         public PMR_PanelCategory Category => category;
         public PMR_UIFader Fader => fader;
@@ -111,7 +109,6 @@ namespace PMR
             fadeMigratedToFader = true;
         }
 
-        public void SetPanelId(string value) => panelId = value;
         public void SetPanelName(string value) => panelName = value;
         public void SetCategory(PMR_PanelCategory value) => category = value;
         public void SetFader(PMR_UIFader value) => fader = value;

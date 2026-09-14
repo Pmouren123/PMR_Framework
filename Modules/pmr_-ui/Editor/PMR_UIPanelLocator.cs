@@ -3,9 +3,9 @@ using UnityEngine;
 
 public static class PMR_UIFrameWorkPanelLocator
 {
-    public static bool JumpToPanel(string panelId, GameObject prefab)
+    public static bool JumpToPanel(string panelName, GameObject prefab)
     {
-        GameObject sceneInstance = FindSceneInstance(panelId, prefab);
+        GameObject sceneInstance = FindSceneInstance(panelName, prefab);
         if (sceneInstance != null)
         {
             Selection.activeGameObject = sceneInstance;
@@ -25,7 +25,7 @@ public static class PMR_UIFrameWorkPanelLocator
         return false;
     }
 
-    public static GameObject FindSceneInstance(string panelId, GameObject prefab)
+    public static GameObject FindSceneInstance(string panelName, GameObject prefab)
     {
         PMR.PMR_BasePanel[] panels = Resources.FindObjectsOfTypeAll<PMR.PMR_BasePanel>();
         for (int i = 0; i < panels.Length; i++)
@@ -41,7 +41,7 @@ public static class PMR_UIFrameWorkPanelLocator
                 continue;
             }
 
-            if (string.Equals(panel.PanelId, panelId, System.StringComparison.Ordinal))
+            if (string.Equals(panel.PanelName, panelName, System.StringComparison.Ordinal))
             {
                 return panel.gameObject;
             }

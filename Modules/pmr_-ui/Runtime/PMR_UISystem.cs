@@ -12,7 +12,6 @@ public class PMR_UISystem : PMR_BaseSystem
     [SerializeField] private bool createCanvasIfMissing = true;
 
     private readonly Dictionary<string, PMR_PanelEntry> registeredPanels = new Dictionary<string, PMR_PanelEntry>();
-    private readonly Dictionary<string, string> registeredPanelNames = new Dictionary<string, string>();
     private readonly Dictionary<string, PMR_BasePanel> activePanels = new Dictionary<string, PMR_BasePanel>();
     private readonly List<PMR_BasePanel> fullscreenStack = new List<PMR_BasePanel>();
     private readonly List<PMR_BasePanel> popupStack = new List<PMR_BasePanel>();
@@ -25,12 +24,18 @@ public class PMR_UISystem : PMR_BaseSystem
     /// <summary>框架主 Canvas 引用</summary>
     private Canvas mainCanvas;
 
-    /// <summary>挂载在 Overlay Canvas 上的面板 ID 集合</summary>
-    private readonly HashSet<string> overlayPanelIds = new HashSet<string>();
+    /// <summary>挂载在 Overlay Canvas 上的面板名称集合</summary>
+    private readonly HashSet<string> overlayPanelNames = new HashSet<string>();
 
     public PMR_Panel PanelDatabase => panelDatabase;
     public int RegisteredPanelCount => registeredPanels.Count;
     public int RegisteredCount => registeredPanels.Count;
+
+    protected override void Awake()
+    {
+        RegisterSystem();
+        base.Awake();
+    }
 
     protected override void OnInitSystem()
     {
@@ -59,14 +64,13 @@ public class PMR_UISystem : PMR_BaseSystem
         fullscreenStack.Clear();
         popupStack.Clear();
         floatingStack.Clear();
-        overlayPanelIds.Clear();
+        overlayPanelNames.Clear();
 
         if (overlayCanvas != null)
             Destroy(overlayCanvas.gameObject);
         overlayCanvas = null;
 
         registeredPanels.Clear();
-        registeredPanelNames.Clear();
     }
 
     public void SetPanelDatabase(PMR_Panel database)
@@ -77,48 +81,29 @@ public class PMR_UISystem : PMR_BaseSystem
 
     public void RegisterPanel(PMR_PanelEntry panel)
     {
-        if (panel == null || string.IsNullOrWhiteSpace(panel.PanelId))
+        if (panel == null || string.IsNullOrWhiteSpace(panel.PanelName))
         {
-            Debug.LogWarning("[PMR_UISystem] 注册面板失败：面板 ID 为空。");
+            Debug.LogWarning("[PMR_UISystem] 注册面板失败：面板名称为空。");
             return;
         }
 
-        registeredPanels[panel.PanelId] = panel;
-        RegisterPanelName(panel.PanelName, panel.PanelId);
-        if (panel.Prefab != null)
+        if (registeredPanels.TryGetValue(panel.PanelName, out PMR_PanelEntry existing) && existing != panel)
         {
-            RegisterPanelName(panel.Prefab.name, panel.PanelId);
+            Debug.LogWarning($"[PMR_UISystem] 面板名称 '{panel.PanelName}' 重复，运行时将继续使用第一个注册项。");
+            return;
         }
+
+        registeredPanels[panel.PanelName] = panel;
     }
 
-    public List<string> GetRegisteredPanelIds()
+    public List<string> GetRegisteredPanelNames()
     {
         return new List<string>(registeredPanels.Keys);
     }
 
     public bool TryGetRegisteredPanel(string panelName, out PMR_PanelEntry panel)
     {
-        return TryResolvePanel(panelName, out _, out panel);
-    }
-
-    public bool ShowPanel(string panelName, Action onComplete = null)
-    {
-        return ShowPanelCore(panelName, null, null, true, onComplete);
-    }
-
-    public bool ShowPanel(string panelName, string sceneName, Action onComplete = null)
-    {
-        return ShowPanelCore(panelName, sceneName, null, true, onComplete);
-    }
-
-    public bool ShowPanel(string panelName, float fadeDuration)
-    {
-        return ShowPanel(panelName, fadeDuration, null);
-    }
-
-    public bool ShowPanel(string panelName, float fadeDuration, AnimationCurve fadeCurve)
-    {
-        return ShowPanelCore(panelName, null, null, true, Mathf.Max(0f, fadeDuration), fadeCurve, null);
+        return TryResolvePanel(panelName, out panel);
     }
 
     private bool ShowPanelCore(string panelName, string sceneName, object userData, bool animate, Action onComplete)
@@ -128,14 +113,15 @@ public class PMR_UISystem : PMR_BaseSystem
 
     private bool ShowPanelCore(string panelName, string sceneName, object userData, bool animate, float? durationOverride, AnimationCurve curveOverride, Action onComplete)
     {
-        if (!TryResolvePanel(panelName, out string panelId, out _))
+        if (!TryResolvePanel(panelName, out PMR_PanelEntry resolved) || resolved == null)
         {
             Debug.LogWarning($"[PMR_UISystem] 显示面板失败：面板 '{panelName}' 未注册。");
             return false;
         }
 
-        StopFade(panelId);
-        if (!ShowPanelInternal(panelId, sceneName, userData, out GameObject instance, out _))
+        string key = resolved.PanelName;
+        StopFade(key);
+        if (!ShowPanelInternal(key, sceneName, userData, out GameObject instance, out _))
         {
             return false;
         }
@@ -143,9 +129,9 @@ public class PMR_UISystem : PMR_BaseSystem
         PMR_BasePanel basePanel = instance.GetComponent<PMR_BasePanel>();
         if (basePanel == null)
         {
-            Debug.LogError($"[PMR_UISystem] 预制体 '{panelId}' 必须包含 PMR_BasePanel。", instance);
+            Debug.LogError($"[PMR_UISystem] 预制体 '{key}' 必须包含 PMR_BasePanel。", instance);
             Destroy(instance);
-            activePanels.Remove(panelId);
+            activePanels.Remove(key);
             return false;
         }
 
@@ -154,35 +140,26 @@ public class PMR_UISystem : PMR_BaseSystem
         return true;
     }
 
-    public bool HidePanel(string panelName, Action onComplete = null)
+    private bool HidePanel(string panelName, Action onComplete = null)
     {
         return HidePanelCore(panelName, true, null, null, onComplete);
     }
 
-    public bool HidePanel(string panelName, float fadeDuration)
-    {
-        return HidePanel(panelName, fadeDuration, null);
-    }
-
-    public bool HidePanel(string panelName, float fadeDuration, AnimationCurve fadeCurve)
-    {
-        return HidePanelCore(panelName, true, Mathf.Max(0f, fadeDuration), fadeCurve, null);
-    }
-
     private bool HidePanelCore(string panelName, bool animate, float? durationOverride, AnimationCurve curveOverride, Action onComplete)
     {
-        if (!TryResolvePanel(panelName, out string panelId, out _))
+        if (!TryResolvePanel(panelName, out PMR_PanelEntry resolved) || resolved == null)
         {
             return false;
         }
 
-        if (!activePanels.TryGetValue(panelId, out PMR_BasePanel panel) || panel == null)
+        string key = resolved.PanelName;
+        if (!activePanels.TryGetValue(key, out PMR_BasePanel panel) || panel == null)
         {
-            activePanels.Remove(panelId);
+            activePanels.Remove(key);
             return false;
         }
 
-        StopFade(panelId);
+        StopFade(key);
 
         PMR_BasePanel basePanel = panel;
         if (basePanel == null)
@@ -190,36 +167,19 @@ public class PMR_UISystem : PMR_BaseSystem
 
         HideWithFader(basePanel, animate, () =>
         {
-            HidePanelInternal(panelId);
+            HidePanelInternal(key);
             onComplete?.Invoke();
         }, durationOverride, curveOverride);
 
         return true;
     }
 
-    public bool ShowPanelWithFade(string panelName, Action onComplete = null)
-    {
-        return ShowPanel(panelName, onComplete);
-    }
-
-    public bool HidePanelWithFade(string panelName, Action onComplete = null)
-    {
-        return HidePanel(panelName, onComplete);
-    }
-
-    /// <summary>统一的 BasePanel 运行时入口。</summary>
-    public PMR_BasePanel OpenPanel(string panelName, object userData = null, bool animate = false)
+    public PMR_BasePanel Open(string panelName, object userData = null, bool animate = true)
     {
         if (!ShowPanelCore(panelName, null, userData, animate, null))
             return null;
 
-        return GetPanelInstance(panelName)?.GetComponent<PMR_BasePanel>();
-    }
-
-    // Short names are the primary instance API; the *Panel methods remain for compatibility.
-    public PMR_BasePanel Open(string panelName, object userData = null, bool animate = true)
-    {
-        return OpenPanel(panelName, userData, animate);
+        return Get(panelName);
     }
 
     public PMR_BasePanel Open(string panelName, float fadeDuration)
@@ -232,10 +192,10 @@ public class PMR_UISystem : PMR_BaseSystem
         if (!ShowPanelCore(panelName, null, null, true, Mathf.Max(0f, fadeDuration), fadeCurve, null))
             return null;
 
-        return GetPanel(panelName);
+        return Get(panelName);
     }
 
-    public void ClosePanel(string panelName, bool animate = false)
+    public void Close(string panelName, bool animate = true)
     {
         if (animate)
         {
@@ -243,16 +203,11 @@ public class PMR_UISystem : PMR_BaseSystem
             return;
         }
 
-        if (TryResolvePanel(panelName, out string panelId, out _))
+        if (TryResolvePanel(panelName, out PMR_PanelEntry resolved) && resolved != null)
         {
-            StopFade(panelId);
-            HidePanelInternal(panelId);
+            StopFade(resolved.PanelName);
+            HidePanelInternal(resolved.PanelName);
         }
-    }
-
-    public void Close(string panelName, bool animate = true)
-    {
-        ClosePanel(panelName, animate);
     }
 
     public void Close(string panelName, float fadeDuration)
@@ -265,35 +220,31 @@ public class PMR_UISystem : PMR_BaseSystem
         HidePanelCore(panelName, true, Mathf.Max(0f, fadeDuration), fadeCurve, null);
     }
 
-    public PMR_BasePanel GetPanel(string panelName)
+    public PMR_BasePanel Get(string panelName)
     {
         return GetPanelInstance(panelName)?.GetComponent<PMR_BasePanel>();
     }
 
-    public PMR_BasePanel Get(string panelName) => GetPanel(panelName);
-
-    public bool IsPanelOpen(string panelName) => IsPanelVisible(panelName);
-
-    public bool IsOpen(string panelName) => IsPanelOpen(panelName);
+    public bool IsOpen(string panelName) => IsPanelVisible(panelName);
 
     public int ActiveCount => activePanels.Count;
 
     #region Internal
 
-    private bool ShowPanelInternal(string panelId, string sceneName, object userData, out GameObject instance, out PMR_PanelEntry panel)
+    private bool ShowPanelInternal(string panelName, string sceneName, object userData, out GameObject instance, out PMR_PanelEntry panel)
     {
         instance = null;
         panel = null;
 
-        if (!registeredPanels.TryGetValue(panelId, out panel))
+        if (!registeredPanels.TryGetValue(panelName, out panel))
         {
-            Debug.LogWarning($"[PMR_UISystem] 显示面板失败：面板 '{panelId}' 未注册。");
+            Debug.LogWarning($"[PMR_UISystem] 显示面板失败：面板 '{panelName}' 未注册。");
             return false;
         }
 
         if (panel.Prefab == null)
         {
-            Debug.LogWarning($"[PMR_UISystem] 显示面板失败：面板 '{panelId}' 没有绑定预制体。");
+            Debug.LogWarning($"[PMR_UISystem] 显示面板失败：面板 '{panelName}' 没有绑定预制体。");
             return false;
         }
 
@@ -304,7 +255,7 @@ public class PMR_UISystem : PMR_BaseSystem
             return false;
         }
 
-        if (activePanels.TryGetValue(panelId, out PMR_BasePanel existing) && existing != null)
+        if (activePanels.TryGetValue(panelName, out PMR_BasePanel existing) && existing != null)
         {
             existing.InternalShow(false);
             EnterStack(existing, userData);
@@ -318,31 +269,31 @@ public class PMR_UISystem : PMR_BaseSystem
         if (basePanel == null)
         {
             Destroy(instance);
-            Debug.LogError($"[PMR_UISystem] 预制体 '{panelId}' 必须包含 PMR_BasePanel。", instance);
+            Debug.LogError($"[PMR_UISystem] 预制体 '{panelName}' 必须包含 PMR_BasePanel。", instance);
             return false;
         }
 
-        basePanel.SetPanelId(panelId);
+        basePanel.SetPanelName(panelName);
         basePanel.SetCategory(panel.Category);
         basePanel.OnInit();
         basePanel.InternalOpen(userData);
         EnterStack(basePanel, userData);
-        activePanels[panelId] = basePanel;
+        activePanels[panelName] = basePanel;
 
         return true;
     }
 
-    private bool HidePanelInternal(string panelId)
+    private bool HidePanelInternal(string panelName)
     {
-        if (!activePanels.TryGetValue(panelId, out PMR_BasePanel panel) || panel == null)
+        if (!activePanels.TryGetValue(panelName, out PMR_BasePanel panel) || panel == null)
             return false;
 
         LeaveStack(panel);
         GameObject instance = panel.gameObject;
 
-        bool isOverlayPanel = overlayPanelIds.Contains(panelId);
+        bool isOverlayPanel = overlayPanelNames.Contains(panelName);
 
-        if (registeredPanels.TryGetValue(panelId, out PMR_PanelEntry entry) && entry.KeepInstanceOnHide)
+        if (registeredPanels.TryGetValue(panelName, out PMR_PanelEntry entry) && entry.KeepInstanceOnHide)
         {
             panel.InternalHide();
             // 保持实例，仅隐藏；但需处理 overlay raycaster 清理
@@ -350,9 +301,9 @@ public class PMR_UISystem : PMR_BaseSystem
         else
         {
             panel.InternalClose();
-            activePanels.Remove(panelId);
+            activePanels.Remove(panelName);
             if (isOverlayPanel)
-                overlayPanelIds.Remove(panelId);
+                overlayPanelNames.Remove(panelName);
             Destroy(instance);
         }
 
@@ -371,9 +322,9 @@ public class PMR_UISystem : PMR_BaseSystem
         if (overlayCanvas == null) return;
 
         bool hasActiveOverlayPanel = false;
-        foreach (var panelId in overlayPanelIds)
+        foreach (var overlayName in overlayPanelNames)
         {
-            if (activePanels.TryGetValue(panelId, out PMR_BasePanel p) && p != null && p.gameObject.activeSelf)
+            if (activePanels.TryGetValue(overlayName, out PMR_BasePanel p) && p != null && p.gameObject.activeSelf)
             {
                 hasActiveOverlayPanel = true;
                 break;
@@ -388,9 +339,9 @@ public class PMR_UISystem : PMR_BaseSystem
         }
     }
 
-    private void StopFade(string panelId)
+    private void StopFade(string panelName)
     {
-        if (activePanels.TryGetValue(panelId, out PMR_BasePanel panel) && panel != null)
+        if (activePanels.TryGetValue(panelName, out PMR_BasePanel panel) && panel != null)
             panel.Fader?.Stop();
     }
 
@@ -541,36 +492,37 @@ public class PMR_UISystem : PMR_BaseSystem
         fullscreenStack.Clear();
         popupStack.Clear();
         floatingStack.Clear();
-        List<string> panelIds = new List<string>(activePanels.Keys);
-        for (int i = 0; i < panelIds.Count; i++)
+        List<string> names = new List<string>(activePanels.Keys);
+        for (int i = 0; i < names.Count; i++)
         {
-            HidePanel(panelIds[i]);
+            HidePanel(names[i]);
         }
     }
 
     public bool IsPanelVisible(string panelName)
     {
-        if (!TryResolvePanel(panelName, out string panelId, out _))
+        if (!TryResolvePanel(panelName, out PMR_PanelEntry resolved) || resolved == null)
         {
             return false;
         }
 
-        return activePanels.TryGetValue(panelId, out PMR_BasePanel instance) && instance != null && instance.gameObject.activeSelf;
+        return activePanels.TryGetValue(resolved.PanelName, out PMR_BasePanel instance) && instance != null && instance.gameObject.activeSelf;
     }
 
     public GameObject GetPanelInstance(string panelName)
     {
-        if (!TryResolvePanel(panelName, out string panelId, out _))
+        if (!TryResolvePanel(panelName, out PMR_PanelEntry resolved) || resolved == null)
         {
             return null;
         }
 
-        if (activePanels.TryGetValue(panelId, out PMR_BasePanel instance) && instance != null)
+        string key = resolved.PanelName;
+        if (activePanels.TryGetValue(key, out PMR_BasePanel instance) && instance != null)
             return instance.gameObject;
 
         // 清理已销毁的失效引用
-        activePanels.Remove(panelId);
-        overlayPanelIds.Remove(panelId);
+        activePanels.Remove(key);
+        overlayPanelNames.Remove(key);
         return null;
     }
 
@@ -605,33 +557,34 @@ public class PMR_UISystem : PMR_BaseSystem
     /// <summary>在独立 Overlay Canvas 上显示面板</summary>
     public bool ShowPanelOverlay(string panelName, Action onComplete = null)
     {
-        if (!TryResolvePanel(panelName, out string panelId, out PMR_PanelEntry panel))
+        if (!TryResolvePanel(panelName, out PMR_PanelEntry panel) || panel == null)
         {
             Debug.LogWarning($"[PMR_UISystem] ShowPanelOverlay失败：面板 '{panelName}' 未注册。");
             return false;
         }
 
+        string key = panel.PanelName;
         if (panel.Prefab == null)
         {
-            Debug.LogWarning($"[PMR_UISystem] ShowPanelOverlay失败：面板 '{panelId}' 没有绑定预制体。");
+            Debug.LogWarning($"[PMR_UISystem] ShowPanelOverlay失败：面板 '{key}' 没有绑定预制体。");
             return false;
         }
 
-        StopFade(panelId);
+        StopFade(key);
 
         // 清理 activePanels 中已被外部销毁的失效引用
-        if (activePanels.TryGetValue(panelId, out PMR_BasePanel staleExisting) && staleExisting == null)
+        if (activePanels.TryGetValue(key, out PMR_BasePanel staleExisting) && staleExisting == null)
         {
-            activePanels.Remove(panelId);
-            overlayPanelIds.Remove(panelId);
+            activePanels.Remove(key);
+            overlayPanelNames.Remove(key);
         }
 
-        if (activePanels.TryGetValue(panelId, out PMR_BasePanel existing) && existing != null)
+        if (activePanels.TryGetValue(key, out PMR_BasePanel existing) && existing != null)
         {
             existing.InternalShow(false);
             EnterStack(existing, null);
             overlayCanvas.GetComponent<GraphicRaycaster>().enabled = true;
-            overlayPanelIds.Add(panelId);
+            overlayPanelNames.Add(key);
             ShowWithFader(existing, true, onComplete);
             return true;
         }
@@ -645,19 +598,19 @@ public class PMR_UISystem : PMR_BaseSystem
         if (basePanel == null)
         {
             Destroy(instance);
-            Debug.LogError($"[PMR_UISystem] 预制体 '{panelId}' 必须包含 PMR_BasePanel。", instance);
+            Debug.LogError($"[PMR_UISystem] 预制体 '{key}' 必须包含 PMR_BasePanel。", instance);
             return false;
         }
 
-        basePanel.SetPanelId(panelId);
+        basePanel.SetPanelName(key);
         basePanel.SetCategory(panel.Category);
         basePanel.OnInit();
         basePanel.InternalOpen(null);
         EnterStack(basePanel, null);
         canvas.GetComponent<GraphicRaycaster>().enabled = true;
 
-        activePanels[panelId] = basePanel;
-        overlayPanelIds.Add(panelId);
+        activePanels[key] = basePanel;
+        overlayPanelNames.Add(key);
         ShowWithFader(basePanel, true, onComplete);
         return true;
     }
@@ -669,7 +622,6 @@ public class PMR_UISystem : PMR_BaseSystem
     private void RebuildRegistry()
     {
         registeredPanels.Clear();
-        registeredPanelNames.Clear();
 
         if (panelDatabase == null)
         {
@@ -683,9 +635,8 @@ public class PMR_UISystem : PMR_BaseSystem
         }
     }
 
-    private bool TryResolvePanel(string panelName, out string panelId, out PMR_PanelEntry panel)
+    private bool TryResolvePanel(string panelName, out PMR_PanelEntry panel)
     {
-        panelId = null;
         panel = null;
 
         if (string.IsNullOrWhiteSpace(panelName))
@@ -693,34 +644,7 @@ public class PMR_UISystem : PMR_BaseSystem
             return false;
         }
 
-        if (registeredPanelNames.TryGetValue(panelName, out panelId) && registeredPanels.TryGetValue(panelId, out panel))
-        {
-            return true;
-        }
-
-        if (registeredPanels.TryGetValue(panelName, out panel))
-        {
-            panelId = panel.PanelId;
-            return true;
-        }
-
-        return false;
-    }
-
-    private void RegisterPanelName(string panelName, string panelId)
-    {
-        if (string.IsNullOrWhiteSpace(panelName) || string.IsNullOrWhiteSpace(panelId))
-        {
-            return;
-        }
-
-        if (registeredPanelNames.TryGetValue(panelName, out string existingPanelId) && existingPanelId != panelId)
-        {
-            Debug.LogWarning($"[PMR_UISystem] 面板名称 '{panelName}' 重复，运行时将继续使用第一个注册项 '{existingPanelId}'。");
-            return;
-        }
-
-        registeredPanelNames[panelName] = panelId;
+        return registeredPanels.TryGetValue(panelName, out panel);
     }
 
     #endregion
@@ -729,6 +653,9 @@ public class PMR_UISystem : PMR_BaseSystem
 
     private RectTransform ResolveRoot(string sceneName = null)
     {
+        if (mainCanvas == null)
+            mainCanvas = FindActiveSceneCanvas();
+
         if (mainCanvas != null)
         {
             if (!string.IsNullOrEmpty(sceneName))
@@ -828,24 +755,6 @@ public class PMR_UISystem : PMR_BaseSystem
             SceneManager.MoveGameObjectToScene(target, activeScene);
         }
     }
-
-    #endregion
-
-    #region Static API
-
-    private static PMR_UISystem Instance => PMR_Framework.GetSystem<PMR_UISystem>();
-
-    /// <summary>显示面板</summary>
-    public static void Show(string panelName) => Instance?.ShowPanel(panelName);
-
-    /// <summary>在指定场景显示面板</summary>
-    public static void Show(string panelName, string sceneName) => Instance?.ShowPanel(panelName, sceneName);
-
-    /// <summary>隐藏面板</summary>
-    public static void Hide(string panelName) => Instance?.HidePanel(panelName);
-
-    /// <summary>面板是否可见</summary>
-    public static bool IsVisible(string panelName) => Instance != null && Instance.IsPanelVisible(panelName);
 
     #endregion
 }

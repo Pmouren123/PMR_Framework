@@ -5,8 +5,6 @@ using UnityEngine;
 
 public static class PMR_UIMenu
 {
-    private const string PanelIdPrefix = "";
-
     [MenuItem(PMR_UIEditorPaths.GameObjectMenuRoot + "/注册面板", false, -100)]
     private static void RegisterPanel(MenuCommand command)
     {
@@ -56,8 +54,8 @@ public static class PMR_UIMenu
             return;
         }
 
-        string panelId = basePanel.PanelId;
-        ApplyPanelIdentity(basePanel, panelId, target.name, basePanel.Category);
+        string panelName = string.IsNullOrWhiteSpace(basePanel.PanelName) ? target.name : basePanel.PanelName;
+        ApplyPanelIdentity(basePanel, panelName, basePanel.Category);
 
         GameObject prefab = ResolvePrefab(target, out string createdPrefabPath);
         if (prefab == null)
@@ -66,30 +64,44 @@ public static class PMR_UIMenu
             return;
         }
 
-        if (TryGetRegisteredPanelIdByPrefab(database, prefab, out string registeredPanelId) && !string.IsNullOrWhiteSpace(registeredPanelId))
+        if (TryGetRegisteredPanelByPrefab(database, prefab, out PMR_PanelEntry existing) && existing != null)
         {
-            panelId = registeredPanelId;
+            panelName = existing.PanelName;
         }
         else
         {
-            panelId = GenerateNextPanelId(database);
+            panelName = target.name;
         }
 
-        ApplyPanelIdentity(basePanel, panelId, target.name, basePanel.Category);
+        ApplyPanelIdentity(basePanel, panelName, basePanel.Category);
 
         try
         {
-            ApplyPanelIdentity(prefab.GetComponent<PMR.PMR_BasePanel>(), panelId, target.name, basePanel.Category);
+            ApplyPanelIdentity(prefab.GetComponent<PMR.PMR_BasePanel>(), panelName, basePanel.Category);
 
-            WarnIfPanelNameConflict(database, target.name, prefab);
+            if (!WarnIfPanelNameConflict(database, panelName, prefab))
+            {
+                RollbackCreatedPrefab(createdPrefabPath, database, panelName);
+                return;
+            }
+
+            if (!PMR_UIEditorDialog.TryAskPanelGroup(database.EditorGroups, out string editorGroup))
+            {
+                RollbackCreatedPrefab(createdPrefabPath, database, panelName);
+                return;
+            }
 
             Undo.RecordObject(database, "Register Panel");
-            if (!database.RegisterOrUpdate(new PMR_PanelEntry(panelId, target.name, prefab, basePanel.Category)))
+            if (!database.RegisterOrUpdate(new PMR_PanelEntry(panelName, prefab, basePanel.Category)))
             {
-                RollbackCreatedPrefab(createdPrefabPath, database, panelId);
+                RollbackCreatedPrefab(createdPrefabPath, database, panelName);
                 Debug.LogError($"[PMR_UI] Register panel failed: {target.name}");
                 return;
             }
+
+            if (database.TryGetPanel(panelName, out PMR_PanelEntry registered))
+                registered.SetEditorGroup(editorGroup);
+            database.EnsureEditorGroup(editorGroup);
 
             EditorUtility.SetDirty(database);
             AssetDatabase.SaveAssets();
@@ -97,14 +109,14 @@ public static class PMR_UIMenu
         }
         catch (Exception exception)
         {
-            RollbackCreatedPrefab(createdPrefabPath, database, panelId);
+            RollbackCreatedPrefab(createdPrefabPath, database, panelName);
             Debug.LogException(exception);
             return;
         }
 
         Selection.activeGameObject = target;
         EditorGUIUtility.PingObject(database);
-        Debug.Log($"[PMR_UI] 已注册面板 '{panelId}' -> {AssetDatabase.GetAssetPath(prefab)}");
+        Debug.Log($"[PMR_UI] 已注册面板 '{panelName}' -> {AssetDatabase.GetAssetPath(prefab)}");
     }
 
     [MenuItem(PMR_UIEditorPaths.GameObjectMenuRoot + "/注册面板", true)]
@@ -113,14 +125,13 @@ public static class PMR_UIMenu
         return Selection.activeGameObject != null;
     }
 
-    private static void ApplyPanelIdentity(PMR.PMR_BasePanel panel, string panelId, string panelName, PMR.PMR_PanelCategory category)
+    private static void ApplyPanelIdentity(PMR.PMR_BasePanel panel, string panelName, PMR.PMR_PanelCategory category)
     {
         if (panel == null)
         {
             return;
         }
 
-        panel.SetPanelId(panelId);
         panel.SetPanelName(panelName);
         panel.SetCategory(category);
         EditorUtility.SetDirty(panel);
@@ -136,9 +147,9 @@ public static class PMR_UIMenu
         return Selection.activeGameObject;
     }
 
-    private static bool TryGetRegisteredPanelIdByPrefab(PMR_Panel database, GameObject prefab, out string panelId)
+    private static bool TryGetRegisteredPanelByPrefab(PMR_Panel database, GameObject prefab, out PMR_PanelEntry panel)
     {
-        panelId = null;
+        panel = null;
 
         if (database == null || prefab == null)
         {
@@ -147,10 +158,10 @@ public static class PMR_UIMenu
 
         for (int i = 0; i < database.Panels.Count; i++)
         {
-            PMR_PanelEntry panel = database.Panels[i];
-            if (panel != null && panel.Prefab == prefab)
+            PMR_PanelEntry entry = database.Panels[i];
+            if (entry != null && entry.Prefab == prefab)
             {
-                panelId = panel.PanelId;
+                panel = entry;
                 return true;
             }
         }
@@ -158,14 +169,12 @@ public static class PMR_UIMenu
         return false;
     }
 
-    private static void WarnIfPanelNameConflict(PMR_Panel database, string panelName, GameObject currentPrefab)
+    private static bool WarnIfPanelNameConflict(PMR_Panel database, string panelName, GameObject currentPrefab)
     {
         if (database == null || string.IsNullOrWhiteSpace(panelName))
         {
-            return;
+            return true;
         }
-
-        string conflictPanelIds = string.Empty;
 
         for (int i = 0; i < database.Panels.Count; i++)
         {
@@ -180,36 +189,13 @@ public static class PMR_UIMenu
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(conflictPanelIds))
-            {
-                conflictPanelIds += ", ";
-            }
-
-            conflictPanelIds += panel.PanelId;
+            string message = $"面板名称 '{panelName}' 已经被其他 Prefab 注册，不能重复使用。";
+            Debug.LogWarning($"[PMR_UI] {message}");
+            EditorUtility.DisplayDialog("面板名称冲突", message, "知道了");
+            return false;
         }
 
-        if (string.IsNullOrWhiteSpace(conflictPanelIds))
-        {
-            return;
-        }
-
-        string message = $"面板名称 '{panelName}' 已经被注册过，冲突面板 ID：{conflictPanelIds}";
-        Debug.LogWarning($"[PMR_UI] {message}");
-        EditorUtility.DisplayDialog("面板名称冲突", message, "知道了");
-    }
-
-    private static string GenerateNextPanelId(PMR_Panel database)
-    {
-        int index = 1;
-        string panelId = $"{PanelIdPrefix}{index}";
-
-        while (database.TryGetPanel(panelId, out _))
-        {
-            index++;
-            panelId = $"{PanelIdPrefix}{index}";
-        }
-
-        return panelId;
+        return true;
     }
 
     private static PMR_Panel EnsureDatabase()
@@ -255,16 +241,16 @@ public static class PMR_UIMenu
         return prefab;
     }
 
-    private static void RollbackCreatedPrefab(string createdPrefabPath, PMR_Panel database, string panelId)
+    private static void RollbackCreatedPrefab(string createdPrefabPath, PMR_Panel database, string panelName)
     {
         if (string.IsNullOrWhiteSpace(createdPrefabPath))
         {
             return;
         }
 
-        if (database != null && !string.IsNullOrWhiteSpace(panelId))
+        if (database != null && !string.IsNullOrWhiteSpace(panelName))
         {
-            database.Remove(panelId);
+            database.Remove(panelName);
             EditorUtility.SetDirty(database);
         }
 

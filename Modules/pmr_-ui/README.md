@@ -44,7 +44,7 @@ public sealed class InventoryPanel : PMR_BasePanel
 
 `GameObject > PMR_Framework > UIPanel工具 > 注册面板`
 
-工具会创建或更新 Panel Database，并保存面板的 ID、名称和 Prefab。
+工具会创建或更新 Panel Database，并保存面板名称和 Prefab。
 
 ### 4. 在代码中使用
 
@@ -62,11 +62,11 @@ PMR_UI.Close("InventoryPanel");
 ### 打开面板
 
 ```csharp
-PMR_UI.Open("PanelId");                         // 按淡入淡出器设置显示（未启用则普通开启）
-PMR_UI.Open("PanelId", userData);               // 同时传入数据
-PMR_UI.Open("PanelId", null, false);            // 本次强制普通开启
-PMR_UI.Open("PanelId", 0.2f);                   // 本次淡入使用 0.2 秒
-PMR_UI.Open("PanelId", 0.2f,
+PMR_UI.Open("LoginPanel");                      // 按淡入淡出器设置显示（未启用则普通开启）
+PMR_UI.Open("LoginPanel", userData);            // 同时传入数据
+PMR_UI.Open("LoginPanel", null, false);         // 本次强制普通开启
+PMR_UI.Open("LoginPanel", 0.2f);                // 本次淡入使用 0.2 秒
+PMR_UI.Open("LoginPanel", 0.2f,
     UnityEngine.AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)); // 本次淡入使用指定曲线
 ```
 
@@ -76,21 +76,21 @@ PMR_UI.Open("PanelId", 0.2f,
 ### 关闭面板
 
 ```csharp
-PMR_UI.Close("PanelId");                        // 按淡入淡出器设置关闭（未启用则普通关闭）
-PMR_UI.Close("PanelId", false);                 // 本次强制普通关闭
-PMR_UI.Close("PanelId", 0.2f);                  // 本次淡出使用 0.2 秒
-PMR_UI.Close("PanelId", 0.2f,
+PMR_UI.Close("LoginPanel");                     // 按淡入淡出器设置关闭（未启用则普通关闭）
+PMR_UI.Close("LoginPanel", false);              // 本次强制普通关闭
+PMR_UI.Close("LoginPanel", 0.2f);               // 本次淡出使用 0.2 秒
+PMR_UI.Close("LoginPanel", 0.2f,
     UnityEngine.AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)); // 本次淡出使用指定曲线
 ```
 
 ### 查询面板
 
 ```csharp
-PMR_BasePanel panel = PMR_UI.Get("PanelId");
-bool isOpen = PMR_UI.IsOpen("PanelId");
+PMR_BasePanel panel = PMR_UI.Get("LoginPanel");
+bool isOpen = PMR_UI.IsOpen("LoginPanel");
 ```
 
-找不到面板时，`Get` 返回 `null`，`IsOpen` 返回 `false`。调用 API 时可以使用 Panel ID、Panel Name 或 Prefab 名称；建议业务代码固定使用 Panel ID。
+找不到面板时，`Get` 返回 `null`，`IsOpen` 返回 `false`。业务代码只用面板名称打开、关闭和查询面板。
 
 ### 面板生命周期
 
@@ -111,8 +111,7 @@ bool isOpen = PMR_UI.IsOpen("PanelId");
 
 在 `PMR_BasePanel` Inspector 中可以设置：
 
-- Panel ID：面板的唯一 ID。
-- Panel Name：面板显示名称，空则使用物体名。
+- Panel Name：面板唯一名称，也是 `PMR_UI.Open` / `Close` 的查找键；空则使用物体名。
 - Category：面板分类，只能是「全屏UI」、「弹窗UI」或「悬浮窗」。
 - Fader：淡入淡出器挂槽。留空则普通开启/关闭；可指定本物体或其他物体上的 `PMR_UIFader`。
 
@@ -196,6 +195,6 @@ sorting.ForceApply();                      // 重新应用当前物体的设置
 ## 编辑器工具
 
 - `PMR_Framework/UI/UIKit`：根据 Prefab 创建面板脚本。
-- `PMR_Framework/UI/UI面板配置`：查看和编辑 Panel Database。
+- `PMR_Framework/UI/UI面板配置`：查看和编辑 Panel Database。可创建分组整理面板；分组只在编辑器中使用，运行时按面板名称打开。
 - `PMR_Framework/UI/UI排序工具`：调整面板层级和排序。
 - `GameObject/PMR_Framework/UIPanel工具/查看已注册面板`：快速查看已注册面板。

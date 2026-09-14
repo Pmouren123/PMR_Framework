@@ -23,5 +23,5 @@ Read [references/api.md](references/api.md) for request fields, operations, and 
 - `unregister` removes only the registry entry. It never deletes a Prefab or scene object.
 - Mutations use Unity Undo and save the database asset.
 - A new panel requires an existing `prefabPath`; resolve the exact asset path before calling `upsert`.
-- Preserve panel IDs unless the user explicitly requests identity changes. Renaming an ID is an unregister plus upsert and can break callers.
+- Preserve panel names unless the user explicitly requests identity changes. Renaming a panel is an unregister plus upsert and can break callers.
 - Do not mutate while Unity is compiling, entering Play Mode, or reloading assemblies.

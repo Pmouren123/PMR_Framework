@@ -10,10 +10,11 @@ public static class PMR_UIAI
     private sealed class Request
     {
         public string operation;
-        public string panelId;
         public string panelName;
+        public string panelId;
         public string prefabPath;
         public string category;
+        public string editorGroup;
         public string keepInstanceOnHide;
     }
 
@@ -26,16 +27,17 @@ public static class PMR_UIAI
         public string databasePath;
         public PanelData panel;
         public List<PanelData> panels;
+        public List<string> groups;
         public List<string> issues;
     }
 
     [Serializable]
     private sealed class PanelData
     {
-        public string panelId;
         public string panelName;
         public string prefabPath;
         public string category;
+        public string editorGroup;
         public bool keepInstanceOnHide;
     }
 
@@ -87,6 +89,7 @@ public static class PMR_UIAI
         operation = operation,
         message = "ready",
         databasePath = AssetDatabase.GetAssetPath(database),
+        groups = CopyGroups(database),
         issues = CollectIssues(database)
     });
 
@@ -96,15 +99,17 @@ public static class PMR_UIAI
         result.panels = new List<PanelData>();
         foreach (PMR_PanelEntry entry in database.Panels)
             if (entry != null) result.panels.Add(ToData(entry));
+        result.groups = CopyGroups(database);
         result.message = result.panels.Count + " panel(s)";
         return Serialize(result);
     }
 
     private static string Get(PMR_Panel database, Request request, string operation)
     {
-        if (string.IsNullOrWhiteSpace(request.panelId)) return Error(operation, "panelId is required");
-        if (!database.TryGetPanel(request.panelId, out PMR_PanelEntry entry))
-            return Error(operation, "Panel was not found: " + request.panelId);
+        string panelName = ResolvePanelName(request);
+        if (string.IsNullOrWhiteSpace(panelName)) return Error(operation, "panelName is required");
+        if (!database.TryGetPanel(panelName, out PMR_PanelEntry entry))
+            return Error(operation, "Panel was not found: " + panelName);
         var result = BaseResponse(database, operation);
         result.panel = ToData(entry);
         result.message = "found";
@@ -121,8 +126,9 @@ public static class PMR_UIAI
 
     private static string Upsert(PMR_Panel database, Request request, string operation)
     {
-        if (string.IsNullOrWhiteSpace(request.panelId)) return Error(operation, "panelId is required");
-        bool exists = database.TryGetPanel(request.panelId, out PMR_PanelEntry existing);
+        string panelName = ResolvePanelName(request);
+        if (string.IsNullOrWhiteSpace(panelName)) return Error(operation, "panelName is required");
+        bool exists = database.TryGetPanel(panelName, out PMR_PanelEntry existing);
         GameObject prefab = existing?.Prefab;
         if (!string.IsNullOrWhiteSpace(request.prefabPath))
         {
@@ -134,24 +140,25 @@ public static class PMR_UIAI
         Undo.RecordObject(database, "AI Upsert PMR Panel");
         if (!exists)
         {
-            string name = string.IsNullOrWhiteSpace(request.panelName) ? prefab.name : request.panelName;
             PMR.PMR_PanelCategory createdCategory = PMR.PMR_PanelCategory.Fullscreen;
             if (!string.IsNullOrWhiteSpace(request.category) && !PMR.PMR_PanelCategoryUtil.TryParse(request.category, out createdCategory))
                 throw new ArgumentException("Invalid category: " + request.category);
-            database.RegisterOrUpdate(new PMR_PanelEntry(request.panelId, name, prefab, createdCategory));
+            database.RegisterOrUpdate(new PMR_PanelEntry(panelName, prefab, createdCategory));
         }
 
         var serialized = new SerializedObject(database);
-        SerializedProperty item = FindEntry(serialized.FindProperty("panels"), request.panelId);
-        if (item == null) return Error(operation, "Could not serialize panel: " + request.panelId);
-        SetString(item, "panelName", request.panelName);
+        SerializedProperty item = FindEntry(serialized.FindProperty("panels"), panelName);
+        if (item == null) return Error(operation, "Could not serialize panel: " + panelName);
+        if (!string.IsNullOrWhiteSpace(request.panelName))
+            SetString(item, "panelName", request.panelName);
         if (!string.IsNullOrWhiteSpace(request.prefabPath)) item.FindPropertyRelative("prefab").objectReferenceValue = prefab;
         SetCategory(item, request.category);
+        SetEditorGroup(serialized, item, request.editorGroup);
         SetBool(item, "keepInstanceOnHide", request.keepInstanceOnHide);
         serialized.ApplyModifiedProperties();
         EditorUtility.SetDirty(database);
         AssetDatabase.SaveAssets();
-        database.TryGetPanel(request.panelId, out PMR_PanelEntry updated);
+        database.TryGetPanel(panelName, out PMR_PanelEntry updated);
         var result = BaseResponse(database, operation);
         result.panel = ToData(updated);
         result.message = exists ? "updated" : "created";
@@ -160,10 +167,11 @@ public static class PMR_UIAI
 
     private static string Unregister(PMR_Panel database, Request request, string operation)
     {
-        if (string.IsNullOrWhiteSpace(request.panelId)) return Error(operation, "panelId is required");
-        if (!database.TryGetPanel(request.panelId, out _)) return Error(operation, "Panel was not found: " + request.panelId);
+        string panelName = ResolvePanelName(request);
+        if (string.IsNullOrWhiteSpace(panelName)) return Error(operation, "panelName is required");
+        if (!database.TryGetPanel(panelName, out _)) return Error(operation, "Panel was not found: " + panelName);
         Undo.RecordObject(database, "AI Unregister PMR Panel");
-        database.Remove(request.panelId);
+        database.Remove(panelName);
         EditorUtility.SetDirty(database);
         AssetDatabase.SaveAssets();
         var result = BaseResponse(database, operation);
@@ -174,25 +182,34 @@ public static class PMR_UIAI
     private static List<string> CollectIssues(PMR_Panel database)
     {
         var issues = new List<string>();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (PMR_PanelEntry entry in database.Panels)
         {
             if (entry == null) { issues.Add("null panel entry"); continue; }
-            if (string.IsNullOrWhiteSpace(entry.PanelId)) issues.Add("panel with empty ID");
-            else if (!ids.Add(entry.PanelId)) issues.Add("duplicate panel ID: " + entry.PanelId);
-            if (entry.Prefab == null) issues.Add("missing prefab: " + entry.PanelId);
+            if (string.IsNullOrWhiteSpace(entry.PanelName)) issues.Add("panel with empty name");
+            else if (!names.Add(entry.PanelName)) issues.Add("duplicate panel name: " + entry.PanelName);
+            if (entry.Prefab == null) issues.Add("missing prefab: " + entry.PanelName);
             else if (entry.Prefab.GetComponent<PMR.PMR_BasePanel>() == null)
-                issues.Add("prefab missing PMR_BasePanel: " + entry.PanelId);
+                issues.Add("prefab missing PMR_BasePanel: " + entry.PanelName);
         }
         return issues;
     }
 
-    private static SerializedProperty FindEntry(SerializedProperty panels, string id)
+    private static string ResolvePanelName(Request request)
+    {
+        if (request == null)
+            return null;
+        if (!string.IsNullOrWhiteSpace(request.panelName))
+            return request.panelName;
+        return request.panelId;
+    }
+
+    private static SerializedProperty FindEntry(SerializedProperty panels, string panelName)
     {
         for (int i = 0; i < panels.arraySize; i++)
         {
             SerializedProperty item = panels.GetArrayElementAtIndex(i);
-            if (item.FindPropertyRelative("panelId").stringValue == id) return item;
+            if (item.FindPropertyRelative("panelName").stringValue == panelName) return item;
         }
         return null;
     }
@@ -211,12 +228,48 @@ public static class PMR_UIAI
         item.FindPropertyRelative("category").enumValueIndex = (int)parsed;
     }
 
+    private static void SetEditorGroup(SerializedObject serialized, SerializedProperty item, string editorGroup)
+    {
+        if (editorGroup == null)
+            return;
+
+        item.FindPropertyRelative("editorGroup").stringValue = editorGroup;
+        if (string.IsNullOrWhiteSpace(editorGroup))
+            return;
+
+        SerializedProperty groups = serialized.FindProperty("editorGroups");
+        if (groups == null)
+            return;
+
+        for (int i = 0; i < groups.arraySize; i++)
+        {
+            if (string.Equals(groups.GetArrayElementAtIndex(i).stringValue, editorGroup, StringComparison.Ordinal))
+                return;
+        }
+
+        groups.arraySize++;
+        groups.GetArrayElementAtIndex(groups.arraySize - 1).stringValue = editorGroup;
+    }
+
+    private static List<string> CopyGroups(PMR_Panel database)
+    {
+        var groups = new List<string>();
+        IReadOnlyList<string> source = database.EditorGroups;
+        for (int i = 0; i < source.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(source[i]))
+                groups.Add(source[i]);
+        }
+
+        return groups;
+    }
+
     private static PanelData ToData(PMR_PanelEntry entry) => new PanelData
     {
-        panelId = entry.PanelId,
         panelName = entry.PanelName,
         prefabPath = entry.Prefab == null ? null : AssetDatabase.GetAssetPath(entry.Prefab),
         category = entry.Category.ToString(),
+        editorGroup = entry.EditorGroup,
         keepInstanceOnHide = entry.KeepInstanceOnHide
     };
 
