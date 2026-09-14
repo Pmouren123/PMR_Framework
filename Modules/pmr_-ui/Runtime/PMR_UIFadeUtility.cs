@@ -45,7 +45,7 @@ public static class PMR_UIFadeUtility
 
             elapsed += Time.unscaledDeltaTime;
             float progress = Mathf.Clamp01(elapsed / duration);
-            float t = curve != null ? curve.Evaluate(progress) : progress;
+            float t = curve != null && curve.length > 0 ? curve.Evaluate(progress) : progress;
             canvasGroup.alpha = Mathf.Lerp(startAlpha, targetAlpha, t);
             yield return null;
         }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using PMR;
 using UnityEngine;
@@ -18,8 +17,7 @@ public class PMR_UISystem : PMR_BaseSystem
     private readonly List<PMR_BasePanel> fullscreenStack = new List<PMR_BasePanel>();
     private readonly List<PMR_BasePanel> popupStack = new List<PMR_BasePanel>();
     private readonly List<PMR_BasePanel> floatingStack = new List<PMR_BasePanel>();
-    private readonly Dictionary<string, Coroutine> fadeRoutines = new Dictionary<string, Coroutine>();
-    private readonly Dictionary<string, int> fadeTokens = new Dictionary<string, int>();
+
 
     /// <summary>独立 Overlay Canvas，不受场景 Canvas 缩放影响</summary>
     private Canvas overlayCanvas;
@@ -47,19 +45,12 @@ public class PMR_UISystem : PMR_BaseSystem
 
     protected override void OnDisposeSystem()
     {
-        foreach (var kv in fadeRoutines)
-        {
-            if (kv.Value != null)
-                StopCoroutine(kv.Value);
-        }
-        fadeRoutines.Clear();
-        fadeTokens.Clear();
-
         var panelsToDispose = new List<PMR_BasePanel>(activePanels.Values);
         foreach (PMR_BasePanel panel in panelsToDispose)
         {
             if (panel != null)
             {
+                panel.Fader?.Stop();
                 panel.InternalClose();
                 Destroy(panel.gameObject);
             }
@@ -158,25 +149,7 @@ public class PMR_UISystem : PMR_BaseSystem
             return false;
         }
 
-        if ((animate && basePanel.EnableFade) || durationOverride.HasValue)
-        {
-            CanvasGroup canvasGroup = basePanel.CanvasGroup;
-            PMR_UIFadeUtility.SetHidden(canvasGroup);
-            float duration = durationOverride ?? basePanel.FadeInDuration;
-            AnimationCurve curve = curveOverride ?? basePanel.FadeInCurve;
-            StartFade(panelId, canvasGroup, 1f, duration, curve, () =>
-            {
-                PMR_UIFadeUtility.SetVisible(canvasGroup);
-                onComplete?.Invoke();
-            });
-        }
-        else
-        {
-            CanvasGroup canvasGroup = basePanel.CanvasGroup;
-            if (canvasGroup != null)
-                PMR_UIFadeUtility.SetVisible(canvasGroup);
-            onComplete?.Invoke();
-        }
+        ShowWithFader(basePanel, animate, onComplete, durationOverride, curveOverride);
 
         return true;
     }
@@ -215,33 +188,11 @@ public class PMR_UISystem : PMR_BaseSystem
         if (basePanel == null)
             return false;
 
-        if ((animate && basePanel.EnableFade) || durationOverride.HasValue)
-        {
-            CanvasGroup canvasGroup = basePanel.CanvasGroup;
-            canvasGroup.interactable = false;
-            canvasGroup.blocksRaycasts = false;
-
-            bool keepInstance = registeredPanels.TryGetValue(panelId, out PMR_PanelEntry entry) && entry.KeepInstanceOnHide;
-
-            float duration = durationOverride ?? basePanel.FadeOutDuration;
-            AnimationCurve curve = curveOverride ?? basePanel.FadeOutCurve;
-            StartFade(panelId, canvasGroup, 0f, duration, curve, () =>
-            {
-                HidePanelInternal(panelId);
-                // 仅对保留实例恢复交互, 不重置 alpha(已 inactive, 下次 ShowPanel 会处理)
-                if (keepInstance && canvasGroup != null)
-                {
-                    canvasGroup.interactable = true;
-                    canvasGroup.blocksRaycasts = true;
-                }
-                onComplete?.Invoke();
-            });
-        }
-        else
+        HideWithFader(basePanel, animate, () =>
         {
             HidePanelInternal(panelId);
             onComplete?.Invoke();
-        }
+        }, durationOverride, curveOverride);
 
         return true;
     }
@@ -355,11 +306,7 @@ public class PMR_UISystem : PMR_BaseSystem
 
         if (activePanels.TryGetValue(panelId, out PMR_BasePanel existing) && existing != null)
         {
-            existing.InternalShow();
-            // 重置 CanvasGroup（KeepInstanceOnHide 复用时上次 Fade 可能改了 alpha）
-            var existingCg = existing.CanvasGroup;
-            if (existingCg != null)
-                PMR_UIFadeUtility.SetVisible(existingCg);
+            existing.InternalShow(false);
             EnterStack(existing, userData);
             instance = existing.gameObject;
             return true;
@@ -441,42 +388,28 @@ public class PMR_UISystem : PMR_BaseSystem
         }
     }
 
-    private void StartFade(string panelId, CanvasGroup canvasGroup, float targetAlpha, float duration, AnimationCurve curve, Action onComplete)
-    {
-        int token = NextFadeToken(panelId);
-        fadeRoutines[panelId] = StartCoroutine(RunFade(panelId, token, canvasGroup, targetAlpha, duration, curve, onComplete));
-    }
-
-    private IEnumerator RunFade(string panelId, int token, CanvasGroup canvasGroup, float targetAlpha, float duration, AnimationCurve curve, Action onComplete)
-    {
-        yield return PMR_UIFadeUtility.Fade(canvasGroup, targetAlpha, duration, curve);
-
-        if (!fadeTokens.TryGetValue(panelId, out int currentToken) || currentToken != token)
-        {
-            yield break;
-        }
-
-        fadeRoutines.Remove(panelId);
-        onComplete?.Invoke();
-    }
-
     private void StopFade(string panelId)
     {
-        if (fadeRoutines.TryGetValue(panelId, out Coroutine routine) && routine != null)
-        {
-            StopCoroutine(routine);
-        }
-
-        fadeRoutines.Remove(panelId);
-        NextFadeToken(panelId);
+        if (activePanels.TryGetValue(panelId, out PMR_BasePanel panel) && panel != null)
+            panel.Fader?.Stop();
     }
 
-    private int NextFadeToken(string panelId)
+    private static void ShowWithFader(PMR_BasePanel panel, bool animate, Action onComplete, float? durationOverride = null, AnimationCurve curveOverride = null)
     {
-        fadeTokens.TryGetValue(panelId, out int token);
-        token++;
-        fadeTokens[panelId] = token;
-        return token;
+        PMR_UIFader fader = panel != null ? panel.Fader : null;
+        if (fader != null)
+            fader.Show(animate, onComplete, durationOverride, curveOverride);
+        else
+            onComplete?.Invoke();
+    }
+
+    private static void HideWithFader(PMR_BasePanel panel, bool animate, Action onComplete, float? durationOverride = null, AnimationCurve curveOverride = null)
+    {
+        PMR_UIFader fader = panel != null ? panel.Fader : null;
+        if (fader != null)
+            fader.Hide(animate, onComplete, durationOverride, curveOverride);
+        else
+            onComplete?.Invoke();
     }
 
     private void EnterStack(PMR_BasePanel panel, object userData)
@@ -695,14 +628,11 @@ public class PMR_UISystem : PMR_BaseSystem
 
         if (activePanels.TryGetValue(panelId, out PMR_BasePanel existing) && existing != null)
         {
-            existing.InternalShow();
-            var existingCg = existing.CanvasGroup;
-            if (existingCg != null)
-                PMR_UIFadeUtility.SetVisible(existingCg);
+            existing.InternalShow(false);
             EnterStack(existing, null);
             overlayCanvas.GetComponent<GraphicRaycaster>().enabled = true;
             overlayPanelIds.Add(panelId);
-            onComplete?.Invoke();
+            ShowWithFader(existing, true, onComplete);
             return true;
         }
 
@@ -724,15 +654,11 @@ public class PMR_UISystem : PMR_BaseSystem
         basePanel.OnInit();
         basePanel.InternalOpen(null);
         EnterStack(basePanel, null);
-        var cg = basePanel.CanvasGroup;
-        if (cg != null)
-            PMR_UIFadeUtility.SetVisible(cg);
-
         canvas.GetComponent<GraphicRaycaster>().enabled = true;
 
         activePanels[panelId] = basePanel;
         overlayPanelIds.Add(panelId);
-        onComplete?.Invoke();
+        ShowWithFader(basePanel, true, onComplete);
         return true;
     }
 

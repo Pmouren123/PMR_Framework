@@ -4,6 +4,7 @@ PMR UI 用来创建、注册和管理 Unity 面板。
 
 - 运行时面板统一继承 `PMR_BasePanel`。
 - 业务代码只需要调用 `PMR_UI`，不用查找或保存 `PMR_UISystem` 的引用。
+- `PMR_UIFader` 是通用淡入淡出器，任意 UI 物体都能用。`PMR_BasePanel` 只提供 Fader 挂槽，不强制绑定。
 - UIKit 只在编辑器中使用，用来创建面板脚本、注册面板和调整排序。
 
 ## 快速上手
@@ -35,7 +36,7 @@ public sealed class InventoryPanel : PMR_BasePanel
 }
 ```
 
-把脚本挂到面板根节点，并制作成 Prefab。面板需要有 `CanvasGroup`，继承 `PMR_BasePanel` 时会自动添加。
+把脚本挂到面板根节点，并制作成 Prefab。需要淡入淡出时，添加 `PMR_UIFader` 并拖到面板的 Fader 挂槽；挂槽留空则普通开启/关闭。
 
 ### 3. 注册面板
 
@@ -61,9 +62,9 @@ PMR_UI.Close("InventoryPanel");
 ### 打开面板
 
 ```csharp
-PMR_UI.Open("PanelId");                         // 使用面板自己的淡入设置
+PMR_UI.Open("PanelId");                         // 按淡入淡出器设置显示（未启用则普通开启）
 PMR_UI.Open("PanelId", userData);               // 同时传入数据
-PMR_UI.Open("PanelId", null, false);            // 立即显示，不播放淡入
+PMR_UI.Open("PanelId", null, false);            // 本次强制普通开启
 PMR_UI.Open("PanelId", 0.2f);                   // 本次淡入使用 0.2 秒
 PMR_UI.Open("PanelId", 0.2f,
     UnityEngine.AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)); // 本次淡入使用指定曲线
@@ -75,8 +76,8 @@ PMR_UI.Open("PanelId", 0.2f,
 ### 关闭面板
 
 ```csharp
-PMR_UI.Close("PanelId");                        // 使用面板自己的淡出设置
-PMR_UI.Close("PanelId", false);                 // 立即关闭
+PMR_UI.Close("PanelId");                        // 按淡入淡出器设置关闭（未启用则普通关闭）
+PMR_UI.Close("PanelId", false);                 // 本次强制普通关闭
 PMR_UI.Close("PanelId", 0.2f);                  // 本次淡出使用 0.2 秒
 PMR_UI.Close("PanelId", 0.2f,
     UnityEngine.AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)); // 本次淡出使用指定曲线
@@ -113,9 +114,39 @@ bool isOpen = PMR_UI.IsOpen("PanelId");
 - Panel ID：面板的唯一 ID。
 - Panel Name：面板显示名称，空则使用物体名。
 - Category：面板分类，只能是「全屏UI」、「弹窗UI」或「悬浮窗」。
-- Enable Fade：是否使用淡入淡出。
-- Fade In/Out Duration：淡入和淡出的默认时长。
-- Fade In/Out Curve：淡入和淡出的默认曲线。
+- Fader：淡入淡出器挂槽。留空则普通开启/关闭；可指定本物体或其他物体上的 `PMR_UIFader`。
+
+## 淡入淡出器
+
+`PMR_UIFader` 是通用组件，任意 UI 物体都可以挂，不限于面板。需要时在编辑器里添加，再用 `GetComponent` 获取，不要运行时自动补挂。添加组件时会一并带上 `CanvasGroup`。
+
+面板通过挂槽引用淡入淡出器，而不是强制绑定：
+
+- 挂槽留空：普通开启/关闭。
+- 禁用组件：显示和隐藏都立即完成。
+- 取消勾选「淡入」：普通开启。
+- 取消勾选「淡出」：普通关闭。
+
+也可以单独挂到按钮组、HUD、提示条等物体上：
+
+```csharp
+using PMR;
+
+PMR_UIFader fader = someUiObject.GetComponent<PMR_UIFader>();
+if (fader == null)
+    return;
+
+fader.Show();                 // 按组件设置淡入，未启用则立即显示
+fader.Hide();                 // 按组件设置淡出，未启用则立即隐藏
+fader.Show(false);            // 普通显示
+fader.Hide(false);            // 普通隐藏
+fader.FadeIn();               // 从当前透明度淡入
+fader.FadeOut();              // 从当前透明度淡出
+fader.FadeTo(0.5f);           // 过渡到指定透明度
+fader.Stop();                 // 中断正在播放的过渡
+```
+
+`Hide` 只改变透明度和交互，不会关闭 GameObject。时长和曲线可在 Inspector 里设置，也可以在单次调用时传入。
 
 ## 排序
 
