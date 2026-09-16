@@ -14,7 +14,7 @@ Treat the code in this module's `Runtime` and `Editor` directories as authoritat
 - `PMR_UIFader` is a general-purpose CanvasGroup fader. Add it in the editor, then retrieve it with `GetComponent` only — never auto-add at runtime. Any UI object can use `Show` / `Hide` / `FadeIn` / `FadeOut` / `FadeTo`. `PMR_BasePanel` exposes an optional Fader slot; an empty slot is instant open/close. Do not `RequireComponent` the fader onto the panel.
 - `Open(name, duration[, curve])` and `Close(name, duration[, curve])` override one transition without changing the fader's serialized settings.
 - Every runtime panel prefab registered in `PMR_Panel` must contain a `PMR_BasePanel` component.
-- `PMR_UIKitPanel` and the UIKit menus/viewers are editor tooling for generating and registering `PMR_BasePanel` prefabs; there is no second UIKit runtime manager.
+- Registering a panel opens the group picker with UIKit below it. UIKit writes a `PMR_BasePanel` subclass that only declares UI fields; do not stub parent lifecycle methods. If a panel script already exists, generation can be skipped. There is no second UIKit runtime manager.
 - The panel viewer can create named editor groups to organize the database. Groups are editor-only; runtime lookup still uses `PanelName` only.
 
 ## Configuration
@@ -22,7 +22,7 @@ Treat the code in this module's `Runtime` and `Editor` directories as authoritat
 - `PMR_UISystem` reads `PMR_Panel`. An auto-created manager has no database, so pre-place the manager and assign the asset before framework initialization.
 - Panels are identified only by `PanelName`. Keep names unique and stable; `PMR_UI.Open("LoginPanel")` looks up that name, not a separate ID.
 - Panel `category` is `PMR_PanelCategory.Fullscreen` (全屏UI), `Popup` (弹窗UI), or `Floating` (悬浮窗). Each category has its own open stack.
-- `PMR_UISystem` calls `Refresh(userData)` on open and then pushes the panel. Close pops it. Opening a fullscreen panel hides the previous fullscreen top; closing it shows the previous top. Popups and floating panels stack without hiding the fullscreen underneath. Sibling order under the same parent follows the stacks: fullscreens, then popups, then floating panels, later entries drawn above earlier ones.
+- `PMR_UISystem` calls `Refresh(userData)` on open and then pushes the panel. Close pops it. Open and Close only affect the named panel; they never hide or restore another panel. Sibling order under the same parent follows the stacks: fullscreens, then popups, then floating panels, later entries drawn above earlier ones.
 - Open and close panels through `PMR_UI` so lifecycle callbacks, fade state, stack order, and instance ownership remain synchronized.
 - `PMR_Sorting` applies Canvas/Sprite sorting directly and keeps configured UGUI siblings in stable ascending order; equal orders retain their previous sibling order.
 

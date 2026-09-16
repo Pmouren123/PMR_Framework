@@ -44,7 +44,7 @@ public sealed class InventoryPanel : PMR_BasePanel
 
 `GameObject > PMR_Framework > UIPanel工具 > 注册面板`
 
-工具会创建或更新 Panel Database，并保存面板名称和 Prefab。
+注册时会弹出分组选择，下方是 UIKit：用来生成继承 `PMR_BasePanel` 的脚本（只声明 UI 引用，不重写父类生命周期），编译后自动挂载。如果物体上已经有面板脚本，可以取消勾选「生成面板脚本」，只完成注册。工具会创建或更新 Panel Database，并保存面板名称和 Prefab。
 
 ### 4. 在代码中使用
 
@@ -105,7 +105,7 @@ bool isOpen = PMR_UI.IsOpen("LoginPanel");
 | `OnHide()` | 面板隐藏时调用 |
 | `OnClose()` | 面板被关闭并销毁时调用 |
 
-打开面板时会调用 `Refresh` 并进入对应分类的栈；关闭则出栈。全屏 UI 同时只显示栈顶，关闭后恢复上一层；弹窗和悬浮窗叠在上面，不会顶掉全屏。同一父节点下的显示顺序与栈一致：全屏 → 弹窗 → 悬浮窗，后进栈的在上面。
+打开面板时会调用 `Refresh` 并进入对应分类的栈；关闭则出栈。`Open` / `Close` 只影响被操作的那一块面板，不会顺带开关其他面板。同一父节点下的显示顺序与栈一致：全屏 → 弹窗 → 悬浮窗，后进栈的在上面。
 
 ## 面板设置
 

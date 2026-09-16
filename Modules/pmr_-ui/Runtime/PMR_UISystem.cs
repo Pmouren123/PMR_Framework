@@ -376,14 +376,6 @@ public class PMR_UISystem : PMR_BaseSystem
     {
         List<PMR_BasePanel> stack = StackFor(panel.Category);
         PruneStack(stack);
-
-        if (panel.Category == PMR_PanelCategory.Fullscreen)
-        {
-            PMR_BasePanel previous = TopOf(stack);
-            if (previous != null && previous != panel && previous.IsVisible)
-                previous.InternalHide();
-        }
-
         stack.Remove(panel);
         stack.Add(panel);
         ApplyStackHierarchy();
@@ -396,16 +388,7 @@ public class PMR_UISystem : PMR_BaseSystem
 
         List<PMR_BasePanel> stack = StackFor(panel.Category);
         PruneStack(stack);
-        bool wasTop = TopOf(stack) == panel;
         stack.Remove(panel);
-
-        if (wasTop && panel.Category == PMR_PanelCategory.Fullscreen)
-        {
-            PMR_BasePanel previous = TopOf(stack);
-            if (previous != null)
-                previous.InternalShow();
-        }
-
         ApplyStackHierarchy();
     }
 
@@ -460,18 +443,6 @@ public class PMR_UISystem : PMR_BaseSystem
             default:
                 return fullscreenStack;
         }
-    }
-
-    private static PMR_BasePanel TopOf(List<PMR_BasePanel> stack)
-    {
-        for (int i = stack.Count - 1; i >= 0; i--)
-        {
-            if (stack[i] != null)
-                return stack[i];
-            stack.RemoveAt(i);
-        }
-
-        return null;
     }
 
     private static void PruneStack(List<PMR_BasePanel> stack)
