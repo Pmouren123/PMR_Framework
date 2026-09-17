@@ -14,6 +14,7 @@ namespace PMR.Editor
         public sealed class ModuleCreationOptions
         {
             public string Version;
+            public string GitUrl;
             public string Summary;
             public string Description;
         }
@@ -24,6 +25,29 @@ namespace PMR.Editor
             public string ModuleRootPath;
             public string Error;
             public readonly List<string> WrittenFiles = new List<string>();
+        }
+
+        public sealed class ModuleWorkspaceInfo
+        {
+            public string WorkspacePath;
+            public string DisplayName;
+            public readonly List<ModuleJsonFileInfo> JsonFiles = new List<ModuleJsonFileInfo>();
+        }
+
+        public sealed class ModuleJsonFileInfo
+        {
+            public string ConfigPath;
+            public PMR_ModuleJsonDocument Document;
+        }
+
+        public sealed class ModuleJsonEdit
+        {
+            public string DisplayName;
+            public string Version;
+            public string FrameworkVersion;
+            public string GitUrl;
+            public string Summary;
+            public string Description;
         }
 
         public static int WriteAllDiscoveredModuleJsons(bool prettyPrint = true)
@@ -307,12 +331,188 @@ namespace PMR.Editor
                 PMR_Framework.Version,
                 BuildCodeType(stem),
                 stem,
-                moduleId);
+                moduleId,
+                options.GitUrl);
             document.packageManager.summary = options.Summary;
             document.packageManager.description = string.IsNullOrWhiteSpace(options.Description)
                 ? "Generated PMR module scaffold."
                 : options.Description;
             return JsonUtility.ToJson(document, true) + Environment.NewLine;
+        }
+
+        public static List<ModuleWorkspaceInfo> DiscoverWorkspaces()
+        {
+            return DiscoverWorkspaces(null);
+        }
+
+        public static List<ModuleWorkspaceInfo> DiscoverWorkspaces(IEnumerable<string> extraWorkspacePaths)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var workspaces = new List<ModuleWorkspaceInfo>();
+
+            string modulesRoot = GetDefaultRootAssetPath();
+            string absoluteModulesRoot = PMR_ModulePath.ToAbsolutePath(modulesRoot);
+            if (!string.IsNullOrWhiteSpace(absoluteModulesRoot) && Directory.Exists(absoluteModulesRoot))
+            {
+                try
+                {
+                    string[] children = Directory.GetDirectories(absoluteModulesRoot);
+                    for (int i = 0; i < children.Length; i++)
+                        TryAddWorkspace(workspaces, seen, children[i], false);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning("[PMR_ModuleJsonGenerator] Failed to list module workspaces: " + exception.Message);
+                }
+            }
+
+            List<string> userSources = PMR_ModulePackageSourceStore.LoadUserSources();
+            for (int i = 0; i < userSources.Count; i++)
+                TryAddWorkspace(workspaces, seen, userSources[i], false);
+
+            if (extraWorkspacePaths != null)
+            {
+                foreach (string extraPath in extraWorkspacePaths)
+                    TryAddWorkspace(workspaces, seen, extraPath, true);
+            }
+
+            for (int i = 0; i < workspaces.Count; i++)
+            {
+                ModuleWorkspaceInfo workspace = workspaces[i];
+                workspace.JsonFiles.AddRange(FindModuleJsonFiles(workspace.WorkspacePath));
+            }
+
+            workspaces.Sort(CompareWorkspaces);
+            return workspaces;
+        }
+
+        public static List<ModuleJsonFileInfo> FindModuleJsonFiles(string workspacePath)
+        {
+            var result = new List<ModuleJsonFileInfo>();
+            string absoluteWorkspace = PMR_ModulePath.ToAbsolutePath(workspacePath);
+            if (string.IsNullOrWhiteSpace(absoluteWorkspace) || !Directory.Exists(absoluteWorkspace))
+                return result;
+
+            var files = new List<string>();
+            try
+            {
+                CollectJsonFiles(absoluteWorkspace, files);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[PMR_ModuleJsonGenerator] Failed to scan workspace JSON: " + exception.Message);
+                return result;
+            }
+
+            for (int i = 0; i < files.Count; i++)
+            {
+                if (!TryLoadModuleJson(files[i], out PMR_ModuleJsonDocument document))
+                    continue;
+
+                result.Add(new ModuleJsonFileInfo
+                {
+                    ConfigPath = ToProjectPath(files[i]),
+                    Document = document
+                });
+            }
+
+            result.Sort((left, right) => CompareJsonFiles(absoluteWorkspace, left, right));
+            return result;
+        }
+
+        public static bool TryLoadModuleJson(string path, out PMR_ModuleJsonDocument document)
+        {
+            document = null;
+            string absolutePath = PMR_ModulePath.ToAbsolutePath(path);
+            if (string.IsNullOrWhiteSpace(absolutePath) || !File.Exists(absolutePath))
+                return false;
+
+            string json = File.ReadAllText(absolutePath);
+            if (!PMR_ModuleJsonProtocol.TryParse(json, out document) || document == null || document.module == null)
+            {
+                document = null;
+                return false;
+            }
+
+            if (document.packageManager == null)
+                document.packageManager = new PMR_ModuleJsonPackageManager();
+            return true;
+        }
+
+        public static bool TryWriteModuleJson(string path, PMR_ModuleJsonDocument document, out string error,
+            bool prettyPrint = true)
+        {
+            error = string.Empty;
+            if (document == null || document.module == null)
+            {
+                error = "The module JSON document is missing.";
+                return false;
+            }
+
+            if (!PMR_ModuleJsonProtocol.IsProtocol(document.protocol))
+            {
+                error = "The module JSON protocol is invalid.";
+                return false;
+            }
+
+            string absolutePath = PMR_ModulePath.ToAbsolutePath(path);
+            if (string.IsNullOrWhiteSpace(absolutePath))
+            {
+                error = "The module JSON path could not be resolved.";
+                return false;
+            }
+
+            try
+            {
+                string directory = Path.GetDirectoryName(absolutePath);
+                if (!string.IsNullOrWhiteSpace(directory))
+                    Directory.CreateDirectory(directory);
+
+                if (document.packageManager == null)
+                    document.packageManager = new PMR_ModuleJsonPackageManager();
+
+                File.WriteAllText(
+                    absolutePath,
+                    JsonUtility.ToJson(document, prettyPrint) + Environment.NewLine,
+                    Encoding.UTF8);
+                PMR_ModuleCatalogStore.SyncFromCurrentProject();
+                AssetDatabase.Refresh();
+                return true;
+            }
+            catch (Exception exception)
+            {
+                error = exception.Message;
+                return false;
+            }
+        }
+
+        public static bool TryApplyModuleJsonEdit(string path, ModuleJsonEdit edit, out string error)
+        {
+            error = string.Empty;
+            if (!TryLoadModuleJson(path, out PMR_ModuleJsonDocument document))
+            {
+                error = "The selected file is not a PMR module JSON config.";
+                return false;
+            }
+
+            ApplyModuleJsonEdit(document, edit);
+            return TryWriteModuleJson(path, document, out error);
+        }
+
+        public static void ApplyModuleJsonEdit(PMR_ModuleJsonDocument document, ModuleJsonEdit edit)
+        {
+            if (document == null || document.module == null || edit == null)
+                return;
+
+            if (document.packageManager == null)
+                document.packageManager = new PMR_ModuleJsonPackageManager();
+
+            document.module.displayName = Trim(edit.DisplayName);
+            document.module.version = Trim(edit.Version);
+            document.module.frameworkVersion = Trim(edit.FrameworkVersion);
+            document.module.gitUrl = Trim(edit.GitUrl);
+            document.packageManager.summary = Trim(edit.Summary);
+            document.packageManager.description = Trim(edit.Description);
         }
 
         public static ModuleCreationOptions CreateDefaultOptions(string moduleName)
@@ -439,6 +639,7 @@ namespace PMR.Editor
             return new ModuleCreationOptions
             {
                 Version = ValueOrDefault(options.Version, defaults.Version),
+                GitUrl = Trim(options.GitUrl),
                 Summary = ValueOrDefault(options.Summary, defaults.Summary),
                 Description = Trim(options.Description)
             };
@@ -466,6 +667,131 @@ namespace PMR.Editor
 
             File.WriteAllText(path, JsonUtility.ToJson(document, prettyPrint));
             return true;
+        }
+
+        private static void TryAddWorkspace(
+            List<ModuleWorkspaceInfo> workspaces,
+            HashSet<string> seen,
+            string workspacePath,
+            bool allowInsideExisting)
+        {
+            string absolutePath = NormalizeFullPath(PMR_ModulePath.ToAbsolutePath(workspacePath));
+            if (string.IsNullOrWhiteSpace(absolutePath) || !Directory.Exists(absolutePath))
+                return;
+            if (!IsAssetFolder(absolutePath))
+                return;
+
+            string modulesRoot = NormalizeFullPath(PMR_ModulePath.ModulesRootPath).TrimEnd('/');
+            if (string.Equals(absolutePath, modulesRoot, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string key = absolutePath.TrimEnd('/');
+            if (!seen.Add(key))
+                return;
+
+            if (!allowInsideExisting)
+            {
+                for (int i = 0; i < workspaces.Count; i++)
+                {
+                    string existing = NormalizeFullPath(PMR_ModulePath.ToAbsolutePath(workspaces[i].WorkspacePath))
+                        .TrimEnd('/');
+                    if (IsPathInside(key, existing) || IsPathInside(existing, key))
+                        return;
+                }
+            }
+
+            workspaces.Add(new ModuleWorkspaceInfo
+            {
+                WorkspacePath = ToProjectPath(absolutePath),
+                DisplayName = Path.GetFileName(absolutePath)
+            });
+        }
+
+        private static void CollectJsonFiles(string directory, List<string> files)
+        {
+            string[] jsonFiles = Directory.GetFiles(directory, "*.json", SearchOption.TopDirectoryOnly);
+            for (int i = 0; i < jsonFiles.Length; i++)
+                files.Add(jsonFiles[i]);
+
+            string[] children = Directory.GetDirectories(directory);
+            for (int i = 0; i < children.Length; i++)
+            {
+                string name = Path.GetFileName(children[i]);
+                if (IsSkippedDirectory(name))
+                    continue;
+                CollectJsonFiles(children[i], files);
+            }
+        }
+
+        private static bool IsSkippedDirectory(string name)
+        {
+            return string.Equals(name, ".git", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(name, "Library", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(name, "Temp", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(name, "Obj", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(name, "node_modules", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int CompareWorkspaces(ModuleWorkspaceInfo left, ModuleWorkspaceInfo right)
+        {
+            string leftName = left != null ? left.DisplayName : string.Empty;
+            string rightName = right != null ? right.DisplayName : string.Empty;
+            int name = string.Compare(leftName, rightName, StringComparison.OrdinalIgnoreCase);
+            if (name != 0)
+                return name;
+            return string.Compare(
+                left != null ? left.WorkspacePath : string.Empty,
+                right != null ? right.WorkspacePath : string.Empty,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int CompareJsonFiles(string workspacePath, ModuleJsonFileInfo left, ModuleJsonFileInfo right)
+        {
+            string leftPath = left != null ? PMR_ModulePath.ToAbsolutePath(left.ConfigPath) : string.Empty;
+            string rightPath = right != null ? PMR_ModulePath.ToAbsolutePath(right.ConfigPath) : string.Empty;
+            bool leftRoot = IsDirectChildFile(workspacePath, leftPath);
+            bool rightRoot = IsDirectChildFile(workspacePath, rightPath);
+            if (leftRoot != rightRoot)
+                return leftRoot ? -1 : 1;
+
+            bool leftPreferred = IsPreferredModuleJsonName(leftPath);
+            bool rightPreferred = IsPreferredModuleJsonName(rightPath);
+            if (leftPreferred != rightPreferred)
+                return leftPreferred ? -1 : 1;
+
+            return string.Compare(
+                Path.GetFileName(leftPath),
+                Path.GetFileName(rightPath),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsPreferredModuleJsonName(string path)
+        {
+            string fileName = Path.GetFileName(path);
+            return !string.IsNullOrWhiteSpace(fileName) &&
+                   fileName.StartsWith("PMR.", StringComparison.OrdinalIgnoreCase) &&
+                   fileName.EndsWith("Module.json", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsDirectChildFile(string directory, string filePath)
+        {
+            string parent = NormalizeFullPath(Path.GetDirectoryName(filePath)).TrimEnd('/');
+            string root = NormalizeFullPath(directory).TrimEnd('/');
+            return !string.IsNullOrWhiteSpace(parent) &&
+                   string.Equals(parent, root, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsPathInside(string candidate, string root)
+        {
+            string prefix = (root ?? string.Empty).TrimEnd('/') + "/";
+            return !string.IsNullOrWhiteSpace(candidate) &&
+                   candidate.TrimEnd('/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ToProjectPath(string path)
+        {
+            string projectRelative = PMR_ModulePath.ToProjectRelativePath(path);
+            return string.IsNullOrWhiteSpace(projectRelative) ? NormalizeAssetPath(path) : projectRelative;
         }
 
         private static string CombineAssetPath(string left, string right)

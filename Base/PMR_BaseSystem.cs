@@ -7,7 +7,7 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 {
     [SerializeField] private int priority;
 
-    public int Priority => PMR_RuntimeRegistry.ResolveSystemPriority(this, priority);
+    public virtual int Priority => PMR_RuntimeRegistry.ResolveSystemPriority(this, priority);
     public bool IsInitialized { get; private set; }
 
     public void RegisterSystem()

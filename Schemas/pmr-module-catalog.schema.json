@@ -33,7 +33,7 @@
                     "frameworkVersion": { "type": "string" },
                     "gitUrl": {
                         "type": "string",
-                        "description": "Install/clone URL from registry or import origin. Module JSON does not store self URLs."
+                        "description": "Clone URL resolved from module JSON gitUrl, then import origin, then official registry."
                     },
                     "codeType": { "type": "string" },
                     "codeAssembly": { "type": "string" },

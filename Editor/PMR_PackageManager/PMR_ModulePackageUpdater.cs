@@ -96,11 +96,7 @@ namespace PMR.Editor
 
         private static string GetGitUrl(PMR_ModulePackageInfo package)
         {
-            if (package == null) return string.Empty;
-            if (!string.IsNullOrWhiteSpace(package.ImportGitUrl)) return package.ImportGitUrl;
-            if (package.Source != null && !string.IsNullOrWhiteSpace(package.Source.GitUrl))
-                return package.Source.GitUrl;
-            return package.GitPath ?? string.Empty;
+            return package?.GitPath ?? string.Empty;
         }
 
         private static int CompareVersions(string remote, string local)

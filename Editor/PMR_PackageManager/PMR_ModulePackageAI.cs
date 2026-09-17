@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using PMR;
 using UnityEditor;
 using UnityEngine;
 
@@ -79,7 +80,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageAI
     {
         public const string Protocol = "com.pmr.framework.package-ai";
-        public const string ProtocolVersion = "1.1.0";
+        public const string ProtocolVersion = "1.2.0";
 
         private const string ScopeAll = "all";
         private const string ScopeOfficial = "official";
@@ -88,7 +89,8 @@ namespace PMR.Editor
 
         private static readonly string[] Actions =
         {
-            "status", "list", "get", "sync", "install", "import", "check_updates", "update", "uninstall"
+            "status", "list", "get", "sync", "install", "import", "check_updates", "update",
+            "update_framework", "uninstall"
         };
 
         public static string Execute(string requestJson)
@@ -144,6 +146,9 @@ namespace PMR.Editor
                         break;
                     case "update":
                         response = Update(request);
+                        break;
+                    case "update_framework":
+                        response = UpdateFramework(request);
                         break;
                     case "uninstall":
                         response = Uninstall(request);
@@ -241,6 +246,10 @@ namespace PMR.Editor
                 return Ambiguous("install", matches, ScopeOfficial);
 
             PMR_ModulePackageInfo package = matches[0];
+            string gitUrl = GetGitUrl(package);
+            if (string.IsNullOrWhiteSpace(gitUrl))
+                return Error("install", "git_url_missing", "The official registration has no Git source.");
+
             List<PMR_ModulePackageInfo> local = PMR_ModulePackageReader.ReadLocalPackages();
             if (FindByIdentity(local, package) != null)
             {
@@ -249,10 +258,6 @@ namespace PMR.Editor
                 existing.packages.Add(ToItem(new PackageRecord(package, ScopeOfficial, true)));
                 return existing;
             }
-
-            string gitUrl = GetGitUrl(package);
-            if (string.IsNullOrWhiteSpace(gitUrl))
-                return Error("install", "git_url_missing", "The official registration has no Git source.");
 
             if (!request.confirm)
             {
@@ -443,6 +448,30 @@ namespace PMR.Editor
                 PMR_ModulePackageImporter.ImportFromGit(update.GitUrl, true));
         }
 
+        private static PMR_ModulePackageAIResponse UpdateFramework(PMR_ModulePackageAIRequest request)
+        {
+            string gitUrl = PMR_Framework.GitUrl;
+            if (string.IsNullOrWhiteSpace(gitUrl))
+                return Error("update_framework", "git_url_missing", "PMR_Framework.GitUrl is empty.");
+
+            if (!request.confirm)
+            {
+                return Confirmation("update_framework",
+                    "Clone the framework Git URL and overwrite local framework files. Modules is preserved.");
+            }
+
+            if (!request.overwrite)
+            {
+                PMR_ModulePackageAIResponse overwrite = Error("update_framework", "overwrite_required",
+                    "Updating the framework replaces local framework files. Re-submit with overwrite:true if intended.");
+                overwrite.requiresOverwrite = true;
+                return overwrite;
+            }
+
+            return FinishImport("update_framework",
+                PMR_ModulePackageImporter.ImportFrameworkFromGit(gitUrl, true));
+        }
+
         private static PMR_ModulePackageAIResponse FinishImport(
             string action, PMR_ModulePackageImportResult result)
         {
@@ -460,16 +489,18 @@ namespace PMR.Editor
 
             if (!result.Succeeded)
             {
-                string message = string.IsNullOrWhiteSpace(result.GitOutput)
+                string importError = string.IsNullOrWhiteSpace(result.GitOutput)
                     ? result.Error
                     : result.Error + Environment.NewLine + result.GitOutput;
-                return Error(action, "import_failed", message);
+                return Error(action, "import_failed", importError);
             }
 
             PMR_ModuleCatalogStore.SyncFromCurrentProject();
             QueueAssetRefresh();
-            var response = Success(action,
-                "Imported " + result.ImportedWorkspacePaths.Count + " package workspaces.");
+            string successMessage = action == "update_framework"
+                ? "Framework files were overwritten from Git. Modules was preserved."
+                : "Imported " + result.ImportedWorkspacePaths.Count + " package workspaces.";
+            var response = Success(action, successMessage);
             response.importedWorkspacePaths.AddRange(result.ImportedWorkspacePaths);
             response.refreshQueued = true;
             return response;

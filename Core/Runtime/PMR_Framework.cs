@@ -31,6 +31,7 @@ namespace PMR
         public IReadOnlyCollection<PMR_SceneRuntime> SceneRuntimes => sceneRuntimes.Values;
         public bool IsInitialized => initialized;
         public const string Version = "1.0.0";
+        public const string GitUrl = "https://gitee.com/PXY2333/pmr_-framework.git";
 
         /// <summary>Returns the placed MainFrameWork without creating an implicit GameObject.</summary>
         public new static PMR_Framework Instance

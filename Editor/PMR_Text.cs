@@ -4,11 +4,13 @@ namespace PMR.Editor
     {
         internal const string MenuPackageManager = "PMR_Framework/\u6A21\u5757/\u5305\u7BA1\u7406\u5668";
         internal const string MenuModuleCreator = "PMR_Framework/\u6A21\u5757/\u521B\u5EFA\u5668";
+        internal const string MenuModuleConfigModifier = "PMR_Framework/\u6A21\u5757/\u914D\u7F6E\u4FEE\u6539\u5668";
         internal const string PackageManagerWindowTitle = "PMR \u5305\u7BA1\u7406\u5668";
         internal const string ModuleCreatorWindowTitle = "PMR \u6A21\u5757\u521B\u5EFA\u5668";
+        internal const string ModuleConfigModifierWindowTitle = "PMR \u6A21\u5757\u914D\u7F6E\u4FEE\u6539\u5668";
 
         internal const string ModuleCreatorTitle = "\u6A21\u5757\u521B\u5EFA\u5668";
-        internal const string ModuleCreatorIntro = "\u751F\u6210 Editor \u6A21\u5757\u5143\u6570\u636E\u3001\u5DE5\u5177\u3001JSON \u914D\u7F6E\u548C README\u3002\u6A21\u5757 JSON \u53EA\u4FDD\u7559\u4ECB\u7ECD\u4E0E\u7248\u672C\uFF1B\u81EA\u8EAB\u7F51\u5740\u7531\u5B98\u65B9\u6CE8\u518C\u7EF4\u62A4\u3002";
+        internal const string ModuleCreatorIntro = "\u751F\u6210 Editor \u6A21\u5757\u5143\u6570\u636E\u3001\u5DE5\u5177\u3001JSON \u914D\u7F6E\u548C README\u3002\u6A21\u5757 JSON \u4FDD\u5B58\u4ECB\u7ECD\u3001\u7248\u672C\u548C\u53EF\u9009 Git \u5730\u5740\u3002";
         internal const string ModuleCreatorModuleName = "\u6A21\u5757\u9AA8\u67B6\u540D";
         internal const string ModuleCreatorModuleSection = "\u6A21\u5757\u4FE1\u606F";
         internal const string ModuleCreatorPackageSection = "\u4ECB\u7ECD";
@@ -16,6 +18,7 @@ namespace PMR.Editor
         internal const string ModuleCreatorRegistryId = "\u6CE8\u518C ID";
         internal const string ModuleCreatorScriptName = "\u811A\u672C\u540D";
         internal const string ModuleCreatorVersion = "\u6A21\u5757\u7248\u672C";
+        internal const string ModuleCreatorGitUrl = "Git \u5730\u5740";
         internal const string ModuleCreatorSummary = "\u7B80\u4ECB";
         internal const string ModuleCreatorDescription = "\u6A21\u5757\u63CF\u8FF0";
         internal const string ModuleCreatorRootPath = "\u6A21\u5757\u6839\u76EE\u5F55";
@@ -26,6 +29,28 @@ namespace PMR.Editor
         internal const string ModuleCreatorCreated = "\u5DF2\u751F\u6210\u6A21\u5757\uff1a";
         internal const string ModuleCreatorFailed = "\u6A21\u5757\u751F\u6210\u5931\u8D25\uff1a";
         internal const string ModuleCreatorLockedRootPrefix = "Modules/";
+        internal const string ModuleConfigModifierTitle = "\u6A21\u5757\u914D\u7F6E\u4FEE\u6539\u5668";
+        internal const string ModuleConfigModifierIntro = "\u641C\u7D22\u5E76\u5B9A\u4F4D\u6A21\u5757\u5DE5\u4F5C\u533A\uFF0C\u7136\u540E\u5728\u8BE5\u5DE5\u4F5C\u533A\u4E2D\u67E5\u627E\u5E76\u7F16\u8F91\u6A21\u5757 JSON\u3002";
+        internal const string ModuleConfigModifierWorkspaces = "\u5DE5\u4F5C\u533A";
+        internal const string ModuleConfigModifierNoSelection = "\u5728\u5DE6\u4FA7\u641C\u7D22\u5DE5\u4F5C\u533A\u3002\u9009\u4E2D\u5DE5\u4F5C\u533A\u540E\uFF0C\u4F1A\u5728\u8BE5\u5DE5\u4F5C\u533A\u67E5\u627E\u6A21\u5757\u914D\u7F6E JSON\u3002";
+        internal const string ModuleConfigModifierNoJson = "\u5F53\u524D\u5DE5\u4F5C\u533A\u6CA1\u6709\u6A21\u5757\u914D\u7F6E JSON\u3002";
+        internal const string ModuleConfigModifierMultipleJson = "\u5F53\u524D\u5DE5\u4F5C\u533A\u627E\u5230\u591A\u4E2A\u6A21\u5757\u914D\u7F6E\uFF0C\u8BF7\u9009\u62E9\u5176\u4E2D\u4E00\u4E2A\u3002";
+        internal const string ModuleConfigModifierDisplayName = "\u663E\u793A\u540D";
+        internal const string ModuleConfigModifierCodeType = "\u4EE3\u7801\u7C7B\u578B";
+        internal const string ModuleConfigModifierCodeAssembly = "\u7A0B\u5E8F\u96C6";
+        internal const string ModuleConfigModifierConfigPath = "\u914D\u7F6E\u8DEF\u5F84";
+        internal const string ModuleConfigModifierJsonCountPrefix = "\u914D\u7F6E\u6570\uff1a";
+        internal const string ModuleConfigModifierPickWorkspace = "\u9009\u62E9\u5DE5\u4F5C\u533A";
+        internal const string ModuleConfigModifierLocateWorkspace = "\u5B9A\u4F4D\u5DE5\u4F5C\u533A";
+        internal const string ModuleConfigModifierLocateJson = "\u5B9A\u4F4D JSON";
+        internal const string ModuleConfigModifierUseFrameworkVersion = "\u4F7F\u7528\u5F53\u524D\u6846\u67B6\u7248\u672C";
+        internal const string ModuleConfigModifierSave = "\u4FDD\u5B58 JSON";
+        internal const string ModuleConfigModifierRevert = "\u8FD8\u539F";
+        internal const string ModuleConfigModifierDirty = "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539";
+        internal const string ModuleConfigModifierSaved = "\u5DF2\u4FDD\u5B58\u6A21\u5757\u914D\u7F6E\uff1a";
+        internal const string ModuleConfigModifierFailed = "\u4FDD\u5B58\u6A21\u5757\u914D\u7F6E\u5931\u8D25\uff1a";
+        internal const string ModuleConfigModifierInvalidWorkspace = "\u5DE5\u4F5C\u533A\u5FC5\u987B\u662F Assets \u4E0B\u7684\u6587\u4EF6\u5939\u3002";
+        internal const string ModuleConfigModifierAssetMenu = "Assets/PMR/\u7F16\u8F91\u6A21\u5757\u914D\u7F6E";
         internal const string PackageManagerModuleVersion = "\u6A21\u5757\u7248\u672C";
         internal const string PackageManagerFrameworkVersion = "\u6846\u67B6\u7248\u672C";
 
@@ -62,9 +87,10 @@ namespace PMR.Editor
         internal const string PackageManagerCustom = "\u6211\u7684";
         internal const string PackageManagerGit = "Git";
         internal const string PackageManagerLocal = "\u672C\u5730";
-        internal const string PackageManagerInfoHelp = "\u8FD9\u91CC\u53EA\u663E\u793A\u6E90\u4FE1\u606F\u548C\u6A21\u5757\u5217\u8868\u3002\u6A21\u5757\u5185\u5BB9\u8BF7\u5230 JSON \u4E2D\u7F16\u8F91\u3002";
+        internal const string PackageManagerInfoHelp = "\u8FD9\u91CC\u53EA\u663E\u793A\u6E90\u4FE1\u606F\u548C\u6A21\u5757\u5217\u8868\u3002\u6A21\u5757\u914D\u7F6E\u8BF7\u4F7F\u7528\u914D\u7F6E\u4FEE\u6539\u5668\u6216\u76F4\u63A5\u7F16\u8F91 JSON\u3002";
         internal const string PackageManagerModuleCountPrefix = "\u6A21\u5757\u6570\uff1a";
-        internal const string PackageManagerConfigHelp = "\u6A21\u5757\u914D\u7F6E\u8BF7\u5230 JSON \u4E2D\u7F16\u8F91\u3002\u8FD9\u91CC\u4EC5\u4FDD\u7559\u4F4D\u7F6E\u4E0E\u57FA\u7840\u63CF\u8FF0\u4FE1\u606F\u3002";
+        internal const string PackageManagerConfigHelp = "\u6A21\u5757\u914D\u7F6E\u8BF7\u4F7F\u7528\u914D\u7F6E\u4FEE\u6539\u5668\u6216\u76F4\u63A5\u7F16\u8F91 JSON\u3002\u8FD9\u91CC\u4EC5\u4FDD\u7559\u4F4D\u7F6E\u4E0E\u57FA\u7840\u63CF\u8FF0\u4FE1\u606F\u3002";
+        internal const string PackageManagerFrameworkOverwriteMessage = "\u66F4\u65B0\u6846\u67B6\u4F1A\u7528\u8FDC\u7AEF\u8986\u76D6\u672C\u5730\u6846\u67B6\u6587\u4EF6\uFF08\u4FDD\u7559 Modules\uFF09\u3002\u786E\u8BA4\u7EE7\u7EED\uFF1F";
         internal const string PackageManagerRegistrationHelp = "\u5B98\u65B9\u6A21\u5757\u7531 PMR_OfficialPackageRegistry \u6CE8\u518C\uFF0C\u4E0D\u4EE3\u8868\u5DF2\u5B58\u5728\u672C\u5730\u5B9E\u4F8B\u3002";
         internal const string PackageManagerRegistrationEditHelp = "\u6B64\u9879\u4E3A\u5B98\u65B9\u6CE8\u518C\u5B9A\u4E49\u3002\u672C\u5730\u5B9E\u4F8B\u8BF7\u5728\u201C\u672C\u5730\u6A21\u5757\u201D\u4E2D\u67E5\u770B\u3002";
         internal const string PackageManagerBaseHidden = "\u57FA\u7840\u5305\u5B57\u6BB5\u5DF2\u9690\u85CF\u3002\u9700\u8981\u4FEE\u6539\u65F6\u8BF7\u76F4\u63A5\u7F16\u8F91\u5BF9\u5E94 JSON \u6587\u4EF6\u3002";
@@ -79,6 +105,10 @@ namespace PMR.Editor
         internal const string PackageManagerGitEmptyWarning = "\u5F53\u524D Git \u4FE1\u606F\u4E3A\u7A7A\u3002";
         internal const string PackageManagerPullGitFailedPrefix = "\u62C9\u53D6 Git \u5931\u8D25\uff1a";
         internal const string PackageManagerPullGitSuccessPrefix = "\u5DF2\u62C9\u53D6 Git\uff1a";
+        internal const string PackageManagerUpdateFramework = "\u66F4\u65B0\u6846\u67B6";
+        internal const string PackageManagerUpdateFrameworkTitle = "\u66F4\u65B0\u6846\u67B6";
+        internal const string PackageManagerUpdateFrameworkConfirm = "\u8986\u76D6\u5E76\u66F4\u65B0";
+        internal const string PackageManagerUpdateFrameworkSuccess = "\u5DF2\u8986\u76D6\u66F4\u65B0\u672C\u5730\u6846\u67B6\u3002";
         internal const string PackageManagerCheckUpdates = "\u68C0\u67E5\u66F4\u65B0";
         internal const string PackageManagerUpdate = "\u66F4\u65B0";
         internal const string PackageManagerSkipUpdate = "\u7A0D\u540E\u5904\u7406";

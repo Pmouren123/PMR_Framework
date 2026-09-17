@@ -8,7 +8,7 @@ Call the public static method from the Unity Editor:
 string responseJson = PMR_ModulePackageAI.Execute(requestJson);
 ```
 
-The protocol is `com.pmr.framework.package-ai` version `1.1.0`. The `protocol` request field is optional, but a supplied value must match.
+The protocol is `com.pmr.framework.package-ai` version `1.2.0`. The `protocol` request field is optional, but a supplied value must match.
 
 ## Operations
 
@@ -18,15 +18,16 @@ The protocol is `com.pmr.framework.package-ai` version `1.1.0`. The `protocol` r
 | `list` | optional `scope`, `query` | Lists `all`, `official`, `local`, or `custom` package records |
 | `get` | `id`; optional `scope` | Exact match against module ID, registry ID, package name, config path, or workspace path |
 | `sync` | `confirm:true` | Rebuilds the derived local module catalog |
-| `install` | `id`, then `confirm:true` | Resolves an official registration and imports its registered Git source |
+| `install` | `id`, then `confirm:true` | Resolves an official module registration and imports its Git source |
 | `import` | `source`; `path` for disk or `gitUrl` for Git; then `confirm:true` | Imports one or more module workspaces |
-| `check_updates` | optional `id` | Fetches Git-backed local packages and reports the remote version without changing `Modules` |
-| `update` | `id`, then `confirm:true` and `overwrite:true` | Replaces the selected local workspace with a newer Git package; decline confirmation to keep the current version |
+| `check_updates` | optional `id` | Fetches Git-backed local modules and reports the remote version without changing `Modules` |
+| `update` | `id`, then `confirm:true` and `overwrite:true` | Replaces the selected local module workspace with a newer Git package |
+| `update_framework` | `confirm:true` and `overwrite:true` | Overwrites local framework files from `PMR_Framework.GitUrl` and preserves `Modules` |
 | `uninstall` | `id`; then `confirm:true` and exact `workspacePath` | Deletes only a package-manager external import directly below `Modules` |
 
-Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `install`, `import`, or `update`.
+Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `install`, `import`, `update`, or `update_framework`.
 
-Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source from registry/import origin (not from module JSON self-URL).
+Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source resolved from module JSON `gitUrl`, then import origin, then the official registry. The framework is not a package record; update it with `update_framework`.
 
 Important response codes:
 
@@ -59,6 +60,16 @@ If `updateAvailable` is true, confirm replacement explicitly:
 
 ```json
 {"action":"update","id":"PMR.UI","confirm":true,"overwrite":true}
+```
+
+Update the framework independently of module packages:
+
+```json
+{"action":"update_framework"}
+```
+
+```json
+{"action":"update_framework","confirm":true,"overwrite":true}
 ```
 
 ## Examples

@@ -14,7 +14,7 @@
         },
         "protocolVersion": {
             "type": "string",
-            "description": "Module config protocol version. Current value is 1.4.0."
+            "description": "Module config protocol version. Current value is 1.5.0."
         },
         "module": {
             "type": "object",
@@ -45,6 +45,10 @@
                 },
                 "codeAssembly": {
                     "type": "string"
+                },
+                "gitUrl": {
+                    "type": "string",
+                    "description": "Module-owned Git URL used by Quick Clone to replace the local workspace with the remote package."
                 }
             },
             "additionalProperties": false

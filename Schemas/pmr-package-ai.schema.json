@@ -20,6 +20,7 @@
         "import",
         "check_updates",
         "update",
+        "update_framework",
         "uninstall"
       ]
     },

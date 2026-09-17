@@ -58,6 +58,35 @@ namespace PMR.Editor
             return result;
         }
 
+        public static PMR_ModulePackageImportResult ImportFrameworkFromGit(string gitUrl, bool overwriteExisting)
+        {
+            var result = new PMR_ModulePackageImportResult();
+            gitUrl = NormalizeGitInput(gitUrl);
+            if (string.IsNullOrWhiteSpace(gitUrl))
+            {
+                result.Error = PMR_Text.PackageManagerImportGitUrlEmpty;
+                return result;
+            }
+
+            var source = new PMR_ModulePackageSourceStore.GitSource
+            {
+                gitUrl = gitUrl,
+                cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(gitUrl)
+            };
+
+            if (!PMR_ModulePackageGit.PullOrClone(source, out string gitOutput))
+            {
+                result.Error = PMR_Text.PackageManagerImportGitCloneFailed;
+                result.GitOutput = gitOutput ?? string.Empty;
+                return result;
+            }
+
+            result = ReplaceFrameworkFromPreparedSource(
+                PMR_ModulePackageGit.GetWorkingPath(source), overwriteExisting);
+            result.GitOutput = gitOutput ?? string.Empty;
+            return result;
+        }
+
         private static PMR_ModulePackageImportResult ImportPreparedSource(
             string sourcePath,
             string preferredRootName,
@@ -258,6 +287,104 @@ namespace PMR.Editor
                     }
                 }
             }
+        }
+
+        private static PMR_ModulePackageImportResult ReplaceFrameworkFromPreparedSource(
+            string sourcePath, bool overwriteExisting)
+        {
+            var result = new PMR_ModulePackageImportResult();
+            try
+            {
+                string sourceRoot = NormalizeFullPath(sourcePath);
+                if (string.IsNullOrWhiteSpace(sourceRoot) || !Directory.Exists(sourceRoot))
+                {
+                    result.Error = PMR_Text.PackageManagerImportSourceMissing;
+                    return result;
+                }
+
+                string destination = NormalizeFullPath(PMR_ModulePath.FrameworkRootPath);
+                if (string.IsNullOrWhiteSpace(destination))
+                {
+                    result.Error = PMR_Text.PackageManagerImportModulesRootMissing;
+                    return result;
+                }
+
+                string assetPath = PMR_ModulePath.ToAssetPath(destination);
+                if (string.IsNullOrWhiteSpace(assetPath))
+                    assetPath = destination;
+
+                if (Directory.Exists(destination) && !overwriteExisting)
+                {
+                    result.RequiresOverwrite = true;
+                    result.ConflictingWorkspacePaths.Add(assetPath);
+                    return result;
+                }
+
+                Directory.CreateDirectory(destination);
+                ReplaceDirectoryContents(sourceRoot, destination, IsPreservedFrameworkEntry);
+                result.ImportedWorkspacePaths.Add(assetPath);
+                result.Succeeded = true;
+                return result;
+            }
+            catch (Exception exception)
+            {
+                result.Error = exception.Message;
+                return result;
+            }
+        }
+
+        private static void ReplaceDirectoryContents(
+            string sourceRoot, string destination, Func<string, bool> preserveDestinationEntry)
+        {
+            string[] sourceEntries = Directory.GetFileSystemEntries(sourceRoot);
+            string[] destinationEntries = Directory.GetFileSystemEntries(destination);
+            for (int i = 0; i < destinationEntries.Length; i++)
+            {
+                string name = Path.GetFileName(destinationEntries[i]);
+                if (preserveDestinationEntry(name))
+                    continue;
+                DeleteFileOrDirectory(destinationEntries[i]);
+            }
+
+            for (int i = 0; i < sourceEntries.Length; i++)
+            {
+                string name = Path.GetFileName(sourceEntries[i]);
+                if (preserveDestinationEntry(name) || ShouldSkipFrameworkSourceName(name))
+                    continue;
+
+                string target = Path.Combine(destination, name);
+                if (Directory.Exists(sourceEntries[i]))
+                    CopyDirectory(sourceEntries[i], target);
+                else
+                    File.Copy(sourceEntries[i], target, true);
+            }
+        }
+
+        private static bool IsPreservedFrameworkEntry(string name)
+        {
+            return string.Equals(name, GitDirectoryName, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(name, PMR_ModulePath.ModulesFolderName, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(name, PMR_ModulePath.ModulesFolderName + ".meta", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool ShouldSkipFrameworkSourceName(string name)
+        {
+            return string.Equals(name, GitDirectoryName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void DeleteFileOrDirectory(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+                return;
+            }
+
+            if (File.Exists(path))
+                File.Delete(path);
         }
 
         private static List<string> FindWorkspaceRoots(string sourceRoot)

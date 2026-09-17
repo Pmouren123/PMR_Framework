@@ -139,6 +139,7 @@ namespace PMR.Editor
             DrawIndented(() =>
             {
                 options.Version = EditorGUILayout.TextField(PMR_Text.ModuleCreatorVersion, options.Version);
+                options.GitUrl = EditorGUILayout.TextField(PMR_Text.ModuleCreatorGitUrl, options.GitUrl);
             });
         }
 

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using PMR;
 using UnityEditor;
 using UnityEngine;
 
@@ -208,7 +207,8 @@ namespace PMR.Editor
                 string.Empty,
                 entry.codeType,
                 entry.codeAssembly,
-                registryId);
+                registryId,
+                entry.gitUrl);
             module.packageManager.summary = entry.summary ?? string.Empty;
             List<string> descriptionParagraphs = GetDescriptionParagraphs(entry);
             module.packageManager.description = string.Join(Environment.NewLine + Environment.NewLine,

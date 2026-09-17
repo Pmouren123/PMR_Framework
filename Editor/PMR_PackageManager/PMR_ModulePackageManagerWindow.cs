@@ -175,6 +175,13 @@ namespace PMR.Editor
             if (GUILayout.Button(PMR_Text.PackageManagerCheckUpdates, EditorStyles.toolbarButton, GUILayout.Width(72f)))
                 CheckForUpdates(GetSelectedPackageItems(SelectedNodes));
 
+            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(PMR_Framework.GitUrl)))
+            {
+                if (GUILayout.Button(PMR_Text.PackageManagerUpdateFramework, EditorStyles.toolbarButton,
+                        GUILayout.Width(72f)))
+                    UpdateFramework();
+            }
+
             if (SelectedNodes.Count <= 1)
             {
                 PMR_ModulePackageInfo item = node != null && !node.IsGroup ? node.Value : null;
@@ -289,12 +296,12 @@ namespace PMR.Editor
             else
                 menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerCopyGitPath));
 
-            if (item.IsRegistryRegistration && !string.IsNullOrWhiteSpace(gitUrl))
+            if (CanQuickClone(item))
                 menu.AddItem(new GUIContent(PMR_Text.PackageManagerQuickClone), false, () => QuickClone(item));
             else
                 menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerQuickClone));
 
-            if (item.Source != null && item.Source.IsOfficial && !string.IsNullOrWhiteSpace(gitUrl))
+            if (CanPullGit(item))
                 menu.AddItem(new GUIContent(PMR_Text.PackageManagerPullGit), false, () => PullGit(item));
             else
                 menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerPullGit));
@@ -467,7 +474,7 @@ namespace PMR.Editor
         private static string GetGroupHelp(string key)
         {
             if (string.Equals(key, "category:official", StringComparison.Ordinal))
-                return "\u5B98\u65B9\u6A21\u5757\u6765\u81EA PMR \u6838\u5FC3\u6A21\u5757\u6E90\u3002";
+                return "\u5B98\u65B9\u6A21\u5757\u6765\u81EA PMR \u6838\u5FC3\u6A21\u5757\u6E90\u3002\u6846\u67B6\u66F4\u65B0\u8BF7\u4F7F\u7528\u5DE5\u5177\u680F\u7684\u72EC\u7ACB\u6309\u94AE\u3002";
             if (string.Equals(key, "category:local", StringComparison.Ordinal))
                 return "\u672C\u5730\u6A21\u5757\u6765\u81EA\u5F53\u524D\u9879\u76EE Modules \u76EE\u5F55\uFF0C\u5E76\u6309\u5B98\u65B9\u6216\u81EA\u6709\u5F52\u5C5E\u5206\u7C7B\u3002";
             if (string.Equals(key, LocalOfficialGroupKey, StringComparison.Ordinal))
@@ -527,6 +534,49 @@ namespace PMR.Editor
             RunImport(overwrite => PMR_ModulePackageImporter.ImportFromGit(gitUrl, overwrite));
         }
 
+        private void UpdateFramework()
+        {
+            string gitUrl = PMR_Framework.GitUrl;
+            if (string.IsNullOrWhiteSpace(gitUrl))
+            {
+                operationStatus = PMR_Text.PackageManagerGitEmptyWarning;
+                Repaint();
+                return;
+            }
+
+            PMR_ModulePackageImportResult result = PMR_ModulePackageImporter.ImportFrameworkFromGit(gitUrl, false);
+            if (result.RequiresOverwrite)
+            {
+                if (!EditorUtility.DisplayDialog(
+                        PMR_Text.PackageManagerUpdateFrameworkTitle,
+                        PMR_Text.PackageManagerFrameworkOverwriteMessage,
+                        PMR_Text.PackageManagerUpdateFrameworkConfirm,
+                        PMR_Text.PackageManagerCancel))
+                {
+                    return;
+                }
+
+                result = PMR_ModulePackageImporter.ImportFrameworkFromGit(gitUrl, true);
+            }
+
+            if (!result.Succeeded)
+            {
+                string detail = string.IsNullOrWhiteSpace(result.GitOutput)
+                    ? result.Error
+                    : result.Error + Environment.NewLine + result.GitOutput;
+                operationStatus = PMR_Text.PackageManagerImportFailedPrefix + detail;
+                Debug.LogWarning(operationStatus);
+                Repaint();
+                return;
+            }
+
+            operationStatus = PMR_Text.PackageManagerUpdateFrameworkSuccess;
+            SessionState.SetBool(PendingImportSyncKey, true);
+            AssetDatabase.Refresh();
+            ReloadTree();
+            Repaint();
+        }
+
         private List<PMR_ModulePackageInfo> GetSelectedPackageItems(
             IReadOnlyList<PMR_SearchTreeNode<PMR_ModulePackageInfo>> nodes)
         {
@@ -549,10 +599,8 @@ namespace PMR.Editor
             for (int i = 0; i < items.Count; i++)
             {
                 PMR_ModulePackageInfo item = items[i];
-                if (item == null || !item.IsRegistryRegistration) continue;
-                string gitUrl = GetCloneGitUrl(item);
-                if (!string.IsNullOrWhiteSpace(gitUrl))
-                    packageQueue.Enqueue(PackageQueueOperation.Clone(gitUrl, item));
+                if (!CanQuickClone(item)) continue;
+                packageQueue.Enqueue(PackageQueueOperation.Clone(GetCloneGitUrl(item), item));
             }
 
             StartPackageQueue();
@@ -564,11 +612,8 @@ namespace PMR.Editor
             for (int i = 0; i < items.Count; i++)
             {
                 PMR_ModulePackageInfo item = items[i];
-                if (item != null && item.Source != null && item.Source.IsOfficial &&
-                    !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
-                {
+                if (CanPullGit(item))
                     packageQueue.Enqueue(PackageQueueOperation.Pull(item));
-                }
             }
 
             StartPackageQueue();
@@ -604,7 +649,7 @@ namespace PMR.Editor
             for (int i = 0; i < items.Count; i++)
             {
                 PMR_ModulePackageInfo item = items[i];
-                if (item != null && item.IsRegistryRegistration && !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
+                if (CanQuickClone(item))
                     result.Add(item);
             }
             return result;
@@ -618,11 +663,8 @@ namespace PMR.Editor
             for (int i = 0; i < items.Count; i++)
             {
                 PMR_ModulePackageInfo item = items[i];
-                if (item != null && item.Source != null && item.Source.IsOfficial &&
-                    !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
-                {
+                if (CanPullGit(item))
                     result.Add(item);
-                }
             }
             return result;
         }
@@ -949,15 +991,19 @@ namespace PMR.Editor
             }
         }
 
+        private static bool CanQuickClone(PMR_ModulePackageInfo item)
+        {
+            return item != null && !string.IsNullOrWhiteSpace(GetCloneGitUrl(item));
+        }
+
+        private static bool CanPullGit(PMR_ModulePackageInfo item)
+        {
+            return item != null && !string.IsNullOrWhiteSpace(GetCloneGitUrl(item));
+        }
+
         private static string GetCloneGitUrl(PMR_ModulePackageInfo item)
         {
-            if (item == null)
-                return string.Empty;
-            if (!string.IsNullOrWhiteSpace(item.ImportGitUrl))
-                return item.ImportGitUrl;
-            if (item.Source != null && !string.IsNullOrWhiteSpace(item.Source.GitUrl))
-                return item.Source.GitUrl;
-            return string.Empty;
+            return item == null ? string.Empty : item.GitPath ?? string.Empty;
         }
 
         private void RunImport(Func<bool, PMR_ModulePackageImportResult> import)

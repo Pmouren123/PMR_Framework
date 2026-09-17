@@ -44,11 +44,16 @@ namespace PMR.Editor
         public string PackageDescription => Document?.packageManager?.description ?? string.Empty;
         public string Version => Document?.module?.version ?? string.Empty;
         public string FrameworkVersion => Document?.module?.frameworkVersion ?? string.Empty;
-        /// <summary>Git URL from import origin or source registry. Module JSON does not store self URLs.</summary>
+        /// <summary>
+        /// Git URL from the module JSON, then import origin, then the official/source registry.
+        /// </summary>
         public string GitPath
         {
             get
             {
+                string declared = Document?.module?.gitUrl;
+                if (!string.IsNullOrWhiteSpace(declared))
+                    return declared.Trim();
                 if (!string.IsNullOrWhiteSpace(ImportGitUrl))
                     return ImportGitUrl;
                 if (Source != null && !string.IsNullOrWhiteSpace(Source.GitUrl))

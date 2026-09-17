@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using PMR.Editor;
 using UnityEditor;
@@ -7,6 +8,25 @@ using UnityEngine;
 public static class PMR_ModuleFolderMenu
 {
     private const string MenuPath = "Assets/PMR/\u5C06\u6587\u4EF6\u5939\u53D8\u4E3APMR\u6A21\u5757";
+
+    [MenuItem(PMR_Text.ModuleConfigModifierAssetMenu, false, 998)]
+    private static void EditSelectedModuleConfig()
+    {
+        string workspacePath;
+        string configPath;
+        if (!TryGetSelectedModuleLocation(out workspacePath, out configPath))
+            return;
+
+        PMR_ModuleConfigModifierWindow.OpenWorkspace(workspacePath, configPath);
+    }
+
+    [MenuItem(PMR_Text.ModuleConfigModifierAssetMenu, true)]
+    private static bool ValidateEditSelectedModuleConfig()
+    {
+        string workspacePath;
+        string configPath;
+        return TryGetSelectedModuleLocation(out workspacePath, out configPath);
+    }
 
     [MenuItem(MenuPath, false, 999)]
     private static void ConvertSelectedFolder()
@@ -55,5 +75,36 @@ public static class PMR_ModuleFolderMenu
         return !string.IsNullOrWhiteSpace(path) && AssetDatabase.IsValidFolder(path)
             ? path.Replace('\\', '/')
             : string.Empty;
+    }
+
+    private static bool TryGetSelectedModuleLocation(out string workspacePath, out string configPath)
+    {
+        workspacePath = string.Empty;
+        configPath = string.Empty;
+
+        UnityEngine.Object selected = Selection.activeObject;
+        if (selected == null)
+            return false;
+
+        string path = AssetDatabase.GetAssetPath(selected);
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        path = path.Replace('\\', '/');
+        if (AssetDatabase.IsValidFolder(path))
+        {
+            workspacePath = path;
+            return true;
+        }
+
+        if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+            !PMR_ModuleJsonGenerator.TryLoadModuleJson(path, out _))
+            return false;
+
+        configPath = path;
+        workspacePath = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(workspacePath))
+            workspacePath = workspacePath.Replace('\\', '/');
+        return !string.IsNullOrWhiteSpace(workspacePath);
     }
 }

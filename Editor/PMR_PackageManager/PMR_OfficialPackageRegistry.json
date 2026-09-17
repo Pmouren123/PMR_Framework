@@ -56,7 +56,7 @@
             "summary": "局域网房间、NAT 穿透与状态同步。",
             "descriptionParagraphs": [
                 "PMR RoomNet 用 UDP 广播搜房，对局默认走可靠 UDP，可选 TCP 或 Steam P2P。PunchSystem 负责 STUN、打洞和 Steam 大厅对接。",
-                "业务代码通过 PMR_RoomNet 开房、进房、生成玩家和同步。需要改端口、人数或预制体时，用 GameObject/PMR_Framework/RoomNet/挂到 MainFrameWork。"
+                "业务代码通过 PMR_RoomNet 开房、进房、生成玩家和同步。需要改端口、人数或预制体时，用 GameObject/PMR_Framework/RoomNet/挂到 MainFrameWork 或 挂到 ScenesFramework。"
             ],
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-room-net",

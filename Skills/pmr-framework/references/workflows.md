@@ -148,7 +148,7 @@ Before editing a manager or lifecycle base:
 
 - `PMRFramework.asmdef`: reusable runtime code, no `UnityEditor` dependency.
 - `Editor/PMRFrameworkEditor.asmdef`: core editor tooling.
-- Module metadata types (`BaseModule`, module JSON protocol/path helpers, package manager, and creator) belong in Editor assemblies and must not leak into `PMRFramework`.
+- Module metadata types (`BaseModule`, module JSON protocol/path helpers, package manager, creator, and config modifier) belong in Editor assemblies and must not leak into `PMRFramework`.
 - Tool-specific editor assemblies, such as Excel and UI editor tooling, remain under their tool's `Editor` folder.
 - Consuming runtime code adds `PMRFramework` to its `.asmdef` references. Consuming editor code also references the relevant runtime assembly.
 

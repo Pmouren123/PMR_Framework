@@ -19,7 +19,8 @@ namespace PMR.Editor
             string frameworkVersion,
             string codeType,
             string codeAssembly,
-            string registryId = null)
+            string registryId = null,
+            string gitUrl = null)
         {
             var document = new PMR_ModuleJsonDocument();
             document.module.id = moduleId ?? string.Empty;
@@ -29,6 +30,7 @@ namespace PMR.Editor
             document.module.frameworkVersion = frameworkVersion ?? string.Empty;
             document.module.codeType = codeType ?? string.Empty;
             document.module.codeAssembly = codeAssembly ?? string.Empty;
+            document.module.gitUrl = gitUrl ?? string.Empty;
             return document;
         }
 
@@ -44,7 +46,9 @@ namespace PMR.Editor
                 module.Version,
                 module.FrameworkVersion,
                 type.FullName,
-                type.Assembly.GetName().Name);
+                type.Assembly.GetName().Name,
+                null,
+                module.GitUrl);
         }
     }
 
@@ -58,6 +62,7 @@ namespace PMR.Editor
         public string frameworkVersion;
         public string codeType;
         public string codeAssembly;
+        public string gitUrl;
     }
 
     [Serializable]
@@ -89,7 +94,7 @@ namespace PMR.Editor
     public static class PMR_ModuleJsonProtocol
     {
         public const string Protocol = "com.pmr.framework.module";
-        public const string ProtocolVersion = "1.4.0";
+        public const string ProtocolVersion = "1.5.0";
         public const string OfficialOwnership = "official";
         public const string UserOwnership = "user";
 
