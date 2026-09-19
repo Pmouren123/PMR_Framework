@@ -79,6 +79,8 @@ The base window provides:
 - refresh, locate, double-click, context-menu, create, and delete hooks;
 - project-change and Undo reload handling.
 
+Override `WindowHeaderHeight` and `DrawWindowHeader(Rect)` to draw a full-width header above the split panes, such as `PMR_InspectorGUI.TabBar`. Keep the header height in pixels; `0` disables it.
+
 ## Extension Hooks
 
 Override only the behavior the window owns:

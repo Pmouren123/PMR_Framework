@@ -80,7 +80,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageAI
     {
         public const string Protocol = "com.pmr.framework.package-ai";
-        public const string ProtocolVersion = "1.2.0";
+        public const string ProtocolVersion = "1.3.0";
 
         private const string ScopeAll = "all";
         private const string ScopeOfficial = "official";
@@ -273,8 +273,44 @@ namespace PMR.Editor
         private static PMR_ModulePackageAIResponse Import(PMR_ModulePackageAIRequest request)
         {
             string source = Normalize(request.source);
-            if (source != "disk" && source != "git")
-                return Error("import", "invalid_source", "Source must be disk or git.");
+            if (source != "disk" && source != "git" && source != "bundle")
+                return Error("import", "invalid_source", "Source must be disk, git, or bundle.");
+
+            if (source == "bundle")
+            {
+                if (string.IsNullOrWhiteSpace(request.path))
+                    return Error("import", "path_required", "A module bundle JSON path is required.");
+                if (!PMR_ModuleBundleStore.TryLoad(request.path, out PMR_ModuleBundleDocument document, out string error))
+                    return Error("import", "invalid_bundle", error);
+
+                List<PMR_ModuleBundleModule> modules = PMR_ModuleBundleStore.GetImportableModules(document);
+                if (modules.Count == 0)
+                    return Error("import", "no_packages_found", PMR_Text.PackageManagerImportBundleEmpty);
+
+                if (!request.confirm)
+                {
+                    var preview = Confirmation("import",
+                        "Import every Git module listed in the module bundle JSON.");
+                    for (int i = 0; i < modules.Count; i++)
+                    {
+                        preview.packages.Add(new PMR_ModulePackageAIItem
+                        {
+                            id = string.IsNullOrWhiteSpace(modules[i].displayName)
+                                ? modules[i].gitUrl
+                                : modules[i].displayName,
+                            displayName = modules[i].displayName ?? string.Empty,
+                            gitUrl = modules[i].gitUrl ?? string.Empty,
+                            category = "bundle",
+                            configPath = request.path
+                        });
+                    }
+
+                    return preview;
+                }
+
+                return FinishImport("import",
+                    PMR_ModulePackageImporter.ImportFromBundle(request.path, request.overwrite));
+            }
 
             if (source == "disk")
             {

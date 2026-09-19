@@ -1,0 +1,47 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "com.pmr.framework.module-bundle.schema.json",
+    "title": "PMR Module Bundle",
+    "type": "object",
+    "required": [
+        "protocol",
+        "protocolVersion",
+        "packageName",
+        "modules"
+    ],
+    "properties": {
+        "protocol": {
+            "const": "com.pmr.framework.module-bundle"
+        },
+        "protocolVersion": {
+            "type": "string"
+        },
+        "id": {
+            "type": "string"
+        },
+        "packageName": {
+            "type": "string",
+            "description": "Display name of the integration pack."
+        },
+        "modules": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "displayName",
+                    "gitUrl"
+                ],
+                "properties": {
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "gitUrl": {
+                        "type": "string"
+                    }
+                },
+                "additionalProperties": false
+            }
+        }
+    },
+    "additionalProperties": false
+}

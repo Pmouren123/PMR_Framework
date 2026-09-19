@@ -17,7 +17,7 @@ public static class PMR_ModuleFolderMenu
         if (!TryGetSelectedModuleLocation(out workspacePath, out configPath))
             return;
 
-        PMR_ModuleConfigModifierWindow.OpenWorkspace(workspacePath, configPath);
+        PMR_ModuleEditorWindow.OpenWorkspace(workspacePath, configPath);
     }
 
     [MenuItem(PMR_Text.ModuleConfigModifierAssetMenu, true)]

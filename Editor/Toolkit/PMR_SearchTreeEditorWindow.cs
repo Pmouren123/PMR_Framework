@@ -67,9 +67,13 @@ namespace PMR.Editor
         protected virtual bool ShowDeleteButton => true;
         protected virtual bool ShowDeleteForMultiSelection => false;
         protected virtual bool ShowDefaultContextItemsForMultiSelection => true;
+        protected virtual float WindowHeaderHeight => 0f;
 
         /// <summary>Builds root nodes. Keys must remain stable to preserve selection across reloads.</summary>
         protected abstract IEnumerable<PMR_SearchTreeNode<T>> BuildTree();
+
+        /// <summary>Optional full-width header above the split panes, such as a tab bar.</summary>
+        protected virtual void DrawWindowHeader(Rect rect) { }
 
         protected virtual void OnEnable()
         {
@@ -92,30 +96,37 @@ namespace PMR.Editor
             EnsureTree();
             if (!hasLoadedTree) ReloadTree();
 
+            float headerHeight = Mathf.Max(0f, WindowHeaderHeight);
+            float contentY = headerHeight;
+            float contentHeight = Mathf.Max(0f, position.height - contentY);
+
             float maxLeft = Mathf.Max(MinimumLeftPaneWidth, position.width - MinimumRightPaneWidth - SplitterWidth);
             leftPaneWidth = Mathf.Clamp(leftPaneWidth, MinimumLeftPaneWidth, maxLeft);
 
-            Rect leftToolbarRect = new Rect(0f, 0f, leftPaneWidth, ToolbarHeight);
+            if (headerHeight > 0f)
+                DrawWindowHeader(new Rect(0f, 0f, position.width, headerHeight));
+
+            Rect leftToolbarRect = new Rect(0f, contentY, leftPaneWidth, ToolbarHeight);
             Rect rightToolbarRect = new Rect(
                 leftPaneWidth + SplitterWidth,
-                0f,
+                contentY,
                 Mathf.Max(0f, position.width - leftPaneWidth - SplitterWidth),
                 ToolbarHeight);
             Rect treeRect = new Rect(
                 0f,
-                ToolbarHeight,
+                contentY + ToolbarHeight,
                 leftPaneWidth,
-                Mathf.Max(0f, position.height - ToolbarHeight));
+                Mathf.Max(0f, contentHeight - ToolbarHeight));
             Rect splitterRect = new Rect(
                 leftPaneWidth,
-                0f,
+                contentY,
                 SplitterWidth,
-                position.height);
+                contentHeight);
             Rect detailsRect = new Rect(
                 leftPaneWidth + SplitterWidth,
-                ToolbarHeight,
+                contentY + ToolbarHeight,
                 Mathf.Max(0f, position.width - leftPaneWidth - SplitterWidth),
-                Mathf.Max(0f, position.height - ToolbarHeight));
+                Mathf.Max(0f, contentHeight - ToolbarHeight));
 
             DrawLeftToolbar(leftToolbarRect);
             DrawRightToolbar(rightToolbarRect);

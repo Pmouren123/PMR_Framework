@@ -366,10 +366,6 @@ namespace PMR.Editor
                 }
             }
 
-            List<string> userSources = PMR_ModulePackageSourceStore.LoadUserSources();
-            for (int i = 0; i < userSources.Count; i++)
-                TryAddWorkspace(workspaces, seen, userSources[i], false);
-
             if (extraWorkspacePaths != null)
             {
                 foreach (string extraPath in extraWorkspacePaths)

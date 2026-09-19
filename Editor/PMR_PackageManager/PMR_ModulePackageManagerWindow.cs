@@ -169,6 +169,9 @@ namespace PMR.Editor
             if (GUILayout.Button(PMR_Text.PackageManagerImportGit, EditorStyles.toolbarButton, GUILayout.Width(72f)))
                 PMR_ModulePackageGitImportWindow.Open(ImportFromGit);
 
+            if (GUILayout.Button(PMR_Text.PackageManagerImportBundle, EditorStyles.toolbarButton, GUILayout.Width(88f)))
+                ShowImportBundleMenu();
+
             if (GUILayout.Button(PMR_Text.PackageManagerSync, EditorStyles.toolbarButton, GUILayout.Width(54f)))
                 SyncCatalog(true);
 
@@ -523,6 +526,48 @@ namespace PMR.Editor
         private void ImportFromGit(string gitUrl)
         {
             RunImport(overwrite => PMR_ModulePackageImporter.ImportFromGit(gitUrl, overwrite));
+        }
+
+        private void ShowImportBundleMenu()
+        {
+            var menu = new GenericMenu();
+            List<PMR_ModuleBundleFile> files = PMR_ModuleBundleStore.LoadAll();
+            for (int i = 0; i < files.Count; i++)
+            {
+                PMR_ModuleBundleFile file = files[i];
+                if (file == null || string.IsNullOrWhiteSpace(file.AssetPath))
+                    continue;
+
+                string path = file.AssetPath;
+                menu.AddItem(new GUIContent(PMR_ModuleBundleStore.GetPackageName(file)), false,
+                    () => ImportFromBundle(path));
+            }
+
+            if (files.Count > 0)
+                menu.AddSeparator(string.Empty);
+
+            menu.AddItem(new GUIContent(PMR_Text.PackageManagerImportBundleFromFile), false, SelectAndImportBundle);
+            menu.ShowAsContext();
+        }
+
+        private void SelectAndImportBundle()
+        {
+            PMR_ModulePackageConfigPaths.EnsureBundlesFolder();
+            string start = PMR_ModulePackagePathUtility.ToAbsolutePath(
+                PMR_ModulePackageConfigPaths.BundlesFolderAssetPath);
+            string selected = EditorUtility.OpenFilePanel(
+                PMR_Text.PackageManagerImportBundleDialogTitle,
+                Directory.Exists(start) ? start : PMR_ModulePath.AssetsRootPath,
+                "json");
+            if (string.IsNullOrWhiteSpace(selected))
+                return;
+
+            ImportFromBundle(selected);
+        }
+
+        private void ImportFromBundle(string path)
+        {
+            RunImport(overwrite => PMR_ModulePackageImporter.ImportFromBundle(path, overwrite));
         }
 
         private void QuickClone(PMR_ModulePackageInfo item)

@@ -25,6 +25,69 @@ namespace PMR.Editor
             return ImportPreparedSource(sourcePath, string.Empty, string.Empty, overwriteExisting);
         }
 
+        public static PMR_ModulePackageImportResult ImportFromBundle(string bundlePath, bool overwriteExisting)
+        {
+            var result = new PMR_ModulePackageImportResult();
+            if (!PMR_ModuleBundleStore.TryLoad(bundlePath, out PMR_ModuleBundleDocument document, out string error))
+            {
+                result.Error = string.IsNullOrWhiteSpace(error)
+                    ? PMR_Text.PackageManagerImportBundleInvalid
+                    : error;
+                return result;
+            }
+
+            List<PMR_ModuleBundleModule> modules = PMR_ModuleBundleStore.GetImportableModules(document);
+            if (modules.Count == 0)
+            {
+                result.Error = PMR_Text.PackageManagerImportBundleEmpty;
+                return result;
+            }
+
+            for (int i = 0; i < modules.Count; i++)
+            {
+                PMR_ModulePackageImportResult one = ImportFromGit(modules[i].gitUrl, overwriteExisting);
+                if (!string.IsNullOrWhiteSpace(one.GitOutput))
+                {
+                    if (result.GitOutput.Length > 0)
+                        result.GitOutput += Environment.NewLine;
+                    result.GitOutput += one.GitOutput;
+                }
+
+                if (one.RequiresOverwrite)
+                {
+                    result.RequiresOverwrite = true;
+                    for (int j = 0; j < one.ConflictingWorkspacePaths.Count; j++)
+                    {
+                        string conflict = one.ConflictingWorkspacePaths[j];
+                        if (!result.ConflictingWorkspacePaths.Contains(conflict))
+                            result.ConflictingWorkspacePaths.Add(conflict);
+                    }
+
+                    continue;
+                }
+
+                if (!one.Succeeded)
+                {
+                    result.Error = string.IsNullOrWhiteSpace(one.Error)
+                        ? PMR_Text.PackageManagerImportFailedPrefix +
+                          (string.IsNullOrWhiteSpace(modules[i].displayName)
+                              ? modules[i].gitUrl
+                              : modules[i].displayName)
+                        : one.Error;
+                    return result;
+                }
+
+                for (int j = 0; j < one.ImportedWorkspacePaths.Count; j++)
+                    result.ImportedWorkspacePaths.Add(one.ImportedWorkspacePaths[j]);
+            }
+
+            if (result.RequiresOverwrite && !overwriteExisting)
+                return result;
+
+            result.Succeeded = true;
+            return result;
+        }
+
         public static PMR_ModulePackageImportResult ImportFromGit(string gitUrl, bool overwriteExisting)
         {
             var result = new PMR_ModulePackageImportResult();

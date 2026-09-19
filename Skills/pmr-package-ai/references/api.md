@@ -8,7 +8,7 @@ Call the public static method from the Unity Editor:
 string responseJson = PMR_ModulePackageAI.Execute(requestJson);
 ```
 
-The protocol is `com.pmr.framework.package-ai` version `1.2.0`. The `protocol` request field is optional, but a supplied value must match.
+The protocol is `com.pmr.framework.package-ai` version `1.3.0`. The `protocol` request field is optional, but a supplied value must match.
 
 ## Operations
 
@@ -19,7 +19,7 @@ The protocol is `com.pmr.framework.package-ai` version `1.2.0`. The `protocol` r
 | `get` | `id`; optional `scope` | Exact match against module ID, registry ID, package name, config path, or workspace path |
 | `sync` | `confirm:true` | Rebuilds the derived local module catalog |
 | `install` | `id`, then `confirm:true` | Resolves an official module registration and imports its Git source |
-| `import` | `source`; `path` for disk or `gitUrl` for Git; then `confirm:true` | Imports one or more module workspaces |
+| `import` | `source`; `path` for disk or bundle, or `gitUrl` for Git; then `confirm:true` | Imports one or more module workspaces |
 | `check_updates` | optional `id` | Fetches Git-backed local modules and reports the remote version without changing `Modules` |
 | `update` | `id`, then `confirm:true` and `overwrite:true` | Replaces the selected local module workspace with a newer Git package |
 | `update_framework` | `confirm:true` and `overwrite:true` | Overwrites local framework files from `PMR_Framework.GitUrl` and preserves `Modules` |
@@ -98,6 +98,16 @@ Import a disk workspace:
 
 ```json
 {"action":"import","source":"disk","path":"D:/PMRModules/MyModule","confirm":true}
+```
+
+Import a module integration pack JSON (`com.pmr.framework.module-bundle`). The pack stores a package name plus module display names and Git URLs; each Git URL is imported in order:
+
+```json
+{"action":"import","source":"bundle","path":"Assets/pmr_-framework/Editor/PMR_PackageManager/Config/Bundles/Starter.json"}
+```
+
+```json
+{"action":"import","source":"bundle","path":"Assets/pmr_-framework/Editor/PMR_PackageManager/Config/Bundles/Starter.json","confirm":true}
 ```
 
 Uninstall uses the exact path returned by preflight:

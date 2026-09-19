@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 
@@ -41,6 +42,12 @@ namespace PMR.Editor
         public bool enabled = true;
     }
 
+    public sealed class PMR_ModulePackageRegistryFile
+    {
+        public string AssetPath;
+        public PMR_ModulePackageRegistryDocument Document;
+    }
+
     public static class PMR_ModulePackageRegistry
     {
         public const string Protocol = "com.pmr.framework.package-registry";
@@ -52,21 +59,15 @@ namespace PMR.Editor
         public static List<PMR_ModulePackageSource> LoadOfficialSources()
         {
             var result = new List<PMR_ModulePackageSource>();
-            string[] guids = AssetDatabase.FindAssets("PMR_OfficialPackageRegistry t:TextAsset");
-
-            for (int i = 0; i < guids.Length; i++)
+            List<PMR_ModulePackageRegistryFile> files = LoadRegistryFiles();
+            for (int i = 0; i < files.Count; i++)
             {
-                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                TextAsset asset = AssetDatabase.LoadAssetAtPath<TextAsset>(path);
-                if (asset == null) continue;
-
-                PMR_ModulePackageRegistryDocument document = Read(asset.text);
+                PMR_ModulePackageRegistryDocument document = files[i].Document;
                 if (document == null || document.sources == null) continue;
 
                 for (int j = 0; j < document.sources.Count; j++)
                 {
-                    PMR_ModulePackageRegistrySource source = document.sources[j];
-                    PMR_ModulePackageSource resolved = ResolveSource(document, source);
+                    PMR_ModulePackageSource resolved = ResolveSource(document, document.sources[j]);
                     if (resolved != null)
                         result.Add(resolved);
                 }
@@ -78,24 +79,19 @@ namespace PMR.Editor
         public static List<PMR_ModulePackageInfo> LoadOfficialRegistrations()
         {
             var result = new List<PMR_ModulePackageInfo>();
-            string[] guids = AssetDatabase.FindAssets("PMR_OfficialPackageRegistry t:TextAsset");
-
-            for (int i = 0; i < guids.Length; i++)
+            List<PMR_ModulePackageRegistryFile> files = LoadRegistryFiles();
+            for (int i = 0; i < files.Count; i++)
             {
-                string registryPath = AssetDatabase.GUIDToAssetPath(guids[i]);
-                TextAsset asset = AssetDatabase.LoadAssetAtPath<TextAsset>(registryPath);
-                if (asset == null) continue;
+                PMR_ModulePackageRegistryFile file = files[i];
+                if (file == null || file.Document == null || file.Document.sources == null) continue;
 
-                PMR_ModulePackageRegistryDocument document = Read(asset.text);
-                if (document == null || document.sources == null) continue;
-
-                for (int j = 0; j < document.sources.Count; j++)
+                for (int j = 0; j < file.Document.sources.Count; j++)
                 {
-                    PMR_ModulePackageRegistrySource entry = document.sources[j];
-                    PMR_ModulePackageSource source = ResolveSource(document, entry);
+                    PMR_ModulePackageRegistrySource entry = file.Document.sources[j];
+                    PMR_ModulePackageSource source = ResolveSource(file.Document, entry);
                     if (source == null) continue;
 
-                    PMR_ModulePackageInfo registration = CreateRegistration(registryPath, source, entry);
+                    PMR_ModulePackageInfo registration = CreateRegistration(file.AssetPath, source, entry);
                     if (registration != null)
                         result.Add(registration);
                 }
@@ -106,6 +102,124 @@ namespace PMR.Editor
                 right != null ? right.DisplayName : string.Empty,
                 StringComparison.OrdinalIgnoreCase));
             return result;
+        }
+
+        public static List<PMR_ModulePackageRegistryFile> LoadRegistryFiles()
+        {
+            var result = new List<PMR_ModulePackageRegistryFile>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            AddRegistryFilesFromFolder(PMR_ModulePackageConfigPaths.OfficialFolderAssetPath, result, seen);
+
+            string[] guids = AssetDatabase.FindAssets("PMR_OfficialPackageRegistry t:TextAsset");
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = PMR_ModulePackagePathUtility.NormalizePath(AssetDatabase.GUIDToAssetPath(guids[i]));
+                TryAddRegistryFile(path, result, seen);
+            }
+
+            result.Sort((left, right) =>
+            {
+                bool leftBuiltIn = PMR_ModulePackageConfigPaths.IsBuiltInOfficialRegistry(left.AssetPath);
+                bool rightBuiltIn = PMR_ModulePackageConfigPaths.IsBuiltInOfficialRegistry(right.AssetPath);
+                if (leftBuiltIn != rightBuiltIn)
+                    return leftBuiltIn ? -1 : 1;
+                return string.Compare(GetRegistryLabel(left), GetRegistryLabel(right),
+                    StringComparison.OrdinalIgnoreCase);
+            });
+            return result;
+        }
+
+        public static string GetRegistryLabel(PMR_ModulePackageRegistryFile file)
+        {
+            if (file == null)
+                return string.Empty;
+            if (file.Document != null && !string.IsNullOrWhiteSpace(file.Document.displayName))
+                return file.Document.displayName;
+            return Path.GetFileNameWithoutExtension(file.AssetPath);
+        }
+
+        public static PMR_ModulePackageRegistryDocument CreateEmptyDocument(string displayName)
+        {
+            return new PMR_ModulePackageRegistryDocument
+            {
+                protocol = Protocol,
+                protocolVersion = ProtocolVersion,
+                displayName = string.IsNullOrWhiteSpace(displayName) ? "Custom Official Registry" : displayName.Trim(),
+                sources = new List<PMR_ModulePackageRegistrySource>()
+            };
+        }
+
+        public static PMR_ModulePackageRegistrySource CreateSourceTemplate()
+        {
+            return new PMR_ModulePackageRegistrySource
+            {
+                id = "PMR.NewModule",
+                moduleId = "PMR.NewModule",
+                registryId = "PMR.NewModule",
+                displayName = PMR_Text.ModuleSourceEditorNewOfficialName,
+                type = GitSourceType,
+                path = string.Empty,
+                gitUrl = string.Empty,
+                summary = string.Empty,
+                description = string.Empty,
+                descriptionParagraphs = new List<string>(),
+                enabled = true
+            };
+        }
+
+        public static bool TryWrite(string assetPath, PMR_ModulePackageRegistryDocument document, out string error)
+        {
+            error = string.Empty;
+            if (document == null)
+            {
+                error = "The registry document is missing.";
+                return false;
+            }
+
+            document.protocol = Protocol;
+            if (string.IsNullOrWhiteSpace(document.protocolVersion))
+                document.protocolVersion = ProtocolVersion;
+            if (document.sources == null)
+                document.sources = new List<PMR_ModulePackageRegistrySource>();
+
+            string absolutePath = PMR_ModulePackagePathUtility.ToAbsolutePath(assetPath);
+            if (string.IsNullOrWhiteSpace(absolutePath))
+            {
+                error = "The registry path could not be resolved.";
+                return false;
+            }
+
+            try
+            {
+                string directory = Path.GetDirectoryName(absolutePath);
+                if (!string.IsNullOrWhiteSpace(directory))
+                    Directory.CreateDirectory(directory);
+
+                File.WriteAllText(
+                    absolutePath,
+                    JsonUtility.ToJson(document, true) + Environment.NewLine,
+                    Encoding.UTF8);
+
+                string normalized = PMR_ModulePath.ToAssetPath(absolutePath);
+                if (!string.IsNullOrWhiteSpace(normalized))
+                    AssetDatabase.ImportAsset(normalized);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                error = exception.Message;
+                return false;
+            }
+        }
+
+        public static bool TryCreateRegistry(string displayName, out string assetPath, out string error)
+        {
+            assetPath = string.Empty;
+            PMR_ModulePackageConfigPaths.EnsureOfficialFolder();
+            string fileName = PMR_ModulePackageConfigPaths.SanitizeFileName(displayName) + ".json";
+            assetPath = UniqueAssetPath(PMR_ModulePackageConfigPaths.OfficialFolderAssetPath, fileName);
+            return TryWrite(assetPath, CreateEmptyDocument(displayName), out error);
         }
 
         public static PMR_ModulePackageRegistryDocument Read(string json)
@@ -126,6 +240,12 @@ namespace PMR.Editor
                 if (document.sources == null)
                     document.sources = new List<PMR_ModulePackageRegistrySource>();
 
+                for (int i = 0; i < document.sources.Count; i++)
+                {
+                    if (document.sources[i] != null && document.sources[i].descriptionParagraphs == null)
+                        document.sources[i].descriptionParagraphs = new List<string>();
+                }
+
                 return document;
             }
             catch (Exception exception)
@@ -133,6 +253,79 @@ namespace PMR.Editor
                 Debug.LogWarning("[PMR_ModulePackageRegistry] Failed to read package registry: " + exception.Message);
                 return null;
             }
+        }
+
+        private static void AddRegistryFilesFromFolder(
+            string folderAssetPath,
+            List<PMR_ModulePackageRegistryFile> result,
+            HashSet<string> seen)
+        {
+            string absolute = PMR_ModulePackagePathUtility.ToAbsolutePath(folderAssetPath);
+            if (string.IsNullOrWhiteSpace(absolute) || !Directory.Exists(absolute))
+                return;
+
+            string[] jsonFiles = Directory.GetFiles(absolute, "*.json", SearchOption.TopDirectoryOnly);
+            Array.Sort(jsonFiles, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < jsonFiles.Length; i++)
+            {
+                string assetPath = PMR_ModulePath.ToAssetPath(jsonFiles[i]);
+                if (string.IsNullOrWhiteSpace(assetPath))
+                    assetPath = PMR_ModulePackagePathUtility.NormalizePath(jsonFiles[i]);
+                TryAddRegistryFile(assetPath, result, seen);
+            }
+        }
+
+        private static void TryAddRegistryFile(
+            string assetPath,
+            List<PMR_ModulePackageRegistryFile> result,
+            HashSet<string> seen)
+        {
+            assetPath = PMR_ModulePackagePathUtility.NormalizePath(assetPath);
+            if (string.IsNullOrWhiteSpace(assetPath) || !seen.Add(assetPath))
+                return;
+
+            string json = ReadAssetText(assetPath);
+            PMR_ModulePackageRegistryDocument document = Read(json);
+            if (document == null)
+            {
+                seen.Remove(assetPath);
+                return;
+            }
+
+            result.Add(new PMR_ModulePackageRegistryFile
+            {
+                AssetPath = assetPath,
+                Document = document
+            });
+        }
+
+        private static string ReadAssetText(string assetPath)
+        {
+            TextAsset asset = AssetDatabase.LoadAssetAtPath<TextAsset>(assetPath);
+            if (asset != null)
+                return asset.text;
+
+            string absolute = PMR_ModulePackagePathUtility.ToAbsolutePath(assetPath);
+            return File.Exists(absolute) ? File.ReadAllText(absolute) : string.Empty;
+        }
+
+        private static string UniqueAssetPath(string folderAssetPath, string fileName)
+        {
+            string path = PMR_ModulePackageConfigPaths.Combine(folderAssetPath, fileName);
+            if (!File.Exists(PMR_ModulePackagePathUtility.ToAbsolutePath(path)))
+                return path;
+
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            string extension = Path.GetExtension(fileName);
+            for (int i = 2; i < 1000; i++)
+            {
+                path = PMR_ModulePackageConfigPaths.Combine(folderAssetPath, stem + "-" + i + extension);
+                if (!File.Exists(PMR_ModulePackagePathUtility.ToAbsolutePath(path)))
+                    return path;
+            }
+
+            return PMR_ModulePackageConfigPaths.Combine(
+                folderAssetPath, stem + "-" + Guid.NewGuid().ToString("N") + extension);
         }
 
         private static PMR_ModulePackageSource ResolveSource(PMR_ModulePackageRegistryDocument document,

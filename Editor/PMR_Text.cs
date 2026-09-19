@@ -4,10 +4,15 @@ namespace PMR.Editor
     {
         internal const string MenuPackageManager = "PMR_Framework/\u6A21\u5757/\u5305\u7BA1\u7406\u5668";
         internal const string MenuModuleCreator = "PMR_Framework/\u6A21\u5757/\u521B\u5EFA\u5668";
-        internal const string MenuModuleConfigModifier = "PMR_Framework/\u6A21\u5757/\u914D\u7F6E\u4FEE\u6539\u5668";
+        internal const string MenuModuleEditor = "PMR_Framework/\u6A21\u5757/\u6A21\u5757\u7F16\u8F91\u5668";
+        internal const string MenuModuleConfigModifier = MenuModuleEditor;
+        internal const string MenuModuleSourceEditor = MenuModuleEditor;
         internal const string PackageManagerWindowTitle = "PMR \u5305\u7BA1\u7406\u5668";
         internal const string ModuleCreatorWindowTitle = "PMR \u6A21\u5757\u521B\u5EFA\u5668";
-        internal const string ModuleConfigModifierWindowTitle = "PMR \u6A21\u5757\u914D\u7F6E\u4FEE\u6539\u5668";
+        internal const string ModuleEditorWindowTitle = "PMR \u6A21\u5757\u7F16\u8F91\u5668";
+        internal const string ModuleConfigModifierWindowTitle = ModuleEditorWindowTitle;
+        internal const string ModuleSourceEditorWindowTitle = ModuleEditorWindowTitle;
+        internal const string ModuleEditorTabConfig = "\u6A21\u5757\u914D\u7F6E";
 
         internal const string ModuleCreatorTitle = "\u6A21\u5757\u521B\u5EFA\u5668";
         internal const string ModuleCreatorIntro = "\u751F\u6210 Editor \u6A21\u5757\u5143\u6570\u636E\u3001\u5DE5\u5177\u3001JSON \u914D\u7F6E\u548C README\u3002\u6A21\u5757 JSON \u4FDD\u5B58\u4ECB\u7ECD\u3001\u7248\u672C\u548C\u53EF\u9009 Git \u5730\u5740\u3002";
@@ -30,9 +35,9 @@ namespace PMR.Editor
         internal const string ModuleCreatorFailed = "\u6A21\u5757\u751F\u6210\u5931\u8D25\uff1a";
         internal const string ModuleCreatorLockedRootPrefix = "Modules/";
         internal const string ModuleConfigModifierTitle = "\u6A21\u5757\u914D\u7F6E\u4FEE\u6539\u5668";
-        internal const string ModuleConfigModifierIntro = "\u641C\u7D22\u5E76\u5B9A\u4F4D\u6A21\u5757\u5DE5\u4F5C\u533A\uFF0C\u7136\u540E\u5728\u8BE5\u5DE5\u4F5C\u533A\u4E2D\u67E5\u627E\u5E76\u7F16\u8F91\u6A21\u5757 JSON\u3002";
+        internal const string ModuleConfigModifierIntro = "\u5217\u51FA Modules \u4E0B\u7684\u76F4\u63A5\u5DE5\u4F5C\u533A\uFF0C\u5E76\u626B\u63CF\u5DE5\u4F5C\u533A\u53CA\u5176\u5B50\u6587\u4EF6\u5939\u4E2D\u7684\u6A21\u5757 JSON\u3002";
         internal const string ModuleConfigModifierWorkspaces = "\u5DE5\u4F5C\u533A";
-        internal const string ModuleConfigModifierNoSelection = "\u5728\u5DE6\u4FA7\u641C\u7D22\u5DE5\u4F5C\u533A\u3002\u9009\u4E2D\u5DE5\u4F5C\u533A\u540E\uFF0C\u4F1A\u5728\u8BE5\u5DE5\u4F5C\u533A\u67E5\u627E\u6A21\u5757\u914D\u7F6E JSON\u3002";
+        internal const string ModuleConfigModifierNoSelection = "\u5DE6\u4FA7\u662F Modules \u4E0B\u7684\u5DE5\u4F5C\u533A\u3002\u6A21\u5757 JSON \u4F1A\u4ECE\u5DE5\u4F5C\u533A\u53CA\u5B50\u6587\u4EF6\u5939\u4E2D\u626B\u51FA\u3002";
         internal const string ModuleConfigModifierNoJson = "\u5F53\u524D\u5DE5\u4F5C\u533A\u6CA1\u6709\u6A21\u5757\u914D\u7F6E JSON\u3002";
         internal const string ModuleConfigModifierMultipleJson = "\u5F53\u524D\u5DE5\u4F5C\u533A\u627E\u5230\u591A\u4E2A\u6A21\u5757\u914D\u7F6E\uFF0C\u8BF7\u9009\u62E9\u5176\u4E2D\u4E00\u4E2A\u3002";
         internal const string ModuleConfigModifierDisplayName = "\u663E\u793A\u540D";
@@ -87,9 +92,9 @@ namespace PMR.Editor
         internal const string PackageManagerCustom = "\u6211\u7684";
         internal const string PackageManagerGit = "Git";
         internal const string PackageManagerLocal = "\u672C\u5730";
-        internal const string PackageManagerInfoHelp = "\u8FD9\u91CC\u53EA\u663E\u793A\u6E90\u4FE1\u606F\u548C\u6A21\u5757\u5217\u8868\u3002\u6A21\u5757\u914D\u7F6E\u8BF7\u4F7F\u7528\u914D\u7F6E\u4FEE\u6539\u5668\u6216\u76F4\u63A5\u7F16\u8F91 JSON\u3002";
+        internal const string PackageManagerInfoHelp = "\u8FD9\u91CC\u53EA\u663E\u793A\u6E90\u4FE1\u606F\u548C\u6A21\u5757\u5217\u8868\u3002\u6A21\u5757\u914D\u7F6E\u8BF7\u4F7F\u7528\u6A21\u5757\u7F16\u8F91\u5668\u6216\u76F4\u63A5\u7F16\u8F91 JSON\u3002";
         internal const string PackageManagerModuleCountPrefix = "\u6A21\u5757\u6570\uff1a";
-        internal const string PackageManagerConfigHelp = "\u6A21\u5757\u914D\u7F6E\u8BF7\u4F7F\u7528\u914D\u7F6E\u4FEE\u6539\u5668\u6216\u76F4\u63A5\u7F16\u8F91 JSON\u3002\u8FD9\u91CC\u4EC5\u4FDD\u7559\u4F4D\u7F6E\u4E0E\u57FA\u7840\u63CF\u8FF0\u4FE1\u606F\u3002";
+        internal const string PackageManagerConfigHelp = "\u6A21\u5757\u914D\u7F6E\u8BF7\u4F7F\u7528\u6A21\u5757\u7F16\u8F91\u5668\u6216\u76F4\u63A5\u7F16\u8F91 JSON\u3002\u8FD9\u91CC\u4EC5\u4FDD\u7559\u4F4D\u7F6E\u4E0E\u57FA\u7840\u63CF\u8FF0\u4FE1\u606F\u3002";
         internal const string PackageManagerFrameworkOverwriteMessage = "\u66F4\u65B0\u6846\u67B6\u4F1A\u7528\u8FDC\u7AEF\u8986\u76D6\u672C\u5730\u6846\u67B6\u6587\u4EF6\uFF08\u4FDD\u7559 Modules\uFF09\u3002\u786E\u8BA4\u7EE7\u7EED\uFF1F";
         internal const string PackageManagerRegistrationHelp = "\u5B98\u65B9\u6A21\u5757\u7531 PMR_OfficialPackageRegistry \u6CE8\u518C\uFF0C\u4E0D\u4EE3\u8868\u5DF2\u5B58\u5728\u672C\u5730\u5B9E\u4F8B\u3002";
         internal const string PackageManagerRegistrationEditHelp = "\u6B64\u9879\u4E3A\u5B98\u65B9\u6CE8\u518C\u5B9A\u4E49\u3002\u672C\u5730\u5B9E\u4F8B\u8BF7\u5728\u201C\u672C\u5730\u6A21\u5757\u201D\u4E2D\u67E5\u770B\u3002";
@@ -147,5 +152,52 @@ namespace PMR.Editor
         internal const string PackageManagerRegisteredExistingPrefix = "\u5DF2\u5C06\u540C\u6B65\u6A21\u5757\u767B\u8BB0\u4E3A\u5DF2\u5B89\u88C5 ";
         internal const string PackageManagerRegisteredExistingSuffix = " \u4E2A\u3002";
         internal const string PackageManagerRegisterUndo = "\u767B\u8BB0 PMR \u73B0\u6709\u6A21\u5757";
+        internal const string PackageManagerImportBundle = "\u5BFC\u5165\u6574\u5408\u5305";
+        internal const string PackageManagerImportBundleDialogTitle = "\u9009\u62E9\u6A21\u5757\u6574\u5408\u5305 JSON";
+        internal const string PackageManagerImportBundleInvalid = "\u6240\u9009\u6587\u4EF6\u4E0D\u662F\u6709\u6548\u7684\u6A21\u5757\u6574\u5408\u5305 JSON\u3002";
+        internal const string PackageManagerImportBundleEmpty = "\u6574\u5408\u5305\u81F3\u5C11\u9700\u8981\u4E00\u4E2A\u5E26 Git \u5730\u5740\u7684\u6A21\u5757\u3002";
+        internal const string PackageManagerImportBundleFromFile = "\u4ECE\u6587\u4EF6\u9009\u62E9\u2026";
+
+        internal const string ModuleSourceEditorTabOfficial = "\u5B98\u65B9\u6A21\u5757";
+        internal const string ModuleSourceEditorTabBundle = "\u6A21\u5757\u6574\u5408\u5305";
+        internal const string ModuleSourceEditorOfficialHelp = "\u5B98\u65B9\u6A21\u5757\u6CE8\u518C\u8868 JSON \u4F4D\u4E8E Config/Official\u3002\u53EF\u5728\u6B64\u6DFB\u52A0\u3001\u7F16\u8F91\u6216\u5220\u9664\u6CE8\u518C\u9879\u3002";
+        internal const string ModuleSourceEditorBundleHelp = "\u6A21\u5757\u6574\u5408\u5305 JSON \u4F4D\u4E8E Config/Bundles\uFF0C\u53EA\u4FDD\u5B58\u5305\u540D\u4EE5\u53CA\u6A21\u5757\u540D\u548C Git \u5730\u5740\uFF0C\u53EF\u76F4\u63A5\u7528\u4E8E\u5BFC\u5165\u3002";
+        internal const string ModuleSourceEditorNoSelection = "\u5728\u5DE6\u4FA7\u9009\u62E9\u4E00\u9879\u8FDB\u884C\u7F16\u8F91\u3002";
+        internal const string ModuleSourceEditorSave = "\u4FDD\u5B58";
+        internal const string ModuleSourceEditorRevert = "\u8FD8\u539F";
+        internal const string ModuleSourceEditorDirty = "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539";
+        internal const string ModuleSourceEditorLocate = "\u5B9A\u4F4D JSON";
+        internal const string ModuleSourceEditorImportBundle = "\u5BFC\u5165\u6574\u5408\u5305";
+        internal const string ModuleSourceEditorCreateOfficial = "\u65B0\u5EFA\u5B98\u65B9\u6A21\u5757";
+        internal const string ModuleSourceEditorCreateRegistry = "\u65B0\u5EFA\u6CE8\u518C\u8868";
+        internal const string ModuleSourceEditorCreateBundle = "\u65B0\u5EFA\u6574\u5408\u5305";
+        internal const string ModuleSourceEditorCreateBundleHelp = "\u5728 Config/Bundles \u4E2D\u521B\u5EFA\u6A21\u5757\u6574\u5408\u5305 JSON\u3002";
+        internal const string ModuleSourceEditorPackageName = "\u5305\u540D";
+        internal const string ModuleSourceEditorModuleName = "\u6A21\u5757\u540D";
+        internal const string ModuleSourceEditorGitUrl = "Git \u5730\u5740";
+        internal const string ModuleSourceEditorAddModule = "\u6DFB\u52A0\u6A21\u5757";
+        internal const string ModuleSourceEditorEnabled = "\u542F\u7528";
+        internal const string ModuleSourceEditorType = "\u7C7B\u578B";
+        internal const string ModuleSourceEditorPath = "\u8DEF\u5F84";
+        internal const string ModuleSourceEditorId = "ID";
+        internal const string ModuleSourceEditorSaved = "\u5DF2\u4FDD\u5B58\uff1a";
+        internal const string ModuleSourceEditorSaveFailed = "\u4FDD\u5B58\u5931\u8D25\uff1a";
+        internal const string ModuleSourceEditorDeleteFailed = "\u5220\u9664\u5931\u8D25\uff1a";
+        internal const string ModuleSourceEditorRegistryFile = "\u6CE8\u518C\u8868\u6587\u4EF6";
+        internal const string ModuleSourceEditorConfigPath = "\u914D\u7F6E\u8DEF\u5F84";
+        internal const string ModuleSourceEditorDescription = "\u63CF\u8FF0";
+        internal const string ModuleSourceEditorNewOfficialName = "\u65B0\u5B98\u65B9\u6A21\u5757";
+        internal const string ModuleSourceEditorNewBundleName = "\u65B0\u6574\u5408\u5305";
+        internal const string ModuleSourceEditorNewRegistryName = "\u81EA\u5B9A\u4E49\u5B98\u65B9\u6CE8\u518C\u8868";
+        internal const string ModuleSourceEditorSourceCountPrefix = "\u6CE8\u518C\u9879\uff1a";
+        internal const string ModuleSourceEditorModuleCountPrefix = "\u6A21\u5757\u6570\uff1a";
+        internal const string ModuleSourceEditorDeleteOfficialTitle = "\u5220\u9664\u5B98\u65B9\u6A21\u5757";
+        internal const string ModuleSourceEditorDeleteOfficialConfirm = "\u786E\u8BA4\u4ECE\u6CE8\u518C\u8868\u4E2D\u5220\u9664\u8BE5\u5B98\u65B9\u6A21\u5757\uff1a";
+        internal const string ModuleSourceEditorDeleteBundleTitle = "\u5220\u9664\u6574\u5408\u5305";
+        internal const string ModuleSourceEditorDeleteBundleConfirm = "\u786E\u8BA4\u5220\u9664\u6574\u5408\u5305 JSON\uff1a";
+        internal const string ModuleSourceEditorOfficialsRoot = "\u5B98\u65B9\u6CE8\u518C\u8868";
+        internal const string ModuleSourceEditorBundlesRoot = "\u6A21\u5757\u6574\u5408\u5305";
+        internal const string ModuleSourceEditorTypeLocal = "local";
+        internal const string ModuleSourceEditorTypeGit = "git";
     }
 }
