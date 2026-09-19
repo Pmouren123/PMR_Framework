@@ -155,7 +155,7 @@ namespace PMR.Editor
 
         protected override bool CanCreateItem(PMR_SearchTreeNode<Target> contextNode)
         {
-            if (selectedTab == BundleTab)
+            if (selectedTab == ConfigTab || selectedTab == BundleTab)
                 return true;
             if (selectedTab != OfficialTab)
                 return false;
@@ -164,7 +164,9 @@ namespace PMR.Editor
 
         protected override void CreateItem(PMR_SearchTreeNode<Target> contextNode)
         {
-            if (selectedTab == BundleTab)
+            if (selectedTab == ConfigTab)
+                PMR_ModuleCreatorWindow.OpenWindow();
+            else if (selectedTab == BundleTab)
                 CreateBundle();
             else if (selectedTab == OfficialTab)
                 CreateOfficialSource(contextNode);

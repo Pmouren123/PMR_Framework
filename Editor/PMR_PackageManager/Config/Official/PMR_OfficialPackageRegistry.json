@@ -158,6 +158,32 @@
             "tags": [],
             "images": [],
             "enabled": true
+        },
+        {
+            "id": "pmr-unity-mcp",
+            "moduleId": "PMR.UnityMCP",
+            "registryId": "PMR.UnityMCP",
+            "packageName": "",
+            "displayName": "PMR Unity MCP",
+            "version": "",
+            "scope": "",
+            "summary": "Unity 编辑器 MCP 服务器，供 AI 助手直接操作项目。",
+            "description": "",
+            "descriptionParagraphs": [
+                "PMR Unity MCP 提供仅在编辑器中运行的 MCP 服务器，可让 Claude Code、Cursor、Codex、VS Code Copilot 等 AI 助手直接操作当前 Unity 项目。",
+                "内置场景编辑、脚本生成、资源管理、截图和编辑器自动化等工具。安装后通过 PMR > MCP Server 启动，并可用一键配置连接客户端。"
+            ],
+            "documentationUrl": "",
+            "codeType": "",
+            "codeAssembly": "",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-unity-mcp",
+            "gitUrl": "https://github.com/PMRAI/pmr-unity-mcp.git",
+            "gitPath": "",
+            "dependencies": [],
+            "tags": [],
+            "images": [],
+            "enabled": true
         }
     ]
 }

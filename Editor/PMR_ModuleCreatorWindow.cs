@@ -33,7 +33,12 @@ namespace PMR.Editor
         [MenuItem(PMR_Text.MenuModuleCreator)]
         private static void OpenChinese()
         {
-            GetWindow<PMR_ModuleCreatorWindow>(PMR_Text.ModuleCreatorWindowTitle);
+            OpenWindow();
+        }
+
+        public static PMR_ModuleCreatorWindow OpenWindow()
+        {
+            return GetWindow<PMR_ModuleCreatorWindow>(PMR_Text.ModuleCreatorWindowTitle);
         }
 
         private void OnEnable()
@@ -110,9 +115,6 @@ namespace PMR.Editor
             {
                 EditorGUILayout.TextField(
                     PMR_Text.ModuleCreatorModuleId,
-                    PMR_ModuleJsonGenerator.BuildModuleId(stem));
-                EditorGUILayout.TextField(
-                    PMR_Text.ModuleCreatorRegistryId,
                     PMR_ModuleJsonGenerator.BuildModuleId(stem));
                 EditorGUILayout.TextField(
                     PMR_Text.ModuleCreatorScriptName,

@@ -239,6 +239,12 @@ namespace PMR.Editor
                 return result;
             }
 
+            if (!PMR_ModulePath.IsDirectModulesWorkspace(folderPath))
+            {
+                result.Error = "The module workspace must be a direct child of Modules.";
+                return result;
+            }
+
             string stem = NormalizeModuleName(Path.GetFileName(absoluteFolder));
             result.ModuleRootPath = folderPath;
 

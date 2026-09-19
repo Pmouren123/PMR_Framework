@@ -25,6 +25,64 @@ namespace PMR.Editor
 
         public static string ModulesRootPath => ResolveModulesRootPath();
 
+        public static string ModulesRootAssetPath
+        {
+            get
+            {
+                string assetPath = ToAssetPath(ModulesRootPath);
+                return string.IsNullOrWhiteSpace(assetPath)
+                    ? NormalizePath("Assets/" + FrameworkFolderName + "/" + ModulesFolderName)
+                    : assetPath.TrimEnd('/');
+            }
+        }
+
+        public static bool IsModulesRootFolder(string path)
+        {
+            string assetPath = NormalizeAssetFolder(path);
+            return !string.IsNullOrWhiteSpace(assetPath) &&
+                   string.Equals(assetPath, ModulesRootAssetPath, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool TryGetDirectModulesWorkspace(string path, out string workspacePath)
+        {
+            workspacePath = string.Empty;
+            string assetPath = NormalizeAssetFolder(path);
+            string modulesRoot = ModulesRootAssetPath;
+            if (string.IsNullOrWhiteSpace(assetPath) || string.IsNullOrWhiteSpace(modulesRoot))
+                return false;
+            if (string.Equals(assetPath, modulesRoot, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!assetPath.StartsWith(modulesRoot + "/", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            string rest = assetPath.Substring(modulesRoot.Length + 1);
+            int slash = rest.IndexOf('/');
+            string workspaceName = slash < 0 ? rest : rest.Substring(0, slash);
+            if (string.IsNullOrWhiteSpace(workspaceName))
+                return false;
+
+            workspacePath = modulesRoot + "/" + workspaceName;
+            return true;
+        }
+
+        public static bool IsDirectModulesWorkspace(string path)
+        {
+            string assetPath = NormalizeAssetFolder(path);
+            string workspacePath;
+            return TryGetDirectModulesWorkspace(assetPath, out workspacePath) &&
+                   string.Equals(assetPath, workspacePath, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string NormalizeAssetFolder(string path)
+        {
+            path = NormalizePath(path).TrimEnd('/');
+            if (string.IsNullOrWhiteSpace(path))
+                return string.Empty;
+
+            string assetPath = ToAssetPath(path);
+            return string.IsNullOrWhiteSpace(assetPath) ? path : assetPath.TrimEnd('/');
+        }
+
         public static string ResolveModulesPath(string relativePath)
         {
             relativePath = NormalizePath(relativePath);

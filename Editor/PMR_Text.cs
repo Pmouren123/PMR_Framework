@@ -56,6 +56,11 @@ namespace PMR.Editor
         internal const string ModuleConfigModifierFailed = "\u4FDD\u5B58\u6A21\u5757\u914D\u7F6E\u5931\u8D25\uff1a";
         internal const string ModuleConfigModifierInvalidWorkspace = "\u5DE5\u4F5C\u533A\u5FC5\u987B\u662F Assets \u4E0B\u7684\u6587\u4EF6\u5939\u3002";
         internal const string ModuleConfigModifierAssetMenu = "Assets/PMR/\u7F16\u8F91\u6A21\u5757\u914D\u7F6E";
+        internal const string ModuleCreateAssetMenu = "Assets/PMR/\u521B\u5EFAPMR\u6A21\u5757";
+        internal const string ModuleCreateConvertTitle = "\u521B\u5EFA PMR \u6A21\u5757";
+        internal const string ModuleCreateConvertOverwrite = "\u6A21\u5757\u9AA8\u67B6\u6587\u4EF6\u5DF2\u5B58\u5728\uFF0C\u662F\u5426\u8986\u76D6\uFF1F\u6587\u4EF6\u5939\u4E2D\u7684\u5176\u4ED6\u5185\u5BB9\u4E0D\u4F1A\u88AB\u4FEE\u6539\u3002";
+        internal const string ModuleCreateConvertFailed = "\u521B\u5EFA PMR \u6A21\u5757\u5931\u8D25";
+        internal const string ModuleCreateMustBeDirectChild = "\u5DE5\u4F5C\u533A\u5FC5\u987B\u662F Modules \u7684\u76F4\u63A5\u5B50\u6587\u4EF6\u5939\u3002";
         internal const string PackageManagerModuleVersion = "\u6A21\u5757\u7248\u672C";
         internal const string PackageManagerFrameworkVersion = "\u6846\u67B6\u7248\u672C";
 
