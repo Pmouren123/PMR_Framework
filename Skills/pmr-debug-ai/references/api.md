@@ -1,0 +1,74 @@
+# PMR Debug AI API
+
+Source: `Editor/PMR_DebugAI.cs`. Collector: `Editor/PMR_DebugInspector.cs`.
+
+Call the public static method from the Unity Editor:
+
+```csharp
+string responseJson = PMR_DebugAI.Execute(requestJson);
+```
+
+From MCP `execute_code`, return the JSON string:
+
+```csharp
+return PMR.Editor.PMR_DebugAI.Execute("{\"action\":\"status\",\"pretty\":true}");
+```
+
+The protocol is `com.pmr.framework.debug-ai` version `1.0.0`. The `protocol` request field is optional, but a supplied value must match.
+
+## Operations
+
+| Action | Required fields | Behavior |
+| --- | --- | --- |
+| `status` | none | Play Mode, framework readiness, live System/Model counts, scene keys, supported actions |
+| `snapshot` | optional `scope`, `scene`, `query`, `includeState`, `registeredOnly`, `limit` | Systems, events, and Models in one response |
+| `list_systems` | optional filters | Declared `PMR_BaseSystem` types plus live registrations |
+| `get_system` | `id` | One System, including serialized/public fields |
+| `list_events` | optional filters | Static `PMR_Event` / `PMR_Event<T>` fields |
+| `get_event` | `id` | One event, including subscribers |
+| `list_models` | optional filters | Declared `PMR_BaseModel` types plus live instances |
+| `get_model` | `id` | One Model, including fields and data-store entries |
+
+Set `pretty:true` for indented responses. `scope` is `all` (default), `global`, or `scene`. `limit` defaults to 200 and is capped at 1000. `registeredOnly` hides declared types that have no live instance.
+
+`id` matches type name, full name, event `center.field`, or the scoped id (`FullName@Global` or `FullName@Scene/Key`). `get_*` always includes state.
+
+Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Runtime summaries include `isPlaying`, `frameworkInitialized`, `systemCount`, `uniqueModelCount`, and `sceneKeys`.
+
+Important response codes:
+
+| Code | Meaning |
+| --- | --- |
+| `ok` | The read completed |
+| `not_found` | No record matched the exact id |
+| `ambiguous` | More than one exact identity matched; use a returned scoped `id` |
+| `invalid_scope` | `scope` was not `all`, `global`, or `scene` |
+| `id_required` | A get action omitted `id` |
+
+System records include registration scope, priority, initialized/present flags, tick interfaces, and optional fields. Event records include subscriber/invoke counts and optional subscriber rows. Model records include owner scope, initialized/present flags, `dataCount`, optional fields, and optional data-store entries.
+
+## Examples
+
+Check whether the framework is live:
+
+```json
+{"action":"status","pretty":true}
+```
+
+List live global Systems:
+
+```json
+{"action":"list_systems","scope":"global","registeredOnly":true}
+```
+
+Read one Model, including fields and data-store values:
+
+```json
+{"action":"get_model","id":"PlayerProgressModel"}
+```
+
+Inspect one event and its subscribers:
+
+```json
+{"action":"get_event","id":"CombatEvents.Changed"}
+```

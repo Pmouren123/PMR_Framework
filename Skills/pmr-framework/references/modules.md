@@ -26,6 +26,8 @@ Installed modules own their implementation guidance. Load the matching Skill ins
 | Storage | [pmr-storage](../../../Modules/pmr_-storage/Skills/pmr-storage/SKILL.md) |
 | UI | [pmr-ui](../../../Modules/pmr_-ui/Skills/pmr-ui/SKILL.md) |
 | UI structured automation | [pmr-ui-ai](../../../Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md) |
+| Project Matrix | [pmr-project-matrix](../../../Modules/unity-project-matrix/Skills/pmr-project-matrix/SKILL.md) |
+| Project Matrix structured automation | [pmr-project-matrix-ai](../../../Modules/unity-project-matrix/Skills/pmr-project-matrix-ai/SKILL.md) |
 
 The core contract is that loaded concrete `PMR_BaseSystem` types participate in framework discovery. Module JSON is Editor package metadata, not runtime enablement. Pre-place a module System before framework initialization when it needs serialized assets or non-default settings.
 
@@ -51,8 +53,10 @@ The core contract is that loaded concrete `PMR_BaseSystem` types participate in 
 - Package discovery can read built-in module folders, creator-registered user folders, legacy user Git sources, and official Git sources cloned under the project `Library/PMRModulePackageSources` cache. The package manager's disk, Git, and bundle import commands delegate to `PMR_ModulePackageImporter`: it validates module-protocol JSON, copies complete workspaces into direct children of the project `Modules/` directory, and requires explicit confirmation before fully replacing an existing destination. Bundle import reads a `com.pmr.framework.module-bundle` JSON and calls Git import once per listed `gitUrl`. The toolbar **更新框架** button clones `PMR_Framework.GitUrl` and replaces files under the framework root while preserving `Modules/` plus `.git`. Git import uses the local `git` executable and supports Unity-style `?path=` plus `#revision` URL suffixes; the Git cache is only a staging source, while the copied workspace is the local module.
 - The package manager tree supports multi-selection. Multi-delete, Quick Clone, and Pull Git enqueue one operation per selected package and execute serially; AssetDatabase refresh/catalog sync runs once after the queue drains. Right-clicking an already selected row preserves the selection. Quick Clone is available for any module row with a resolvable Git URL, including owned local modules. Framework updates use the independent toolbar button, not Quick Clone.
 - The package manager maintains a project-local module catalog at `ProjectSettings/PMRModuleCatalog.json` using the `com.pmr.framework.module-catalog` protocol. It is derived only from local module JSON instances below `Modules/`; official registry definitions are not catalog instances. Each entry records the owning `workspacePath` for folder-based import. Do not hand-maintain module arrays in package manager code.
-- `Editor/PMR_SystemRegister.cs`: runtime System diagnostics.
-- `Editor/PMR_EventRegister.cs`: event diagnostics.
+- `Editor/PMR_SystemRegister.cs`: runtime System diagnostics (`PMR_Framework/Debug/System Panel`).
+- `Editor/PMR_EventRegister.cs`: event diagnostics (`PMR_Framework/Debug/事件统计`).
+- `Editor/PMR_ModelRegister.cs`: Model diagnostics (`PMR_Framework/Debug/Model Panel`).
+- `Editor/PMR_DebugAI.cs`: structured JSON debug bridge for Systems, events, and Models. Call `PMR_DebugAI.Execute`; do not scrape the debug windows.
 - `Editor/PMR_FrameworkMenu.cs`: framework entrance creation (`GameObject/PMR_Framework/MainFrameWork` and `ScenesFramework`). RoomNet hangs Punch/Room/Network on MainFrameWork from `GameObject/PMR_Framework/RoomNet`.
 
 When adding a runtime module, put runtime Systems and services under its `Runtime` directory and place serialized runtime configuration on the consuming component or asset. Add a dedicated runtime assembly only when the dependency boundary requires one. Keep package metadata in an adjacent `PMR.<Name>Module.json` using the `com.pmr.framework.module` protocol (`1.5.0`): identity, `version`, `frameworkVersion`, `codeType`/`codeAssembly`, optional `gitUrl`, and `packageManager.summary`/`description`. The schema lives at `Schemas/pmr-module-config.schema.json`.

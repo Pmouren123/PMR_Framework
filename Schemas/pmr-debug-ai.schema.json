@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pmr-framework.dev/schemas/pmr-debug-ai.schema.json",
+  "title": "PMR Debug AI Request",
+  "type": "object",
+  "required": [
+    "action"
+  ],
+  "properties": {
+    "protocol": {
+      "const": "com.pmr.framework.debug-ai",
+      "description": "Protocol 1.0.0 inspects Systems, events, and Models."
+    },
+    "action": {
+      "enum": [
+        "status",
+        "snapshot",
+        "list_systems",
+        "get_system",
+        "list_events",
+        "get_event",
+        "list_models",
+        "get_model"
+      ]
+    },
+    "scope": {
+      "enum": [
+        "all",
+        "global",
+        "scene"
+      ]
+    },
+    "scene": {
+      "type": "string",
+      "description": "Scene or ScenesFramework key filter for scene-owned records."
+    },
+    "query": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact type name, full name, or scoped id such as TypeFullName@Global."
+    },
+    "includeState": {
+      "type": "boolean",
+      "default": false,
+      "description": "Include fields, data-store entries, or event subscribers."
+    },
+    "registeredOnly": {
+      "type": "boolean",
+      "default": false,
+      "description": "Omit declared System/Model types that have no live instance."
+    },
+    "pretty": {
+      "type": "boolean",
+      "default": false
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 200
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": [
+              "get_system",
+              "get_event",
+              "get_model"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

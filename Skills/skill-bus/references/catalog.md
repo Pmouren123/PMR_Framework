@@ -8,6 +8,9 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | `pmr-framework` | Reading or changing core PMR lifecycle, Model/System/Event, scenes, registration, configuration, or cross-module integration | Work is wholly owned by one installed optional module | `Skills/pmr-framework/SKILL.md` |
 | `pmr-editor-toolkit` | Building or refactoring PMR inspectors, hierarchical editor sections, or searchable tree-detail editor windows | Runtime UI, module behavior, or structured automation | `Skills/pmr-editor-toolkit/SKILL.md` |
 | `pmr-package-ai` | AI needs structured PMR package discovery, installation, import, catalog sync, or guarded uninstall | Manual package-manager window design or runtime module lifecycle work | `Skills/pmr-package-ai/SKILL.md` |
+| `pmr-debug-ai` | AI needs structured inspection of PMR Systems, events, or Models | Changing lifecycle/registration behavior or designing Debug editor windows | `Skills/pmr-debug-ai/SKILL.md` |
+| `pmr-project-matrix` | Working on installed PMR Project Matrix assets, typed columns, generated accessors, or the spreadsheet editor | Excel workbooks, Grid2D maps, or AI JSON automation only | `Modules/unity-project-matrix/Skills/pmr-project-matrix/SKILL.md` |
+| `pmr-project-matrix-ai` | AI needs structured Project Matrix discovery, table creation, cell writes, or safe asset deletion | General Project Matrix implementation or manual spreadsheet-window design | `Modules/unity-project-matrix/Skills/pmr-project-matrix-ai/SKILL.md` |
 | `pmr-audio` | Working on installed PMR Audio playback, configuration, pooling, playlists, or editor tools | Generic Unity audio or another PMR module | `Modules/pmr_-audio/Skills/pmr-audio/SKILL.md` |
 | `pmr-excel` | Working on installed PMR Excel ScriptableObject export/import or workbook format | General spreadsheets or runtime serialization | `Modules/pmr_-excel/Skills/pmr-excel/SKILL.md` |
 | `pmr-local-net` | Working on installed PMR LocalNet host/client, transport, rooms, synchronized objects, RPC, or SyncVar | Remote HTTP/WebSocket clients, or PMR RoomNet TCP rooms | `Modules/pmr_-local-net/Skills/pmr-local-net/SKILL.md` |
@@ -30,7 +33,10 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | Change framework System registration used by RoomNet | `pmr-framework`, then `pmr-room-net` |
 | Build an Inspector with tabs or a searchable asset tree editor | `pmr-editor-toolkit` |
 | Inspect or install PMR module packages through AI | `pmr-package-ai` |
+| Inspect live Systems, events, or Models | `pmr-debug-ai` |
 | Inspect or update the PMR panel registry through AI | `pmr-ui-ai` |
+| Create or fill a Project Matrix table through AI | `pmr-project-matrix-ai` |
+| Change Project Matrix runtime, accessors, or spreadsheet behavior | `pmr-project-matrix` |
 | List available PMR Skills | `skill-bus` |
 | Turn a repeated PMR workflow into a Skill | `skill-accumulator`, plus `pmr-framework` when domain verification is needed |
 | Update Skill instructions after a lifecycle change | `pmr-framework` then `skill-accumulator` |
