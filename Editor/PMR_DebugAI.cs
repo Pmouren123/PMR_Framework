@@ -68,7 +68,7 @@ namespace PMR.Editor
         public bool present;
         public string gameObjectName;
         public string gameObjectScene;
-        public int instanceId;
+        public string instanceId;
         public bool activeInHierarchy;
         public bool tickUpdate;
         public bool tickLateUpdate;

@@ -45,7 +45,7 @@ Important response codes:
 | `invalid_scope` | `scope` was not `all`, `global`, or `scene` |
 | `id_required` | A get action omitted `id` |
 
-System records include registration scope, priority, initialized/present flags, tick interfaces, and optional fields. Event records include subscriber/invoke counts and optional subscriber rows. Model records include owner scope, initialized/present flags, `dataCount`, optional fields, and optional data-store entries.
+System records include registration scope, priority, initialized/present flags, tick interfaces, and optional fields. `instanceId` is a string: Unity 6.3+ uses `EntityId` text, older Unity uses decimal InstanceID. Event records include subscriber/invoke counts and optional subscriber rows. Model records include owner scope, initialized/present flags, `dataCount`, optional fields, and optional data-store entries.
 
 ## Examples
 

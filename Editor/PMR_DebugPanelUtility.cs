@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
@@ -53,6 +54,21 @@ internal static class PMR_DebugPanelUtility
         return UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
 #else
         return AppDomain.CurrentDomain.GetAssemblies();
+#endif
+    }
+
+    /// <summary>
+    /// Unity 6.3+ replaces InstanceID with EntityId. Keep the JSON id as a string on both APIs.
+    /// </summary>
+    public static string GetObjectId(UnityEngine.Object obj)
+    {
+        if (obj == null)
+            return "0";
+
+#if UNITY_6000_3_OR_NEWER
+        return obj.GetEntityId().ToString();
+#else
+        return obj.GetInstanceID().ToString(CultureInfo.InvariantCulture);
 #endif
     }
 

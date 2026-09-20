@@ -304,7 +304,7 @@ namespace PMR.Editor
             {
                 item.gameObjectName = behaviour.gameObject.name;
                 item.gameObjectScene = behaviour.gameObject.scene.name;
-                item.instanceId = behaviour.GetInstanceID();
+                item.instanceId = PMR_DebugPanelUtility.GetObjectId(behaviour);
                 item.activeInHierarchy = behaviour.gameObject.activeInHierarchy;
             }
 
@@ -720,7 +720,7 @@ namespace PMR.Editor
                 return Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? type.Name;
             if (value is UnityEngine.Object unityObject)
                 return unityObject != null
-                    ? unityObject.name + " (" + unityObject.GetInstanceID() + ")"
+                    ? unityObject.name + " (" + PMR_DebugPanelUtility.GetObjectId(unityObject) + ")"
                     : "null";
 
             if (!type.IsValueType && !seen.Add(value))
