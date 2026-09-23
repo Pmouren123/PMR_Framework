@@ -12,8 +12,8 @@ namespace PMR
     [DefaultExecutionOrder(-9000)]
     public abstract class PMR_SceneRuntime : MonoBehaviour
     {
-        private static readonly Dictionary<int, PMR_SceneRuntime> runtimesByScene =
-            new Dictionary<int, PMR_SceneRuntime>();
+        private static readonly Dictionary<ulong, PMR_SceneRuntime> runtimesByScene =
+            new Dictionary<ulong, PMR_SceneRuntime>();
 
         [SerializeField] private bool initializeSystemsOnEnter = true;
         [SerializeField] private string frameworkKey;
@@ -147,13 +147,13 @@ namespace PMR
                 : null;
         }
 
-        /// <summary>Scene.handle as int. Unity 6.6+ deprecates the implicit SceneHandle-to-int conversion.</summary>
-        internal static int GetSceneHandleId(Scene scene)
+        /// <summary>Stable scene identity. Unity 6.5+ deprecates SceneHandle-to-int; use GetRawData().</summary>
+        internal static ulong GetSceneHandleId(Scene scene)
         {
-#if UNITY_6000_6_OR_NEWER
-            return (int)scene.handle.GetRawData();
+#if UNITY_6000_5_OR_NEWER
+            return scene.handle.GetRawData();
 #else
-            return scene.handle;
+            return unchecked((ulong)(uint)scene.handle);
 #endif
         }
 
@@ -260,7 +260,7 @@ namespace PMR
             systemManager = null;
             entered = false;
 
-            int sceneHandle = GetSceneHandleId(gameObject.scene);
+            ulong sceneHandle = GetSceneHandleId(gameObject.scene);
             if (runtimesByScene.TryGetValue(sceneHandle, out PMR_SceneRuntime runtime) && runtime == this)
                 runtimesByScene.Remove(sceneHandle);
 
