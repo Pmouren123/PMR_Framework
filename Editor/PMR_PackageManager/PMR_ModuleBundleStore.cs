@@ -22,6 +22,12 @@ namespace PMR.Editor
     {
         public string displayName;
         public string gitUrl;
+
+        /// <summary>
+        /// Module ids this bundle entry needs. Bundle import orders installs so these are
+        /// imported before the entry that requires them.
+        /// </summary>
+        public List<string> dependencies = new List<string>();
     }
 
     public sealed class PMR_ModuleBundleFile
@@ -111,6 +117,13 @@ namespace PMR.Editor
 
                 if (document.modules == null)
                     document.modules = new List<PMR_ModuleBundleModule>();
+                for (int i = 0; i < document.modules.Count; i++)
+                {
+                    PMR_ModuleBundleModule module = document.modules[i];
+                    if (module != null && module.dependencies == null)
+                        module.dependencies = new List<string>();
+                }
+
                 if (string.IsNullOrWhiteSpace(document.protocolVersion))
                     document.protocolVersion = ProtocolVersion;
                 return document;
@@ -235,15 +248,98 @@ namespace PMR.Editor
             if (document == null || document.modules == null)
                 return result;
 
+            var importable = new List<PMR_ModuleBundleModule>();
             for (int i = 0; i < document.modules.Count; i++)
             {
                 PMR_ModuleBundleModule module = document.modules[i];
                 if (module == null || string.IsNullOrWhiteSpace(module.gitUrl))
                     continue;
-                result.Add(module);
+
+                if (module.dependencies == null)
+                    module.dependencies = new List<string>();
+                importable.Add(module);
             }
 
+            // Order so an entry installs after the pack entries it declares as dependencies.
+            SortByDeclaredOrder(importable);
+            result.AddRange(importable);
             return result;
+        }
+
+        /// <summary>
+        /// Stable topological ordering by declared dependency ids. Entries whose dependencies are
+        /// absent from the pack, or that participate in a cycle, keep their authored relative order.
+        /// </summary>
+        private static void SortByDeclaredOrder(List<PMR_ModuleBundleModule> modules)
+        {
+            if (modules == null || modules.Count < 2)
+                return;
+
+            var indexByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < modules.Count; i++)
+            {
+                string name = GetIdentity(modules[i]);
+                if (!string.IsNullOrWhiteSpace(name) && !indexByName.ContainsKey(name))
+                    indexByName[name] = i;
+            }
+
+            var ordered = new List<PMR_ModuleBundleModule>(modules.Count);
+            var state = new int[modules.Count]; // 0 = unvisited, 1 = visiting, 2 = done
+
+            for (int i = 0; i < modules.Count; i++)
+                VisitBundleModule(i, modules, indexByName, state, ordered);
+
+            modules.Clear();
+            modules.AddRange(ordered);
+        }
+
+        private static void VisitBundleModule(
+            int index,
+            List<PMR_ModuleBundleModule> modules,
+            Dictionary<string, int> indexByName,
+            int[] state,
+            List<PMR_ModuleBundleModule> ordered)
+        {
+            if (index < 0 || index >= modules.Count || state[index] == 2)
+                return;
+
+            // A cycle falls back to authored order rather than dropping entries.
+            if (state[index] == 1)
+                return;
+
+            state[index] = 1;
+            PMR_ModuleBundleModule module = modules[index];
+            List<string> dependencies = module != null ? module.dependencies : null;
+
+            if (dependencies != null)
+            {
+                for (int i = 0; i < dependencies.Count; i++)
+                {
+                    string id = dependencies[i];
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    if (!indexByName.TryGetValue(id.Trim(), out int dependencyIndex))
+                        continue;
+
+                    VisitBundleModule(dependencyIndex, modules, indexByName, state, ordered);
+                }
+            }
+
+            state[index] = 2;
+            ordered.Add(module);
+        }
+
+        /// <summary>
+        /// Identity used to match a declared dependency to a pack entry: the module id when the
+        /// display name carries one, otherwise the display name itself.
+        /// </summary>
+        private static string GetIdentity(PMR_ModuleBundleModule module)
+        {
+            if (module == null)
+                return string.Empty;
+
+            return string.IsNullOrWhiteSpace(module.displayName)
+                ? string.Empty
+                : module.displayName.Trim();
         }
 
         private static string ReadText(string path)

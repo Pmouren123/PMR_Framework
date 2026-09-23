@@ -88,6 +88,7 @@
                     },
                     "dependencies": {
                         "type": "array",
+                        "description": "Modules this registration requires. Resolved the same way as module instance JSON dependencies.",
                         "items": {
                             "type": "object",
                             "required": [
@@ -95,10 +96,16 @@
                             ],
                             "properties": {
                                 "id": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Required module id or registry id."
                                 },
                                 "version": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Minimum acceptable version of the dependency. Empty means any installed version satisfies it."
+                                },
+                                "optional": {
+                                    "type": "boolean",
+                                    "description": "When true a missing dependency is only a warning; when false it blocks the owning module."
                                 }
                             },
                             "additionalProperties": false

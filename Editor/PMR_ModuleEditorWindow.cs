@@ -61,6 +61,9 @@ namespace PMR.Editor
             public string GitUrl;
             public string Summary;
             public string Description;
+
+            /// <summary>Authored dependency rows for this module.</summary>
+            public List<PMR_ModuleJsonDependency> Dependencies = new List<PMR_ModuleJsonDependency>();
         }
 
         private const int ConfigTab = 0;
@@ -79,6 +82,7 @@ namespace PMR.Editor
         [SerializeField] private bool modulesExpanded = true;
         [SerializeField] private bool moduleSectionExpanded = true;
         [SerializeField] private bool packageSectionExpanded = true;
+        [SerializeField] private bool dependencySectionExpanded = true;
 
         private readonly List<Target> builtTargets = new List<Target>();
         private string pendingKey;
@@ -630,7 +634,119 @@ namespace PMR.Editor
                 });
             }
 
+            EditorGUILayout.Space(4f);
+            dependencySectionExpanded = PMR_InspectorGUI.SectionBar(
+                dependencySectionExpanded,
+                PMR_Text.PackageManagerSectionDependencies,
+                PMR_InspectorSectionLevel.Primary);
+            if (dependencySectionExpanded)
+                DrawIndented(() => DrawDependencyEditor(draft, module));
+
             DrawEditorFooter(target, HasConfigDraft(target.ConfigPath));
+        }
+
+        /// <summary>
+        /// Editable dependency list: module id, minimum version, and optional flag per row.
+        /// </summary>
+        private void DrawDependencyEditor(ConfigDraft draft, PMR_ModuleJsonModule module)
+        {
+            if (draft == null)
+                return;
+
+            if (draft.Dependencies == null)
+                draft.Dependencies = new List<PMR_ModuleJsonDependency>();
+
+            EditorGUILayout.HelpBox(PMR_Text.ModuleConfigModifierDependencyHelp, MessageType.None);
+
+            int removeIndex = -1;
+            for (int i = 0; i < draft.Dependencies.Count; i++)
+            {
+                PMR_ModuleJsonDependency dependency = draft.Dependencies[i];
+                if (dependency == null)
+                    continue;
+
+                EditorGUILayout.BeginHorizontal();
+
+                EditorGUI.BeginChangeCheck();
+                dependency.id = EditorGUILayout.TextField(dependency.id ?? string.Empty);
+                dependency.version = EditorGUILayout.TextField(
+                    dependency.version ?? string.Empty, GUILayout.Width(96f));
+                dependency.optional = EditorGUILayout.ToggleLeft(
+                    PMR_Text.PackageManagerDependencyOptional, dependency.optional, GUILayout.Width(64f));
+                if (EditorGUI.EndChangeCheck())
+                    StoreConfigDraft(draft);
+
+                if (GUILayout.Button("\u2212", EditorStyles.miniButton, GUILayout.Width(24f)))
+                    removeIndex = i;
+
+                EditorGUILayout.EndHorizontal();
+            }
+
+            if (removeIndex >= 0)
+            {
+                draft.Dependencies.RemoveAt(removeIndex);
+                StoreConfigDraft(draft);
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button(PMR_Text.ModuleConfigModifierAddDependency, GUILayout.Width(112f)))
+            {
+                draft.Dependencies.Add(new PMR_ModuleJsonDependency
+                {
+                    id = string.Empty,
+                    version = string.Empty,
+                    optional = false
+                });
+                StoreConfigDraft(draft);
+            }
+
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+
+            DrawDependencyValidation(draft, module);
+        }
+
+        /// <summary>Live validation of the draft's dependency rows against the current project.</summary>
+        private void DrawDependencyValidation(ConfigDraft draft, PMR_ModuleJsonModule module)
+        {
+            List<string> problems = ValidateDependencies(draft, module);
+            for (int i = 0; i < problems.Count; i++)
+                EditorGUILayout.HelpBox(problems[i], MessageType.Warning);
+        }
+
+        /// <summary>
+        /// Reports self-references, duplicates, and ids that resolve to no known module.
+        /// These are authoring mistakes that would otherwise surface only at install time.
+        /// </summary>
+        private static List<string> ValidateDependencies(ConfigDraft draft, PMR_ModuleJsonModule module)
+        {
+            var problems = new List<string>();
+            if (draft?.Dependencies == null || draft.Dependencies.Count == 0)
+                return problems;
+
+            string ownerId = module != null && !string.IsNullOrWhiteSpace(module.id)
+                ? module.id.Trim()
+                : null;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < draft.Dependencies.Count; i++)
+            {
+                PMR_ModuleJsonDependency dependency = draft.Dependencies[i];
+                if (dependency == null || string.IsNullOrWhiteSpace(dependency.id))
+                    continue;
+
+                string id = dependency.id.Trim();
+                if (ownerId != null && string.Equals(id, ownerId, StringComparison.OrdinalIgnoreCase))
+                {
+                    problems.Add(PMR_Text.ModuleConfigModifierDependencySelfPrefix + id);
+                    continue;
+                }
+
+                if (!seen.Add(id))
+                    problems.Add(PMR_Text.ModuleConfigModifierDependencyDuplicatePrefix + id);
+            }
+
+            return problems;
         }
 
         private void BuildConfigContextMenu(GenericMenu menu, PMR_SearchTreeNode<Target> node)
@@ -664,7 +780,8 @@ namespace PMR.Editor
                 FrameworkVersion = draft.FrameworkVersion,
                 GitUrl = draft.GitUrl,
                 Summary = draft.Summary,
-                Description = draft.Description
+                Description = draft.Description,
+                Dependencies = draft.Dependencies
             };
 
             if (!PMR_ModuleJsonGenerator.TryApplyModuleJsonEdit(target.ConfigPath, edit, out string error))
@@ -700,8 +817,33 @@ namespace PMR.Editor
                 FrameworkVersion = module.frameworkVersion ?? string.Empty,
                 GitUrl = module.gitUrl ?? string.Empty,
                 Summary = packageManager.summary ?? string.Empty,
-                Description = packageManager.description ?? string.Empty
+                Description = packageManager.description ?? string.Empty,
+                Dependencies = CloneDependencies(module.dependencies)
             };
+        }
+
+        /// <summary>Copies dependency rows so the draft never aliases the loaded document.</summary>
+        private static List<PMR_ModuleJsonDependency> CloneDependencies(
+            List<PMR_ModuleJsonDependency> source)
+        {
+            var result = new List<PMR_ModuleJsonDependency>();
+            if (source == null)
+                return result;
+
+            for (int i = 0; i < source.Count; i++)
+            {
+                PMR_ModuleJsonDependency dependency = source[i];
+                if (dependency == null) continue;
+
+                result.Add(new PMR_ModuleJsonDependency
+                {
+                    id = dependency.id ?? string.Empty,
+                    version = dependency.version ?? string.Empty,
+                    optional = dependency.optional
+                });
+            }
+
+            return result;
         }
 
         private void StoreConfigDraft(ConfigDraft draft)

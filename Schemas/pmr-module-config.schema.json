@@ -14,7 +14,7 @@
         },
         "protocolVersion": {
             "type": "string",
-            "description": "Module config protocol version. Current value is 1.5.0."
+            "description": "Module config protocol version. Current value is 1.6.0."
         },
         "module": {
             "type": "object",
@@ -49,6 +49,31 @@
                 "gitUrl": {
                     "type": "string",
                     "description": "Module-owned Git URL used by Quick Clone to replace the local workspace with the remote package."
+                },
+                "dependencies": {
+                    "type": "array",
+                    "description": "Modules this module requires. The package manager resolves the transitive closure, flags missing or cyclic entries, and can install the whole set in dependency order.",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "id"
+                        ],
+                        "properties": {
+                            "id": {
+                                "type": "string",
+                                "description": "Required module id or registry id."
+                            },
+                            "version": {
+                                "type": "string",
+                                "description": "Minimum acceptable version of the dependency. Empty means any installed version satisfies it."
+                            },
+                            "optional": {
+                                "type": "boolean",
+                                "description": "When true a missing dependency is only a warning; when false it blocks the owning module."
+                            }
+                        },
+                        "additionalProperties": false
+                    }
                 }
             },
             "additionalProperties": false

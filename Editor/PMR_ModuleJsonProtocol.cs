@@ -31,6 +31,7 @@ namespace PMR.Editor
             document.module.codeType = codeType ?? string.Empty;
             document.module.codeAssembly = codeAssembly ?? string.Empty;
             document.module.gitUrl = gitUrl ?? string.Empty;
+            document.module.dependencies = new List<PMR_ModuleJsonDependency>();
             return document;
         }
 
@@ -63,6 +64,9 @@ namespace PMR.Editor
         public string codeType;
         public string codeAssembly;
         public string gitUrl;
+
+        /// <summary>Modules this module requires. Part of module instance JSON and the official registry.</summary>
+        public List<PMR_ModuleJsonDependency> dependencies = new List<PMR_ModuleJsonDependency>();
     }
 
     [Serializable]
@@ -72,12 +76,24 @@ namespace PMR.Editor
         public string description;
     }
 
-    /// <summary>Registry-only dependency row. Not part of module instance JSON.</summary>
+    /// <summary>
+    /// One directed dependency edge: the owner module requires <see cref="id"/>.
+    /// Shared by module instance JSON and official registry rows.
+    /// </summary>
     [Serializable]
     public sealed class PMR_ModuleJsonDependency
     {
         public string id;
+
+        /// <summary>
+        /// Minimum acceptable version of the dependency. Empty means any installed version satisfies it.
+        /// </summary>
         public string version;
+
+        /// <summary>
+        /// When true a missing dependency is only a warning; when false it blocks the owning module.
+        /// </summary>
+        public bool optional;
     }
 
     /// <summary>Registry-only image row. Not part of module instance JSON.</summary>
@@ -94,7 +110,7 @@ namespace PMR.Editor
     public static class PMR_ModuleJsonProtocol
     {
         public const string Protocol = "com.pmr.framework.module";
-        public const string ProtocolVersion = "1.5.0";
+        public const string ProtocolVersion = "1.6.0";
         public const string OfficialOwnership = "official";
         public const string UserOwnership = "user";
 

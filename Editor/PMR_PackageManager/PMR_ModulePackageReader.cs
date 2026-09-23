@@ -65,6 +65,15 @@ namespace PMR.Editor
         public bool HasCode => CodeType != null;
         public bool HasAsset => !string.IsNullOrWhiteSpace(AssetPath);
 
+        /// <summary>Declared module dependencies, never null.</summary>
+        public List<PMR_ModuleJsonDependency> Dependencies =>
+            Document?.module?.dependencies ?? EmptyDependencies;
+
+        public bool HasDependencies => Dependencies.Count > 0;
+
+        private static readonly List<PMR_ModuleJsonDependency> EmptyDependencies =
+            new List<PMR_ModuleJsonDependency>();
+
         public string RegistrationId
         {
             get
@@ -1012,6 +1021,7 @@ namespace PMR.Editor
             if (!PMR_ModuleJsonProtocol.TryParse(json, out PMR_ModuleJsonDocument document))
                 return null;
 
+            NormalizeDocument(document);
             Type codeType = ResolveCodeType(document.module?.codeType, document.module?.codeAssembly);
 
             var package = new PMR_ModulePackageInfo
@@ -1025,6 +1035,18 @@ namespace PMR.Editor
                 CodeType = codeType
             };
             return package;
+        }
+
+        /// <summary>
+        /// Materializes nullable collections so callers never have to null-check JSON-derived lists.
+        /// </summary>
+        private static void NormalizeDocument(PMR_ModuleJsonDocument document)
+        {
+            if (document?.module == null)
+                return;
+
+            if (document.module.dependencies == null)
+                document.module.dependencies = new List<PMR_ModuleJsonDependency>();
         }
 
         private static void AddSource(List<PMR_ModulePackageSource> sources, HashSet<string> seen,

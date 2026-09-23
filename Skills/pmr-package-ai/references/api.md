@@ -29,6 +29,8 @@ Set `pretty:true` for indented responses. `overwrite` defaults to false and is c
 
 Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source resolved from module JSON `gitUrl`, then import origin, then the official registry. The framework is not a package record; update it with `update_framework`.
 
+Package records may also carry declared module dependencies. `install` resolves only the named registration; it does not auto-install that module's dependencies. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Dependency resolution and install planning live in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
+
 Important response codes:
 
 | Code | Meaning |
@@ -100,7 +102,7 @@ Import a disk workspace:
 {"action":"import","source":"disk","path":"D:/PMRModules/MyModule","confirm":true}
 ```
 
-Import a module integration pack JSON (`com.pmr.framework.module-bundle`). The pack stores a package name plus module display names and Git URLs; each Git URL is imported in order:
+Import a module integration pack JSON (`com.pmr.framework.module-bundle`). The pack stores a package name plus module display names, Git URLs, and optional dependency ids; each Git URL is imported in order, with listed dependencies ordered before the entries that require them:
 
 ```json
 {"action":"import","source":"bundle","path":"Assets/pmr_-framework/Editor/PMR_PackageManager/Config/Bundles/Starter.json"}

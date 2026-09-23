@@ -37,6 +37,13 @@
                     },
                     "gitUrl": {
                         "type": "string"
+                    },
+                    "dependencies": {
+                        "type": "array",
+                        "description": "Module ids this entry needs. Bundle import installs listed dependencies before the entry that requires them.",
+                        "items": {
+                            "type": "string"
+                        }
                     }
                 },
                 "additionalProperties": false
