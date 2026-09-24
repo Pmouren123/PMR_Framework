@@ -1,3 +1,4 @@
+using PMR.Editor;
 using System;
 using System.Collections;
 using UnityEngine;
@@ -47,6 +48,7 @@ namespace PMR
 
             IsReady = true;
             Ready?.Invoke(this);
+       
         }
 
         protected override void OnDestroy()

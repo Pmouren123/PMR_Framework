@@ -45,7 +45,7 @@ In the PF sample project, `StartInterface` owns the persistent `MainFrameWork`, 
 `PMR_BaseSystem` is a `MonoBehaviour` implementing `ISystem`.
 
 - A `PMR_BaseSystem` component is not registered automatically. Call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` or `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly.
-- `GetSystem` and `TryGetSystem` lazily call `InitSystem` if necessary. `HasSystem` is a query-only registration check and supports interface/base-type queries. Default lookups return `Global` systems; scene-owned instances use `ScenesFramework.GetSystem<T>()` or the scope-aware `PMR_SystemMgr`/`MainFrameWork` overloads.
+- `GetSystem` and `TryGetSystem` lazily call `InitSystem` if necessary. If that lookup re-enters a System already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitSystem` again. `InitSystem` also ignores re-entrant calls on the same instance. `HasSystem` is a query-only registration check and supports interface/base-type queries. Default lookups return `Global` systems; scene-owned instances use `ScenesFramework.GetSystem<T>()` or the scope-aware `PMR_SystemMgr`/`MainFrameWork` overloads.
 - Built-in systems are explicitly initialized during auto-creation.
 - `Priority` is serialized; lower values are inserted earlier. Equal priorities retain registration order.
 - `PMR_Framework.RegisterSystem` is the public registration facade. Main registrations use the Global scope; Scene registrations use the configured FrameworkKey. Registration does not enforce one instance per concrete type or scope; scoped type/interface queries return the first matching System in priority order.
