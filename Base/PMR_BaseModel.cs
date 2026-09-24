@@ -1,19 +1,63 @@
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace PMR_Model
 {
     public abstract class PMR_BaseModel : IModel, IPMR_ModelLifecycle
     {
+        private static readonly List<PMR_BaseModel> initializingStack = new List<PMR_BaseModel>();
+
         private readonly Dictionary<string, object> dataStore = new Dictionary<string, object>();
+        private bool isInitializing;
 
         public bool IsInitialized { get; private set; }
+        internal bool IsInitializing => isInitializing;
 
         void IPMR_ModelLifecycle.InitModel()
         {
             if (IsInitialized) return;
 
-            OnInitModel();
-            IsInitialized = true;
+            if (isInitializing)
+            {
+                Debug.LogWarning(
+                    "[PMR_BaseModel] Circular Model initialization: " +
+                    FormatInitializingCycle(this) +
+                    ". Returning the in-progress instance.");
+                return;
+            }
+
+            isInitializing = true;
+            initializingStack.Add(this);
+            try
+            {
+                OnInitModel();
+                IsInitialized = true;
+            }
+            finally
+            {
+                isInitializing = false;
+                int last = initializingStack.Count - 1;
+                if (last >= 0 && ReferenceEquals(initializingStack[last], this))
+                    initializingStack.RemoveAt(last);
+                else
+                    initializingStack.Remove(this);
+            }
+        }
+
+        internal static string FormatInitializingCycle(PMR_BaseModel closing)
+        {
+            string cycle = string.Empty;
+            for (int i = 0; i < initializingStack.Count; i++)
+            {
+                if (cycle.Length > 0)
+                    cycle += " -> ";
+                PMR_BaseModel model = initializingStack[i];
+                cycle += model != null ? model.GetType().Name : "null";
+            }
+
+            cycle += " -> ";
+            cycle += closing != null ? closing.GetType().Name : "null";
+            return cycle;
         }
 
         void IPMR_ModelLifecycle.DisposeModel()
