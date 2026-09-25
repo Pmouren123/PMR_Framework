@@ -198,13 +198,14 @@
             "registryId": "PMR.UI",
             "packageName": "",
             "displayName": "PMR UI",
-            "version": "",
+            "version": "1.3.0",
             "scope": "",
             "summary": "面板运行时、PMR_UI 快捷 API 和 UI/Sprite 排序工具。",
             "description": "",
             "descriptionParagraphs": [
                 "PMR UI 使用 PMR_BasePanel 管理面板，业务代码通过 PMR_UI.Open、Close、Get、IsOpen 打开、关闭和查询面板，并可临时设置淡入淡出。",
-                "UIKit 仅用于编辑器中创建和注册面板；PMR_Sorting 支持 Canvas、SpriteRenderer 和 UGUI 子节点排序。"
+                "UIKit 仅用于编辑器中创建和注册面板；PMR_Sorting 支持 Canvas、SpriteRenderer 和 UGUI 子节点排序。",
+                "Fonts 字符集扫描支持 TMP / UGUI Text、SO、TextAsset 和脚本。Unity 2022.3 需安装 TextMeshPro。"
             ],
             "documentationUrl": "",
             "codeType": "",
@@ -213,7 +214,13 @@
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-ui",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-ui.git",
             "gitPath": "",
-            "dependencies": [],
+            "dependencies": [
+                {
+                    "id": "PMR.UnityMCP",
+                    "version": "0.4.4",
+                    "optional": true
+                }
+            ],
             "tags": [],
             "images": [],
             "enabled": true

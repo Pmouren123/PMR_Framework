@@ -58,7 +58,7 @@ Important source files: `Base/PMR_BaseSystem.cs`, `Interfaces/ISystem.cs`, `Inte
 
 ## Explicit Runtime Metadata
 
-Player runtime does not read attributes or members through reflection. Register metadata from a Bootstrap component before `MainFrameWork.Awake`; `MainFrameWork` runs at a late execution order so scene registration is complete before manager discovery.
+Core player runtime in `Base`, `Core`, `Interfaces`, and `Utilities` does not read attributes or members through reflection. Register metadata from a Bootstrap component before `MainFrameWork.Awake`; `MainFrameWork` runs at a late execution order so scene registration is complete before manager discovery. `PMR_ZeroReflectionBuildValidator` fails the player build when those core folders contain `System.Reflection`, `Activator.CreateInstance`, assembly scanning, attribute discovery, `BindingFlags`, `MakeGenericMethod`/`MakeGenericType`, or `Expression.Compile`. `Type.IsAssignableFrom` and `Type.IsInstanceOfType` are allowed. Optional module Runtime is still scanned and logs a warning; it does not fail the player build.
 
 - `PMR_RuntimeRegistry.RegisterSystem<T>(scope, priority)` defines auto-creation, default scope, and optional priority. A pre-placed component still requires an explicit `PMR_Framework.RegisterSystem` call; registry entries are used for framework-created Systems and priority metadata.
 - `PMR_RuntimeRegistry.RegisterService`, `RegisterSystemBinding`, and `RegisterInjector` replace runtime `[PMR_Service]` and `[PMR_Inject]` discovery with typed delegates.
