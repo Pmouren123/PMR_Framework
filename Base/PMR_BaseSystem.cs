@@ -1,14 +1,19 @@
 using System;
+using System.Collections.Generic;
 using PMR;
 using PMR_System;
 using UnityEngine;
 
 public class PMR_BaseSystem : MonoBehaviour, ISystem
 {
+    private static readonly List<PMR_BaseSystem> initializingStack = new List<PMR_BaseSystem>();
+
     [SerializeField] private int priority;
 
     public virtual int Priority => PMR_RuntimeRegistry.ResolveSystemPriority(this, priority);
     public bool IsInitialized { get; private set; }
+    internal bool IsInitializing => isInitializing;
+    private bool isInitializing;
 
     public void RegisterSystem()
     {
@@ -43,11 +48,51 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
     {
         if (IsInitialized) return;
 
-        if (dontDestroyOnLoad && transform.parent == null)
-            DontDestroyOnLoad(gameObject);
+        if (isInitializing)
+        {
+            Debug.LogWarning(
+                "[PMR_BaseSystem] Circular System initialization: " +
+                FormatInitializingCycle(this) +
+                ". Returning the in-progress instance.",
+                this);
+            return;
+        }
 
-        OnInitSystem();
-        IsInitialized = true;
+        isInitializing = true;
+        initializingStack.Add(this);
+        try
+        {
+            if (dontDestroyOnLoad && transform.parent == null)
+                DontDestroyOnLoad(gameObject);
+
+            OnInitSystem();
+            IsInitialized = true;
+        }
+        finally
+        {
+            isInitializing = false;
+            int last = initializingStack.Count - 1;
+            if (last >= 0 && ReferenceEquals(initializingStack[last], this))
+                initializingStack.RemoveAt(last);
+            else
+                initializingStack.Remove(this);
+        }
+    }
+
+    internal static string FormatInitializingCycle(PMR_BaseSystem closing)
+    {
+        string cycle = string.Empty;
+        for (int i = 0; i < initializingStack.Count; i++)
+        {
+            if (cycle.Length > 0)
+                cycle += " -> ";
+            PMR_BaseSystem system = initializingStack[i];
+            cycle += system != null ? system.GetType().Name : "null";
+        }
+
+        cycle += " -> ";
+        cycle += closing != null ? closing.GetType().Name : "null";
+        return cycle;
     }
 
     public void DisposeSystem()

@@ -313,7 +313,16 @@ namespace PMR
 
         private void EnsureInitialized<T>(T system) where T : class, ISystem
         {
-            if (system.IsInitialized) return;
+            if (system == null || system.IsInitialized) return;
+
+            if (system is PMR_BaseSystem baseSystem && baseSystem.IsInitializing)
+            {
+                Debug.LogWarning(
+                    "[PMR_SystemMgr] Circular System initialization: " +
+                    PMR_BaseSystem.FormatInitializingCycle(baseSystem) +
+                    ". Returning the in-progress instance.");
+                return;
+            }
 
             PMR_SystemRegistrationInfo registration = GetRegistration(system);
             system.InitSystem(registration.Scope == PMR_RegistrationScope.Global);

@@ -25,9 +25,28 @@ namespace PMR.Editor
         private GUIStyle headerSubTitleStyle;
         private GUIStyle sectionTitleStyle;
         private GUIStyle chipStyle;
+        private GUIStyle metricLabelStyle;
         private readonly Queue<PackageQueueOperation> packageQueue = new Queue<PackageQueueOperation>();
         private bool packageQueueRunning;
         private bool packageQueueRefreshPending;
+
+        /// <summary>Filter applied to the tree: all packages, installed only, installable only, or dependency problems.</summary>
+        private PackageFilter packageFilter = PackageFilter.All;
+
+        /// <summary>Universe of packages the current tree was built from, reused for dependency resolution.</summary>
+        private readonly List<PMR_ModulePackageInfo> packageUniverse = new List<PMR_ModulePackageInfo>();
+
+        /// <summary>Resolution cache keyed by package identity, rebuilt with the tree.</summary>
+        private readonly Dictionary<string, PMR_ModuleDependencyReport> dependencyReports =
+            new Dictionary<string, PMR_ModuleDependencyReport>(StringComparer.OrdinalIgnoreCase);
+
+        private enum PackageFilter
+        {
+            All,
+            Installed,
+            Available,
+            Issues
+        }
 
         [MenuItem(PMR_Text.MenuPackageManager)]
         private static void OpenChinese()
@@ -113,6 +132,8 @@ namespace PMR.Editor
 
         protected override IEnumerable<PMR_SearchTreeNode<PMR_ModulePackageInfo>> BuildTree()
         {
+            RefreshDependencyModel();
+
             var officialGroup = PMR_SearchTreeNode<PMR_ModulePackageInfo>.Group(
                 "category:official",
                 PMR_Text.PackageManagerCategoryOfficial);
@@ -125,8 +146,6 @@ namespace PMR.Editor
             var localUserGroup = PMR_SearchTreeNode<PMR_ModulePackageInfo>.Group(
                 LocalUserGroupKey,
                 LocalUserLabel);
-            localGroup.Add(localOfficialGroup);
-            localGroup.Add(localUserGroup);
             var myGroup = PMR_SearchTreeNode<PMR_ModulePackageInfo>.Group(
                 "category:my",
                 PMR_Text.PackageManagerCategoryMy);
@@ -134,23 +153,28 @@ namespace PMR.Editor
             List<PMR_ModulePackageInfo> officialRegistrations =
                 PMR_ModulePackageRegistry.LoadOfficialRegistrations();
             for (int i = 0; i < officialRegistrations.Count; i++)
-                AddPackageToGroup(officialGroup, officialRegistrations[i]);
+            {
+                if (MatchesFilter(officialRegistrations[i]))
+                    AddPackageToGroup(officialGroup, officialRegistrations[i]);
+            }
 
             List<PMR_ModulePackageInfo> packages = PMR_ModulePackageReader.ReadAll();
             for (int i = 0; i < packages.Count; i++)
             {
                 PMR_ModulePackageInfo package = packages[i];
                 if (package == null || package.Source == null) continue;
+                if (package.Source.BuiltIn) continue;
+                if (!MatchesFilter(package)) continue;
 
-                PMR_ModulePackageSource source = package.Source;
-                if (!source.BuiltIn)
-                    AddPackageToGroup(myGroup, package);
+                AddPackageToGroup(myGroup, package);
             }
 
             List<PMR_ModulePackageInfo> localPackages = PMR_ModulePackageReader.ReadLocalPackages();
             for (int i = 0; i < localPackages.Count; i++)
             {
                 PMR_ModulePackageInfo package = localPackages[i];
+                if (!MatchesFilter(package)) continue;
+
                 PMR_SearchTreeNode<PMR_ModulePackageInfo> target =
                     package.LocalOwnership == PMR_ModulePackageOwnership.Official
                         ? localOfficialGroup
@@ -158,7 +182,102 @@ namespace PMR.Editor
                 AddPackageToGroup(target, package);
             }
 
-            return new[] { officialGroup, localGroup, myGroup };
+            // Attach sub-groups only when the active filter left something inside them.
+            if (HasAnyItem(localOfficialGroup)) localGroup.Add(localOfficialGroup);
+            if (HasAnyItem(localUserGroup)) localGroup.Add(localUserGroup);
+
+            var roots = new List<PMR_SearchTreeNode<PMR_ModulePackageInfo>>();
+            if (HasAnyItem(officialGroup)) roots.Add(officialGroup);
+            if (HasAnyItem(localGroup)) roots.Add(localGroup);
+            if (HasAnyItem(myGroup)) roots.Add(myGroup);
+            return roots;
+        }
+
+        /// <summary>
+        /// Rebuilds the package universe and dependency resolution cache used by the tree,
+        /// the filter, and the details pane.
+        /// </summary>
+        private void RefreshDependencyModel()
+        {
+            packageUniverse.Clear();
+            dependencyReports.Clear();
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AddToUniverse(PMR_ModulePackageReader.ReadLocalPackages(), seen);
+            AddToUniverse(PMR_ModulePackageRegistry.LoadOfficialRegistrations(), seen);
+            AddToUniverse(PMR_ModulePackageReader.ReadAll(), seen);
+
+            Dictionary<string, PMR_ModuleDependencyReport> reports =
+                PMR_ModuleDependencyResolver.ResolveAll(packageUniverse);
+            foreach (KeyValuePair<string, PMR_ModuleDependencyReport> pair in reports)
+                dependencyReports[pair.Key] = pair.Value;
+        }
+
+        private void AddToUniverse(
+            List<PMR_ModulePackageInfo> incoming,
+            HashSet<string> seen)
+        {
+            if (incoming == null) return;
+            for (int i = 0; i < incoming.Count; i++)
+            {
+                PMR_ModulePackageInfo package = incoming[i];
+                if (package == null) continue;
+
+                string key = PMR_ModuleDependencyResolver.GetPackageKey(package);
+                if (string.IsNullOrWhiteSpace(key) || !seen.Add(key))
+                    continue;
+
+                packageUniverse.Add(package);
+            }
+        }
+
+        private PMR_ModuleDependencyReport GetDependencyReport(PMR_ModulePackageInfo package)
+        {
+            if (package == null)
+                return null;
+
+            string key = PMR_ModuleDependencyResolver.GetPackageKey(package);
+            if (string.IsNullOrWhiteSpace(key))
+                return null;
+
+            dependencyReports.TryGetValue(key, out PMR_ModuleDependencyReport report);
+            return report;
+        }
+
+        private bool MatchesFilter(PMR_ModulePackageInfo package)
+        {
+            if (package == null) return false;
+
+            switch (packageFilter)
+            {
+                case PackageFilter.Installed:
+                    return PMR_ModuleDependencyResolver.IsInstalled(package);
+                case PackageFilter.Available:
+                    return !PMR_ModuleDependencyResolver.IsInstalled(package) &&
+                           !string.IsNullOrWhiteSpace(GetCloneGitUrl(package));
+                case PackageFilter.Issues:
+                    PMR_ModuleDependencyReport report = GetDependencyReport(package);
+                    return report != null && report.HasBlockingIssue;
+                default:
+                    return true;
+            }
+        }
+
+        /// <summary>Drops groups whose subtree holds no package rows, so filtering never leaves empty headers.</summary>
+        private static bool HasAnyItem(PMR_SearchTreeNode<PMR_ModulePackageInfo> node)
+        {
+            if (node == null)
+                return false;
+            if (!node.IsGroup)
+                return true;
+
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                if (HasAnyItem(node.Children[i]))
+                    return true;
+            }
+
+            return false;
         }
 
         protected override void DrawDetailsToolbar(PMR_SearchTreeNode<PMR_ModulePackageInfo> node)
@@ -185,6 +304,20 @@ namespace PMR.Editor
                     UpdateFramework();
             }
 
+            // Dependency-aware install for the whole selection.
+            List<PMR_ModulePackageInfo> selectedItems = GetSelectedPackageItems(SelectedNodes);
+            if (selectedItems.Count > 0)
+            {
+                using (new EditorGUI.DisabledScope(!HasInstallableSelection(selectedItems)))
+                {
+                    GUIContent installContent = new GUIContent(
+                        PMR_Text.PackageManagerInstallWithDependencies,
+                        PMR_Text.PackageManagerInstallWithDependencies);
+                    if (GUILayout.Button(installContent, EditorStyles.toolbarButton, GUILayout.Width(104f)))
+                        InstallWithDependencies(selectedItems);
+                }
+            }
+
             if (SelectedNodes.Count <= 1)
             {
                 PMR_ModulePackageInfo item = node != null && !node.IsGroup ? node.Value : null;
@@ -198,24 +331,129 @@ namespace PMR.Editor
             }
         }
 
+        private bool HasInstallableSelection(IReadOnlyList<PMR_ModulePackageInfo> items)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                PMR_ModulePackageInfo item = items[i];
+                if (item != null && !string.IsNullOrWhiteSpace(GetCloneGitUrl(item)))
+                    return true;
+            }
+
+            return false;
+        }
+
         protected override void DrawGroupEditor(PMR_SearchTreeNode<PMR_ModulePackageInfo> group)
         {
             DrawHeaderCard(
                 group.DisplayName,
                 GetGroupSubtitle(group.Key),
                 CreateBadge(PMR_Text.PackageManagerModuleCountPrefix + CountItems(group),
-                    GetGroupBadgeBackground(group.Key)));
+                    GetGroupBadgeBackground(group.Key)),
+                CreateBadge(PMR_Text.PackageManagerFilterInstalled + " " + CountInstalled(group),
+                    GetPositiveBadgeBackground()),
+                CreateBadge(PMR_Text.PackageManagerStatusBlocked + " " + CountIssues(group),
+                    CountIssues(group) > 0 ? GetWarningBadgeBackground() : GetNeutralBadgeBackground()));
 
             EditorGUILayout.HelpBox(GetGroupHelp(group.Key), MessageType.Info);
+            DrawFilterBar();
 
             if (!string.IsNullOrWhiteSpace(operationStatus))
                 EditorGUILayout.HelpBox(operationStatus, MessageType.Info);
+        }
+
+        /// <summary>Filter chips shared by every group view, so filtering is reachable from any selection.</summary>
+        private void DrawFilterBar()
+        {
+            DrawSection(PMR_Text.PackageManagerSectionOverview);
+            EditorGUILayout.BeginHorizontal();
+
+            DrawFilterButton(PackageFilter.All, PMR_Text.PackageManagerFilterAll);
+            DrawFilterButton(PackageFilter.Installed, PMR_Text.PackageManagerFilterInstalled);
+            DrawFilterButton(PackageFilter.Available, PMR_Text.PackageManagerFilterAvailable);
+            DrawFilterButton(PackageFilter.Issues, PMR_Text.PackageManagerFilterIssues);
+
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private void DrawFilterButton(PackageFilter filter, string label)
+        {
+            bool active = packageFilter == filter;
+            var style = active ? EditorStyles.miniButtonMid : EditorStyles.miniButton;
+            Color previous = GUI.backgroundColor;
+            if (active)
+                GUI.backgroundColor = GetAccentBadgeBackground();
+
+            if (GUILayout.Button(label, style, GUILayout.Width(76f)) && !active)
+            {
+                packageFilter = filter;
+                ReloadTree();
+                Repaint();
+            }
+
+            GUI.backgroundColor = previous;
+        }
+
+        private int CountInstalled(PMR_SearchTreeNode<PMR_ModulePackageInfo> group)
+        {
+            int count = 0;
+            CollectGroupStats(group, ref count, false);
+            return count;
+        }
+
+        private int CountIssues(PMR_SearchTreeNode<PMR_ModulePackageInfo> group)
+        {
+            int count = 0;
+            CollectGroupStats(group, ref count, true);
+            return count;
+        }
+
+        private void CollectGroupStats(
+            PMR_SearchTreeNode<PMR_ModulePackageInfo> group,
+            ref int count,
+            bool issuesOnly)
+        {
+            if (group == null)
+                return;
+
+            if (!group.IsGroup && group.Value != null)
+            {
+                if (issuesOnly)
+                {
+                    PMR_ModuleDependencyReport report = GetDependencyReport(group.Value);
+                    if (report != null && report.HasBlockingIssue)
+                        count++;
+                }
+                else if (PMR_ModuleDependencyResolver.IsInstalled(group.Value))
+                {
+                    count++;
+                }
+
+                return;
+            }
+
+            for (int i = 0; i < group.Children.Count; i++)
+                CollectGroupStats(group.Children[i], ref count, issuesOnly);
         }
 
         protected override void DrawItemEditor(PMR_ModulePackageInfo item)
         {
             if (item == null) return;
 
+            DrawItemHeader(item);
+            DrawOverviewSection(item);
+            DrawDependencySection(item);
+            DrawPackageManagerInfo(item);
+
+            if (!string.IsNullOrWhiteSpace(operationStatus))
+                EditorGUILayout.HelpBox(operationStatus, MessageType.Info);
+
+            DrawItemFooter(item);
+        }
+
+        private void DrawItemHeader(PMR_ModulePackageInfo item)
+        {
             DrawHeaderCard(
                 string.IsNullOrWhiteSpace(item.DisplayName) ? item.ModuleId : item.DisplayName,
                 item.IsRegistryRegistration
@@ -236,14 +474,266 @@ namespace PMR.Editor
                     PMR_Text.PackageManagerFrameworkVersion + " " +
                     (string.IsNullOrWhiteSpace(item.FrameworkVersion) ? "-" : item.FrameworkVersion),
                     GetAccentBadgeBackground()));
+        }
 
-            EditorGUILayout.HelpBox(item.IsRegistryRegistration
-                ? PMR_Text.PackageManagerRegistrationEditHelp
-                : PMR_Text.PackageManagerBaseHidden, MessageType.None);
-            DrawPackageManagerInfo(item);
+        /// <summary>Install state and identity at a glance, replacing the old explanatory HelpBox.</summary>
+        private void DrawOverviewSection(PMR_ModulePackageInfo item)
+        {
+            DrawSection(PMR_Text.PackageManagerSectionOverview);
 
-            if (!string.IsNullOrWhiteSpace(operationStatus))
-                EditorGUILayout.HelpBox(operationStatus, MessageType.Info);
+            bool installed = PMR_ModuleDependencyResolver.IsInstalled(item);
+            string gitUrl = GetCloneGitUrl(item);
+
+            BeginMetricGrid();
+            DrawMetric(installed ? PMR_Text.PackageManagerFilterInstalled : PMR_Text.PackageManagerStatusUnavailable,
+                installed ? GetPositiveBadgeBackground() : GetNeutralBadgeBackground());
+            DrawMetric(PMR_Text.PackageManagerCategoryLocal,
+                installed ? GetAccentBadgeBackground() : GetNeutralBadgeBackground());
+            DrawMetric(string.IsNullOrWhiteSpace(gitUrl)
+                    ? PMR_Text.PackageManagerGitEmptyWarning
+                    : PMR_Text.PackageManagerGit,
+                string.IsNullOrWhiteSpace(gitUrl) ? GetWarningBadgeBackground() : GetMyBadgeBackground());
+            EndMetricGrid();
+
+            if (item.IsRegistryRegistration)
+                EditorGUILayout.HelpBox(PMR_Text.PackageManagerRegistrationEditHelp, MessageType.None);
+
+            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(item.ConfigPath)))
+            {
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button(PMR_Text.PackageManagerLocate, EditorStyles.miniButton, GUILayout.Width(96f)))
+                    RevealConfig(item);
+                if (!string.IsNullOrWhiteSpace(gitUrl) &&
+                    GUILayout.Button(PMR_Text.PackageManagerCopyGitPath, EditorStyles.miniButton, GUILayout.Width(120f)))
+                    EditorGUIUtility.systemCopyBuffer = gitUrl;
+                GUILayout.FlexibleSpace();
+                EditorGUILayout.EndHorizontal();
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.ConfigPath))
+                EditorGUILayout.LabelField(PMR_Text.ModuleConfigModifierConfigPath + "\uFF1A" + item.ConfigPath,
+                    EditorStyles.miniLabel);
+        }
+
+        private void DrawItemFooter(PMR_ModulePackageInfo item)
+        {
+            DrawSection(PMR_Text.PackageManagerSectionActions);
+            EditorGUILayout.BeginHorizontal();
+
+            bool installed = PMR_ModuleDependencyResolver.IsInstalled(item);
+            string gitUrl = GetCloneGitUrl(item);
+
+            using (new EditorGUI.DisabledScope(installed || string.IsNullOrWhiteSpace(gitUrl)))
+            {
+                if (GUILayout.Button(PMR_Text.PackageManagerQuickClone, GUILayout.Width(132f)))
+                    InstallWithDependencies(new[] { item });
+            }
+
+            using (new EditorGUI.DisabledScope(!installed || string.IsNullOrWhiteSpace(gitUrl)))
+            {
+                if (GUILayout.Button(PMR_Text.PackageManagerPullGit, GUILayout.Width(132f)))
+                    PullGit(item);
+            }
+
+            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(gitUrl)))
+            {
+                if (GUILayout.Button(PMR_Text.PackageManagerCheckUpdates, GUILayout.Width(132f)))
+                    CheckForUpdates(new[] { item });
+            }
+
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        /// <summary>Dependency zone: declared edges, their state, and the missing install closure.</summary>
+        private void DrawDependencySection(PMR_ModulePackageInfo item)
+        {
+            DrawSection(PMR_Text.PackageManagerSectionDependencies);
+
+            List<PMR_ModuleJsonDependency> declared =
+                PMR_ModuleDependencyResolver.GetDeclaredDependencies(item);
+            if (declared.Count == 0)
+            {
+                EditorGUILayout.HelpBox(PMR_Text.PackageManagerDependencyNone, MessageType.None);
+                return;
+            }
+
+            PMR_ModuleDependencyReport report = GetDependencyReport(item);
+
+            // Summary strip: declared count, satisfied count, and whether anything blocks.
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Label(
+                PMR_Text.PackageManagerDependencyCountPrefix + declared.Count,
+                EditorStyles.miniBoldLabel, GUILayout.Width(84f));
+
+            if (report != null)
+            {
+                DrawInlineBadge(
+                    report.SatisfiedCount + "/" + report.Links.Count + " \u5DF2\u6EE1\u8DB3",
+                    report.HasBlockingIssue ? GetWarningBadgeBackground() : GetPositiveBadgeBackground());
+
+                if (report.MissingClosure.Count > 0)
+                {
+                    DrawInlineBadge(
+                        PMR_Text.PackageManagerDependencyClosurePrefix + report.MissingClosure.Count,
+                        GetWarningBadgeBackground());
+                }
+            }
+
+            GUILayout.FlexibleSpace();
+
+            using (new EditorGUI.DisabledScope(report == null || report.MissingClosure.Count == 0))
+            {
+                if (GUILayout.Button(PMR_Text.PackageManagerInstallDependenciesOnly,
+                        EditorStyles.miniButton, GUILayout.Width(136f)))
+                    InstallWithDependencies(new[] { item }, dependenciesOnly: true);
+            }
+
+            EditorGUILayout.EndHorizontal();
+
+            DrawDependencyMessages(report);
+            DrawDependencyRows(report);
+        }
+
+        /// <summary>
+        /// One row per declared dependency edge: kind, target, required version and resolved state.
+        /// </summary>
+        private void DrawDependencyRows(PMR_ModuleDependencyReport report)
+        {
+            if (report == null || report.Links.Count == 0)
+                return;
+
+            EditorGUILayout.Space(4f);
+
+            for (int i = 0; i < report.Links.Count; i++)
+            {
+                PMR_ModuleDependencyLink link = report.Links[i];
+
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.BeginHorizontal();
+
+                DrawInlineBadge(
+                    link.Optional
+                        ? PMR_Text.PackageManagerDependencyOptional
+                        : PMR_Text.PackageManagerDependencyRequired,
+                    link.Optional ? GetNeutralBadgeBackground() : GetAccentBadgeBackground());
+
+                GUILayout.Label(link.DependencyLabel, EditorStyles.boldLabel, GUILayout.MinWidth(80f));
+
+                if (!string.IsNullOrWhiteSpace(link.RequiredVersion))
+                {
+                    GUILayout.Label(
+                        PMR_Text.PackageManagerDependencyMinVersionPrefix + link.RequiredVersion,
+                        EditorStyles.miniLabel, GUILayout.Width(96f));
+                }
+
+                GUILayout.FlexibleSpace();
+                EditorGUILayout.EndHorizontal();
+
+                EditorGUILayout.BeginHorizontal();
+                GUILayout.Space(4f);
+                DrawInlineBadge(GetDependencyStateLabel(link.State), GetDependencyStateBackground(link.State));
+
+                if (!string.IsNullOrWhiteSpace(link.Detail))
+                    GUILayout.Label(link.Detail, EditorStyles.miniLabel);
+
+                GUILayout.FlexibleSpace();
+
+                // Jump straight to the dependency row when it is present in the tree.
+                if (link.Dependency != null && GUILayout.Button("定位", EditorStyles.miniButton, GUILayout.Width(52f)))
+                    SelectItem(link.Dependency);
+
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.EndVertical();
+            }
+        }
+
+        private static string GetDependencyStateLabel(PMR_ModuleDependencyState state)
+        {
+            switch (state)
+            {
+                case PMR_ModuleDependencyState.Satisfied:
+                    return PMR_Text.PackageManagerDependencyInstalled;
+                case PMR_ModuleDependencyState.Missing:
+                    return PMR_Text.PackageManagerDependencyMissing;
+                case PMR_ModuleDependencyState.OptionalMissing:
+                    return PMR_Text.PackageManagerStatusOptionalGap;
+                case PMR_ModuleDependencyState.VersionMismatch:
+                    return PMR_Text.PackageManagerDependencyVersionMismatch;
+                default:
+                    return PMR_Text.PackageManagerStatusUnavailable;
+            }
+        }
+
+        private static Color GetDependencyStateBackground(PMR_ModuleDependencyState state)
+        {
+            switch (state)
+            {
+                case PMR_ModuleDependencyState.Satisfied:
+                    return GetPositiveBadgeBackground();
+                case PMR_ModuleDependencyState.Missing:
+                case PMR_ModuleDependencyState.VersionMismatch:
+                    return GetWarningBadgeBackground();
+                case PMR_ModuleDependencyState.OptionalMissing:
+                    return GetMyBadgeBackground();
+                default:
+                    return GetNeutralBadgeBackground();
+            }
+        }
+
+        private void DrawDependencyMessages(PMR_ModuleDependencyReport report)
+        {
+            if (report == null)
+                return;
+
+            if (report.HasCycle)
+            {
+                EditorGUILayout.HelpBox(
+                    PMR_Text.PackageManagerDependencyCyclePrefix +
+                    string.Join(", ", report.Cycles.ToArray()),
+                    MessageType.Warning);
+            }
+
+            if (report.Unresolved.Count > 0)
+            {
+                EditorGUILayout.HelpBox(
+                    PMR_Text.PackageManagerDependencyUnresolvedPrefix +
+                    string.Join(", ", report.Unresolved.ToArray()),
+                    MessageType.Warning);
+            }
+        }
+
+        private void BeginMetricGrid()
+        {
+            EditorGUILayout.BeginHorizontal();
+        }
+
+        private void EndMetricGrid()
+        {
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private void DrawMetric(string text, Color background)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            GUIStyle style = MetricLabelStyle();
+            Vector2 size = style.CalcSize(new GUIContent(text));
+            Rect rect = GUILayoutUtility.GetRect(size.x + 18f, 20f, GUILayout.ExpandWidth(false));
+            EditorGUI.DrawRect(rect, background);
+            GUI.Label(rect, text, style);
+        }
+
+        private void DrawInlineBadge(string text, Color background)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            GUIStyle style = ChipStyle();
+            Vector2 size = style.CalcSize(new GUIContent(text));
+            Rect rect = GUILayoutUtility.GetRect(size.x + 14f, 16f, GUILayout.ExpandWidth(false));
+            EditorGUI.DrawRect(rect, background);
+            GUI.Label(rect, text, style);
         }
 
         protected override void BuildItemContextMenu(GenericMenu menu, PMR_SearchTreeNode<PMR_ModulePackageInfo> node)
@@ -365,7 +855,7 @@ namespace PMR.Editor
             return string.IsNullOrWhiteSpace(item.DisplayName) ? item.ModuleId : item.DisplayName;
         }
 
-        private static void AddPackageToGroup(PMR_SearchTreeNode<PMR_ModulePackageInfo> group,
+        private void AddPackageToGroup(PMR_SearchTreeNode<PMR_ModulePackageInfo> group,
             PMR_ModulePackageInfo package)
         {
             if (group == null || package == null) return;
@@ -384,9 +874,64 @@ namespace PMR.Editor
                 package.Version,
                 package.FrameworkVersion,
                 GetCloneGitUrl(package),
-                package.ConfigPath);
+                package.ConfigPath,
+                GetDependencySearchText(package));
             node.RowBackground = GetListRowBackground(package);
+
+            // Surface dependency health directly in the list so problems are visible without
+            // opening every package.
+            PMR_ModuleDependencyReport report = GetDependencyReport(package);
+            if (report != null && report.HasDeclaredDependencies)
+            {
+                node.StatusText = GetDependencyStatusLabel(report);
+                node.StatusBackground = GetDependencyStatusBackground(report);
+            }
+
             group.Add(node);
+        }
+
+        private static string GetDependencySearchText(PMR_ModulePackageInfo package)
+        {
+            List<PMR_ModuleJsonDependency> dependencies =
+                PMR_ModuleDependencyResolver.GetDeclaredDependencies(package);
+            if (dependencies.Count == 0)
+                return string.Empty;
+
+            var parts = new List<string>(dependencies.Count);
+            for (int i = 0; i < dependencies.Count; i++)
+                parts.Add(dependencies[i].id);
+
+            return string.Join(" ", parts.ToArray());
+        }
+
+        /// <summary>Compact list-row label describing the dependency state.</summary>
+        private static string GetDependencyStatusLabel(PMR_ModuleDependencyReport report)
+        {
+            if (report == null) return string.Empty;
+            if (report.HasCycle) return PMR_Text.PackageManagerDependencyCyclePrefix.TrimEnd('\uFF1A');
+
+            if (report.HasBlockingIssue)
+            {
+                int blocking = 0;
+                for (int i = 0; i < report.Links.Count; i++)
+                {
+                    if (report.Links[i].IsBlocking) blocking++;
+                }
+
+                blocking += report.Unresolved.Count;
+                return PMR_Text.PackageManagerDependencyMissing + " " + blocking;
+            }
+
+            return report.Links.Count + " \u4F9D\u8D56";
+        }
+
+        private static Color GetDependencyStatusBackground(PMR_ModuleDependencyReport report)
+        {
+            if (report == null)
+                return GetNeutralBadgeBackground();
+            if (report.HasCycle || report.HasBlockingIssue)
+                return GetWarningBadgeBackground();
+            return GetPositiveBadgeBackground();
         }
 
         private static Color GetListRowBackground(PMR_ModulePackageInfo package)
@@ -572,11 +1117,145 @@ namespace PMR.Editor
 
         private void QuickClone(PMR_ModulePackageInfo item)
         {
-            string gitUrl = GetCloneGitUrl(item);
-            if (string.IsNullOrWhiteSpace(gitUrl))
+            InstallWithDependencies(new[] { item });
+        }
+
+        /// <summary>
+        /// Builds a dependency-aware install plan, confirms it with the user, then enqueues one
+        /// operation per package in dependency order so dependencies install before dependents.
+        /// </summary>
+        private void InstallWithDependencies(
+            IReadOnlyList<PMR_ModulePackageInfo> requested,
+            bool dependenciesOnly = false)
+        {
+            List<PMR_ModulePackageInfo> requestList = new List<PMR_ModulePackageInfo>();
+            if (requested != null)
+            {
+                for (int i = 0; i < requested.Count; i++)
+                {
+                    if (requested[i] != null && !requestList.Contains(requested[i]))
+                        requestList.Add(requested[i]);
+                }
+            }
+
+            if (requestList.Count == 0)
                 return;
 
-            RunImport(overwrite => PMR_ModulePackageImporter.ImportFromGit(gitUrl, overwrite));
+            if (packageUniverse.Count == 0)
+                RefreshDependencyModel();
+
+            PMR_ModuleInstallPlan plan =
+                PMR_ModuleInstallPlanner.BuildPlan(requestList, packageUniverse);
+
+            if (dependenciesOnly)
+                RemoveRequestedFromPlan(plan, requestList);
+
+            if (!plan.HasWork)
+            {
+                operationStatus = BuildNoWorkStatus(plan);
+                Repaint();
+                return;
+            }
+
+            if (!ConfirmInstallPlan(plan))
+                return;
+
+            for (int i = 0; i < plan.Steps.Count; i++)
+            {
+                PMR_ModuleInstallStep step = plan.Steps[i];
+                if (!step.CanInstall)
+                    continue;
+
+                packageQueue.Enqueue(PackageQueueOperation.Clone(step.GitUrl, step.Package));
+            }
+
+            StartPackageQueue();
+        }
+
+        /// <summary>Drops the explicitly requested packages, leaving only their dependencies.</summary>
+        private static void RemoveRequestedFromPlan(
+            PMR_ModuleInstallPlan plan,
+            IReadOnlyList<PMR_ModulePackageInfo> requested)
+        {
+            var requestedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < requested.Count; i++)
+            {
+                string key = PMR_ModuleDependencyResolver.GetPackageKey(requested[i]);
+                if (!string.IsNullOrWhiteSpace(key))
+                    requestedKeys.Add(key);
+            }
+
+            for (int i = plan.Steps.Count - 1; i >= 0; i--)
+            {
+                string key = PMR_ModuleDependencyResolver.GetPackageKey(plan.Steps[i].Package);
+                if (!string.IsNullOrWhiteSpace(key) && requestedKeys.Contains(key))
+                    plan.Steps.RemoveAt(i);
+            }
+        }
+
+        private static string BuildNoWorkStatus(PMR_ModuleInstallPlan plan)
+        {
+            if (plan.AlreadyInstalled.Count > 0 && plan.Steps.Count == 0)
+                return PMR_Text.PackageManagerDependencyPlanNoWork;
+
+            return PMR_Text.PackageManagerDependencyPlanNoWork;
+        }
+
+        /// <summary>
+        /// Shows the ordered plan before installing. Dependencies are marked so the user can see
+        /// exactly what will be pulled in beyond their selection.
+        /// </summary>
+        private bool ConfirmInstallPlan(PMR_ModuleInstallPlan plan)
+        {
+            var message = new StringBuilder();
+            message.AppendLine(PMR_Text.PackageManagerDependencyPlanConfirm + "\uFF1A");
+
+            int shown = 0;
+            for (int i = 0; i < plan.Steps.Count; i++)
+            {
+                PMR_ModuleInstallStep step = plan.Steps[i];
+                if (!step.CanInstall)
+                    continue;
+
+                message.Append("  ").Append(shown + 1).Append(". ").Append(step.Label);
+                if (step.IsDependency)
+                    message.Append("  [").Append(PMR_Text.PackageManagerDependencyRequired).Append("]");
+                message.AppendLine();
+                shown++;
+            }
+
+            AppendPlanList(message, PMR_Text.PackageManagerDependencyPlanInstalledPrefix,
+                plan.AlreadyInstalled);
+            AppendPlanList(message, PMR_Text.PackageManagerDependencyPlanUnresolvedPrefix,
+                plan.Unresolved);
+
+            if (plan.Cycles.Count > 0)
+            {
+                message.AppendLine();
+                message.AppendLine(PMR_Text.PackageManagerDependencyCyclePrefix +
+                                   string.Join(", ", plan.Cycles.ToArray()));
+            }
+
+            return EditorUtility.DisplayDialog(
+                PMR_Text.PackageManagerDependencyPlanTitle,
+                message.ToString(),
+                PMR_Text.PackageManagerDependencyPlanInstall,
+                PMR_Text.PackageManagerCancel);
+        }
+
+        private static void AppendPlanList(StringBuilder message, string title,
+            IReadOnlyList<string> values)
+        {
+            if (message == null || values == null || values.Count == 0)
+                return;
+
+            message.AppendLine();
+            message.AppendLine(title);
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(values[i])) continue;
+                message.Append("  - ").AppendLine(values[i]);
+            }
         }
 
         private void UpdateFramework()
@@ -672,11 +1351,26 @@ namespace PMR.Editor
             if (deletable.Count == 0) return;
             string message = PMR_Text.PackageManagerDeleteLocalConfirmPrefix +
                              string.Join(Environment.NewLine, GetPackageLabels(deletable).ToArray());
-            if (!EditorUtility.DisplayDialog(
-                    PMR_Text.PackageManagerDeleteLocalTitle,
-                    message,
-                    PMR_Text.PackageManagerDeleteLocal,
-                    PMR_Text.PackageManagerCancel))
+
+            // Warn when other installed modules declare the targets as dependencies.
+            string impact = BuildDependentImpactNotice(deletable);
+            if (!string.IsNullOrWhiteSpace(impact))
+            {
+                message += Environment.NewLine + Environment.NewLine + impact;
+                if (!EditorUtility.DisplayDialog(
+                        PMR_Text.PackageManagerDeleteLocalTitle,
+                        message,
+                        PMR_Text.PackageManagerDeleteLocal,
+                        PMR_Text.PackageManagerCancel))
+                {
+                    return;
+                }
+            }
+            else if (!EditorUtility.DisplayDialog(
+                         PMR_Text.PackageManagerDeleteLocalTitle,
+                         message,
+                         PMR_Text.PackageManagerDeleteLocal,
+                         PMR_Text.PackageManagerCancel))
             {
                 return;
             }
@@ -684,6 +1378,71 @@ namespace PMR.Editor
             for (int i = 0; i < deletable.Count; i++)
                 packageQueue.Enqueue(PackageQueueOperation.Delete(deletable[i]));
             StartPackageQueue();
+        }
+
+        /// <summary>
+        /// Lists modules that declare any of the deletion targets as a dependency, so the user
+        /// understands the breakage before confirming.
+        /// </summary>
+        private string BuildDependentImpactNotice(IReadOnlyList<PMR_ModulePackageInfo> targets)
+        {
+            if (targets == null || targets.Count == 0)
+                return string.Empty;
+
+            if (packageUniverse.Count == 0)
+                RefreshDependencyModel();
+
+            var lines = new List<string>();
+            var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                PMR_ModulePackageInfo target = targets[i];
+                if (target == null) continue;
+
+                string targetKey = PMR_ModuleDependencyResolver.GetPackageKey(target);
+                if (string.IsNullOrWhiteSpace(targetKey)) continue;
+
+                List<PMR_ModulePackageInfo> dependents =
+                    PMR_ModuleDependencyResolver.FindDependents(targetKey, packageUniverse);
+                for (int j = 0; j < dependents.Count; j++)
+                {
+                    PMR_ModulePackageInfo dependent = dependents[j];
+                    if (dependent == null || ContainsPackage(targets, dependent))
+                        continue;
+
+                    string dependentKey = PMR_ModuleDependencyResolver.GetPackageKey(dependent);
+                    if (!reported.Add(targetKey + "->" + dependentKey))
+                        continue;
+
+                    lines.Add("  " + GetPackageLabel(target) + " \u2190 " + GetPackageLabel(dependent));
+                }
+            }
+
+            if (lines.Count == 0)
+                return string.Empty;
+
+            var builder = new StringBuilder();
+            builder.AppendLine(PMR_Text.PackageManagerDeleteBlockedPrefix);
+            for (int i = 0; i < lines.Count; i++)
+                builder.AppendLine(lines[i]);
+            return builder.ToString().TrimEnd();
+        }
+
+        private static bool ContainsPackage(
+            IReadOnlyList<PMR_ModulePackageInfo> packages,
+            PMR_ModulePackageInfo candidate)
+        {
+            if (packages == null || candidate == null)
+                return false;
+
+            for (int i = 0; i < packages.Count; i++)
+            {
+                if (ReferenceEquals(packages[i], candidate))
+                    return true;
+            }
+
+            return false;
         }
 
         private static List<PMR_ModulePackageInfo> GetQuickCloneItems(
@@ -1286,6 +2045,23 @@ namespace PMR.Editor
             }
 
             return sectionTitleStyle;
+        }
+
+        private GUIStyle MetricLabelStyle()
+        {
+            if (metricLabelStyle == null)
+            {
+                metricLabelStyle = new GUIStyle(EditorStyles.miniLabel)
+                {
+                    alignment = TextAnchor.MiddleLeft,
+                    fontStyle = FontStyle.Bold,
+                    clipping = TextClipping.Clip,
+                    padding = new RectOffset(9, 9, 1, 1)
+                };
+            }
+
+            metricLabelStyle.normal.textColor = GetBadgeTextColor();
+            return metricLabelStyle;
         }
 
         private GUIStyle ChipStyle()

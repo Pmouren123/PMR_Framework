@@ -48,6 +48,12 @@ namespace PMR.Editor
             public string GitUrl;
             public string Summary;
             public string Description;
+
+            /// <summary>
+            /// Replacement dependency list. Null leaves the existing dependencies untouched,
+            /// so callers that only edit identity fields do not erase dependency metadata.
+            /// </summary>
+            public List<PMR_ModuleJsonDependency> Dependencies;
         }
 
         public static int WriteAllDiscoveredModuleJsons(bool prettyPrint = true)
@@ -515,6 +521,47 @@ namespace PMR.Editor
             document.module.gitUrl = Trim(edit.GitUrl);
             document.packageManager.summary = Trim(edit.Summary);
             document.packageManager.description = Trim(edit.Description);
+
+            // A null list means "leave dependencies as authored"; only an explicit list replaces them.
+            if (edit.Dependencies != null)
+                document.module.dependencies = NormalizeDependencies(edit.Dependencies);
+        }
+
+        /// <summary>
+        /// Cleans an authored dependency list: trims ids, drops empty rows, removes duplicates,
+        /// drops self-references, and normalizes versions.
+        /// </summary>
+        public static List<PMR_ModuleJsonDependency> NormalizeDependencies(
+            IEnumerable<PMR_ModuleJsonDependency> dependencies,
+            string ownerId = null)
+        {
+            var result = new List<PMR_ModuleJsonDependency>();
+            if (dependencies == null)
+                return result;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string owner = string.IsNullOrWhiteSpace(ownerId) ? null : ownerId.Trim();
+
+            foreach (PMR_ModuleJsonDependency dependency in dependencies)
+            {
+                if (dependency == null || string.IsNullOrWhiteSpace(dependency.id))
+                    continue;
+
+                string id = dependency.id.Trim();
+                if (owner != null && string.Equals(id, owner, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!seen.Add(id))
+                    continue;
+
+                result.Add(new PMR_ModuleJsonDependency
+                {
+                    id = id,
+                    version = Trim(dependency.version),
+                    optional = dependency.optional
+                });
+            }
+
+            return result;
         }
 
         public static ModuleCreationOptions CreateDefaultOptions(string moduleName)

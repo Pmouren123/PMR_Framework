@@ -314,6 +314,15 @@ namespace PMR
             if (entry == null || entry.Initialized)
                 return;
 
+            if (entry.Instance is PMR_BaseModel baseModel && baseModel.IsInitializing)
+            {
+                Debug.LogWarning(
+                    "[PMR_ModelMgr] Circular Model initialization: " +
+                    PMR_BaseModel.FormatInitializingCycle(baseModel) +
+                    ". Returning the in-progress instance.");
+                return;
+            }
+
             if (entry.Instance is IPMR_ModelLifecycle lifecycle)
                 lifecycle.InitModel();
             entry.Initialized = true;

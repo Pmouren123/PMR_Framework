@@ -51,7 +51,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageRegistry
     {
         public const string Protocol = "com.pmr.framework.package-registry";
-        public const string ProtocolVersion = "1.2.0";
+        public const string ProtocolVersion = "1.3.0";
         public const string LocalSourceType = "local";
         public const string GitSourceType = "git";
         public const string FrameworkRootToken = "${PMR_FRAMEWORK_ROOT}";
@@ -403,6 +403,7 @@ namespace PMR.Editor
                 registryId,
                 entry.gitUrl);
             module.packageManager.summary = entry.summary ?? string.Empty;
+            module.module.dependencies = CloneDependencies(entry.dependencies);
             List<string> descriptionParagraphs = GetDescriptionParagraphs(entry);
             module.packageManager.description = string.Join(Environment.NewLine + Environment.NewLine,
                 descriptionParagraphs.ToArray());
@@ -421,6 +422,30 @@ namespace PMR.Editor
                 RegistryDescriptionParagraphs = descriptionParagraphs,
                 IsRegistryRegistration = true
             };
+        }
+
+        private static List<PMR_ModuleJsonDependency> CloneDependencies(
+            List<PMR_ModuleJsonDependency> source)
+        {
+            var result = new List<PMR_ModuleJsonDependency>();
+            if (source == null)
+                return result;
+
+            for (int i = 0; i < source.Count; i++)
+            {
+                PMR_ModuleJsonDependency dependency = source[i];
+                if (dependency == null || string.IsNullOrWhiteSpace(dependency.id))
+                    continue;
+
+                result.Add(new PMR_ModuleJsonDependency
+                {
+                    id = dependency.id.Trim(),
+                    version = dependency.version ?? string.Empty,
+                    optional = dependency.optional
+                });
+            }
+
+            return result;
         }
 
         private static List<string> GetDescriptionParagraphs(PMR_ModulePackageRegistrySource entry)

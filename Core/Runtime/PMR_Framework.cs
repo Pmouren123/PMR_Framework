@@ -15,8 +15,8 @@ namespace PMR
         private PMR_ModelMgr modelMgr;
         private PMR_SystemMgr systemMgr;
         private PMR_ServiceContainer services;
-        private readonly Dictionary<int, PMR_SceneRuntime> sceneRuntimes =
-            new Dictionary<int, PMR_SceneRuntime>();
+        private readonly Dictionary<ulong, PMR_SceneRuntime> sceneRuntimes =
+            new Dictionary<ulong, PMR_SceneRuntime>();
         private readonly Dictionary<string, PMR_SceneRuntime> sceneRuntimesByKey =
             new Dictionary<string, PMR_SceneRuntime>(StringComparer.Ordinal);
         private static readonly List<PendingSystemRegistration> pendingSystemRegistrations =
@@ -195,7 +195,7 @@ namespace PMR
                 return;
             }
 
-            int sceneHandle = PMR_SceneRuntime.GetSceneHandleId(sceneRuntime.Scene);
+            ulong sceneHandle = PMR_SceneRuntime.GetSceneHandleId(sceneRuntime.Scene);
             if (sceneRuntimes.TryGetValue(sceneHandle, out PMR_SceneRuntime existing) &&
                 existing != null && existing != sceneRuntime)
                 existing.ExitFromGlobalRuntime(true);
@@ -209,7 +209,7 @@ namespace PMR
         {
             if (sceneRuntime == null) return;
 
-            int sceneHandle = PMR_SceneRuntime.GetSceneHandleId(sceneRuntime.Scene);
+            ulong sceneHandle = PMR_SceneRuntime.GetSceneHandleId(sceneRuntime.Scene);
             if (sceneRuntimes.TryGetValue(sceneHandle, out PMR_SceneRuntime registered) &&
                 registered == sceneRuntime)
                 sceneRuntimes.Remove(sceneHandle);

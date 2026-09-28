@@ -38,6 +38,7 @@ namespace PMR.Editor
         public string sourceRoot;
         public string sourceGitUrl;
         public List<string> imageRefs = new List<string>();
+        public List<PMR_ModuleJsonDependency> dependencies = new List<PMR_ModuleJsonDependency>();
         public bool enabledInConfig;
         public bool hasCode;
         public bool hasAsset;
@@ -47,7 +48,7 @@ namespace PMR.Editor
     public static class PMR_ModuleCatalogStore
     {
         public const string Protocol = "com.pmr.framework.module-catalog";
-        public const string ProtocolVersion = "1.1.0";
+        public const string ProtocolVersion = "1.2.0";
 
         public static string CatalogPath => PMR_ModulePackagePathUtility.NormalizePath(Path.Combine(
             Directory.GetParent(Application.dataPath).FullName,
@@ -72,6 +73,16 @@ namespace PMR.Editor
 
                 if (document.modules == null)
                     document.modules = new List<PMR_ModuleCatalogEntry>();
+
+                for (int i = 0; i < document.modules.Count; i++)
+                {
+                    PMR_ModuleCatalogEntry entry = document.modules[i];
+                    if (entry == null) continue;
+                    if (entry.dependencies == null)
+                        entry.dependencies = new List<PMR_ModuleJsonDependency>();
+                    if (entry.imageRefs == null)
+                        entry.imageRefs = new List<string>();
+                }
 
                 return document;
             }
@@ -144,6 +155,7 @@ namespace PMR.Editor
                 : package.Source?.RootPath;
             entry.sourceGitUrl = package.Source?.GitUrl;
             entry.imageRefs = new List<string>();
+            entry.dependencies = PMR_ModuleDependencyResolver.GetDeclaredDependencies(package);
             entry.enabledInConfig = package.Enabled;
             entry.hasCode = package.HasCode;
             entry.hasAsset = package.HasAsset;
