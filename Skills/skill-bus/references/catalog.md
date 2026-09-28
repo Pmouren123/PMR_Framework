@@ -18,7 +18,7 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | `pmr-room-net` | Working on PMR RoomNet rooms, UDP LAN search, PunchSystem NAT traversal, Steam lobby/P2P docking, mock Host/Client tests, host/client, RoomRegister, state sync, spawn, NetworkTransform, NetworkAnimator, SyncVar, or tagged RPCs | Remote HTTP/WebSocket clients, or core lifecycle without this module | `Modules/pmr_-room-net/Skills/pmr-room-net/SKILL.md` |
 | `pmr-storage` | Working on installed PMR Storage providers, paths, backends, or persistence behavior | Generic Unity serialization outside PMR Storage | `Modules/pmr_-storage/Skills/pmr-storage/SKILL.md` |
 | `pmr-ui` | Working on installed PMR UI runtime managers, panels, layers, pooling, sorting, or editor tools | Structured panel-database automation only | `Modules/pmr_-ui/Skills/pmr-ui/SKILL.md` |
-| `pmr-ui-ai` | AI needs structured PMR panel discovery, validation, registration, updates, or safe unregistration | General PMR UI implementation or manual EditorWindow design | `Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md` |
+| `pmr-ui-ai` | AI needs structured PMR panel discovery, validation, worker-thread Prefab scan JSON, UIKit generate/attach, registration, updates, or safe unregistration | General PMR UI implementation or manual EditorWindow design | `Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md` |
 | `skill-accumulator` | Creating, refining, validating, cataloging, or extracting durable knowledge into PMR Skills | Recording transient task state, unverified guesses, raw logs, or one-off implementation details | `Skills/skill-accumulator/SKILL.md` |
 
 ## Routing Examples
@@ -35,6 +35,7 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | Inspect or install PMR module packages through AI | `pmr-package-ai` |
 | Inspect live Systems, events, or Models | `pmr-debug-ai` |
 | Inspect or update the PMR panel registry through AI | `pmr-ui-ai` |
+| Scan a UI Prefab and register a new PMR panel | `pmr-ui-ai` |
 | Create or fill a Project Matrix table through AI | `pmr-project-matrix-ai` |
 | Change Project Matrix runtime, accessors, or spreadsheet behavior | `pmr-project-matrix` |
 | List available PMR Skills | `skill-bus` |
