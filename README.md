@@ -10,7 +10,10 @@
 
 <p align="center">面向 Unity 的模块化核心运行时框架</p>
 
-<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+<p align="center">
+  <a href="./README.md" aria-current="page"><img src="https://img.shields.io/badge/简体中文-当前语言-2F81F7?style=flat-square" alt="简体中文（当前语言）"></a>
+  <a href="./README.en.md"><img src="https://img.shields.io/badge/English-555555?style=flat-square" alt="English"></a>
+</p>
 
 PMR Framework 是一套 Unity 核心运行时框架，用来管理游戏系统、游戏数据、命令、事件和场景生命周期。
 
