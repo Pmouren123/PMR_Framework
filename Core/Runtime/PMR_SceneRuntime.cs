@@ -23,6 +23,7 @@ namespace PMR
         private PMR_SystemMgr systemManager;
         private PMR_ServiceContainer services;
         private bool entered;
+        private bool creatingRegisteredSystems;
         private SceneGameObjectRouter gameObjectRouter;
 
         public event Action<PMR_SceneRuntime> Entered;
@@ -136,6 +137,33 @@ namespace PMR
         }
 
         protected virtual void Awake() => DiscoverGameObjectRouter();
+
+        public T CreateSystem<T>() where T : PMR_BaseSystem
+        {
+            if (TryCreateSystem(out T system))
+                return system;
+
+            Debug.LogWarning($"[PMR_SceneRuntime] Cannot create System '{typeof(T).Name}' in '{FrameworkKey}': owner is not ready or the System already exists.", this);
+            return null;
+        }
+
+        public bool TryCreateSystem<T>(out T system) where T : PMR_BaseSystem
+        {
+            system = null;
+            if (!entered || systemManager == null ||
+                systemManager.HasSystem<T>(PMR_RegistrationScope.Scene, FrameworkKey))
+                return false;
+
+            var host = new GameObject(typeof(T).Name);
+            host.transform.SetParent(transform, false);
+            system = PMR_RuntimeRegistry.CreateSystemComponent<T>(host);
+            if (system != null && RegisterExplicitSystem(system))
+                return true;
+
+            Destroy(host);
+            system = null;
+            return false;
+        }
 
         public T GetSystem<T>() where T : class, ISystem
         {
@@ -257,7 +285,7 @@ namespace PMR
                 ownedSystems.Add(system);
             if (!wasRegistered)
                 system.NotifyRegistered(registration);
-            if (initializeSystemsOnEnter && !system.IsInitialized)
+            if (initializeSystemsOnEnter && !creatingRegisteredSystems && !system.IsInitialized)
                 system.InitSystem(false);
             return true;
         }
@@ -337,15 +365,52 @@ namespace PMR
             }
 
             entered = true;
+            using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
+            {
+                owner.FlushPendingSceneModelRegistrations(this);
+                owner.ModelMgr.CreateRegisteredModels(PMR_RegistrationScope.Scene, FrameworkKey);
+                creatingRegisteredSystems = true;
+                try
+                {
+                    owner.FlushPendingSceneSystemRegistrations(this);
+                    CreateRegisteredSystems();
+                }
+                finally
+                {
+                    creatingRegisteredSystems = false;
+                }
+
+                if (initializeSystemsOnEnter)
+                    foreach (ISystem system in systemManager.GetSystems(PMR_RegistrationScope.Scene, FrameworkKey))
+                        system.InitSystem(false);
+            }
             Entered?.Invoke(this);
             PMR_FrameworkEventCenter.SceneRuntimeRegistered.Invoke(this);
-            owner.FlushPendingSceneSystemRegistrations(this);
-            owner.FlushPendingSceneModelRegistrations(this);
             PMR_ColorDebug.Success(
                 "ScenesFramework 创建成功 场景=" + gameObject.scene.name +
                 " Key=" + FrameworkKey +
                 " System=" + ownedSystems.Count,
                 this);
+        }
+
+        private void CreateRegisteredSystems()
+        {
+            var registrations = new List<PMR_RuntimeRegistry.SystemRegistration>(PMR_RuntimeRegistry.Systems);
+            foreach (PMR_RuntimeRegistry.SystemRegistration registration in registrations)
+            {
+                if (registration.Scope != PMR_RegistrationScope.Scene ||
+                    (!string.IsNullOrEmpty(registration.SceneKey) && registration.SceneKey != FrameworkKey) ||
+                    systemManager.HasSystem(registration.SystemType, PMR_RegistrationScope.Scene, FrameworkKey))
+                    continue;
+
+                var host = new GameObject(registration.SystemType.Name);
+                host.transform.SetParent(transform, false);
+                PMR_BaseSystem system = registration.Factory(host);
+                if (system != null)
+                    RegisterExplicitSystem(system);
+                else
+                    Destroy(host);
+            }
         }
 
         public void Exit()

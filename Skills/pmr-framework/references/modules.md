@@ -40,6 +40,11 @@ The core contract is that loaded concrete `PMR_BaseSystem` types participate in 
 | Managed object pooling | `Utilities/Pooling/PMR_ObjectPool.cs` |
 | GameObject pooling | `Utilities/Pooling/PMR_GameObjectPool.cs` |
 | LRU cache | `Utilities/Collections/PMR_LRUCache.cs` |
+| FIFO mailbox | `Utilities/Collections/PMR_Mailbox.cs` |
+| Concurrent FIFO mailbox | `Utilities/Collections/PMR_ConcurrentMailbox.cs` |
+| Single-slot mailbox | `Utilities/Collections/PMR_SingleSlotMailbox.cs` |
+| Pooled mailbox | `Utilities/Collections/PMR_PooledMailbox.cs` |
+| Share box | `Utilities/Collections/PMR_ShareBox.cs` |
 | Interpolation | `Utilities/Math/PMR_Interpolator.cs` |
 | Binary serialization | `Modules/pmr_-room-net/Runtime/Serialization/PMR_BinarySerializer.cs` |
 | Network serialization | `Modules/pmr_-room-net/Runtime/Serialization/PMR_NetSerializer.cs` |

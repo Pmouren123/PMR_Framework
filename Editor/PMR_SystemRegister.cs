@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using PMR;
+using PMR_Command;
 using PMR_System;
 using UnityEditor;
 using UnityEngine;
@@ -162,6 +163,8 @@ public class PMR_SystemRegister : EditorWindow
             string declaredScope = PMR_DebugPanelUtility.GetScopeLabel(entry.DeclaredScope == PMR_RegistrationScope.Scene, string.Empty);
             EditorGUILayout.LabelField($"Runtime: {runtimeScope} | Declared: {declaredScope}", EditorStyles.miniLabel);
             EditorGUILayout.LabelField($"Object Scene: {component.gameObject.scene.name} | Active: {component.gameObject.activeInHierarchy}", EditorStyles.miniLabel);
+            if (entry.Instance is PMR_BaseSystem host && host.CommandCount > 0)
+                EditorGUILayout.LabelField("Commands: " + FormatCommandNames(host), EditorStyles.miniLabel);
         }
         else
         {
@@ -224,6 +227,19 @@ public class PMR_SystemRegister : EditorWindow
             useRuntimeScope
                 ? (entry.Registration.Scope == PMR_RegistrationScope.Scene) == wantScene
                 : (entry.DeclaredScope == PMR_RegistrationScope.Scene) == wantScene);
+    }
+
+    private static string FormatCommandNames(PMR_BaseSystem host)
+    {
+        var names = new List<string>(host.CommandCount);
+        IReadOnlyList<ICommand> commands = host.Commands;
+        for (int i = 0; i < commands.Count; i++)
+        {
+            if (commands[i] != null)
+                names.Add(commands[i].GetType().Name);
+        }
+
+        return string.Join(", ", names);
     }
 
     private static PMR_SystemMgr FindSystemManager()

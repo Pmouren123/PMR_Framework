@@ -238,7 +238,33 @@ namespace PMR
             return entriesByInstance.Keys;
         }
 
-        internal bool RegisterModel(Type contractType, object model, PMR_RegistrationScope scope, string sceneName)
+        internal void CreateRegisteredModels(PMR_RegistrationScope scope, string sceneName = null)
+        {
+            var pending = new List<ModelEntry>();
+            var registrations = new List<PMR_RuntimeRegistry.ModelRegistration>(PMR_RuntimeRegistry.Models);
+            foreach (PMR_RuntimeRegistry.ModelRegistration registration in registrations)
+            {
+                if (registration.Scope != scope ||
+                    (scope == PMR_RegistrationScope.Scene &&
+                     !string.IsNullOrEmpty(registration.SceneKey) && registration.SceneKey != sceneName))
+                    continue;
+
+                var key = new ModelLookupKey(registration.ModelType, scope,
+                    scope == PMR_RegistrationScope.Scene ? sceneName : string.Empty);
+                if (modelsByContract.ContainsKey(key))
+                    continue;
+
+                PMR_BaseModel model = registration.Factory();
+                if (model != null && RegisterModel(registration.ModelType, model, scope, sceneName, false))
+                    pending.Add(entriesByInstance[model]);
+            }
+
+            foreach (ModelEntry entry in pending)
+                EnsureInitialized(entry);
+        }
+
+        internal bool RegisterModel(Type contractType, object model, PMR_RegistrationScope scope,
+            string sceneName, bool initializeIfNeeded = true)
         {
             if (contractType == null)
                 throw new ArgumentNullException(nameof(contractType));
@@ -274,7 +300,7 @@ namespace PMR
             entriesByInstance.Add(model, entry);
             modelsByContract.Add(key, entry);
             subTypeCache.Clear();
-            EnsureInitialized(entry);
+            if (initializeIfNeeded) EnsureInitialized(entry);
             return true;
         }
 

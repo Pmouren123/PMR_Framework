@@ -9,7 +9,7 @@ Each `ScenesFramework` is a scene-level entry. It owns Systems and Models for it
 1. `MainFrameWork.Awake` establishes the `PMR_MonoSingleton`, calls `DontDestroyOnLoad`, subscribes to Unity scene events, and initializes without a project-wide configuration asset.
 2. `Initialize` creates the global service container plus framework-owned Model and System managers, then sets `MainFrameWork.IsInitialized` before registered System creation and asynchronous initialization.
 3. `PMR_SystemMgr.Initialize` optionally subscribes to framework registration events and discovers loaded `PMR_BaseSystem` components. It is not an independent singleton; resolve it through the active `MainFrameWork` or runtime services.
-4. `PMR_RuntimeRegistry` applies explicitly registered services, injectors, System bindings, and System factories. The framework creates each missing registered Global System as a framework child; it never scans player assemblies or runtime attributes.
+4. `PMR_RuntimeRegistry` applies explicitly registered services, injectors, System bindings, and System factories. `[RegisterModel]` / `[RegisterSystem]` are copied into that registry by `AttributeRegistration/PMR_AttributeBootstrap.cs` before `MainFrameWork.Awake`. The framework creates each missing registered Global System as a framework child and each missing registered Global Model in the Model manager. Core folders do not scan player assemblies or attributes.
 5. The framework registers Global System instances with the service container, injects them, and initializes them in manager order. It then runs all `IAsyncInitSystem` implementations sequentially in priority order.
 6. Unity `Update`, `LateUpdate`, and `FixedUpdate` are forwarded to systems implementing the matching PMR interfaces.
 7. `Shutdown` disposes systems in reverse order, then clears Models.
@@ -46,7 +46,7 @@ In the PF sample project, `StartInterface` owns the persistent `MainFrameWork`, 
 
 `PMR_BaseSystem` is a `MonoBehaviour` implementing `ISystem`.
 
-- A `PMR_BaseSystem` component is not registered automatically. Call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` or `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly.
+- A `PMR_BaseSystem` component is not registered automatically unless the type has `[RegisterSystem]` or a `PMR_RuntimeRegistry.RegisterSystem` entry. Call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` or `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly for untagged placed components. Tagged types are auto-created; `GetSystem` them and do not call `CreateSystem`.
 - `GetSystem` and `TryGetSystem` only query by default. Their explicit `initializeIfNeeded: true` overloads call `InitSystem` only for the matched existing instance; `false` has no lifecycle side effects. Cache hits obey the same switch. Missing instances are never created, and Scene single-object queries require a non-empty key instead of matching arbitrary scenes. If that lookup re-enters a System already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitSystem` again. `InitSystem` also ignores re-entrant calls on the same instance. `HasSystem` is a query-only registration check and supports interface/base-type queries. Default lookups return `Global` systems; scene-owned instances use `ScenesFramework.GetSystem<T>()` or the scope-aware `PMR_SystemMgr`/`MainFrameWork` overloads.
 - Built-in systems are explicitly initialized during auto-creation.
 - `Priority` is serialized; lower values are inserted earlier. Equal priorities retain registration order.
@@ -62,13 +62,14 @@ Important source files: `Base/Systems/PMR_BaseSystem.cs`, `Interfaces/ISystem.cs
 
 Module-owned static state must not require a direct core-to-module reference. `PMR_RuntimeRegistry.Resetting` is raised after registry clearing when the owning framework is destroyed; modules may subscribe their own cleanup. RoomNet's serializer also resets at Unity `SubsystemRegistration` so disabled domain reload does not retain codecs between Play sessions. This callback does not run for ordinary scene exit.
 
-Core player runtime in `Base`, `Core`, `Interfaces`, and `Utilities` does not read attributes or members through reflection. Register metadata from a Bootstrap component before `MainFrameWork.Awake`; `MainFrameWork` runs at a late execution order so scene registration is complete before manager discovery. `PMR_ZeroReflectionBuildValidator` fails the player build when those core folders contain `System.Reflection`, `Activator.CreateInstance`, assembly scanning, attribute discovery, `BindingFlags`, `MakeGenericMethod`/`MakeGenericType`, or `Expression.Compile`. `Type.IsAssignableFrom` and `Type.IsInstanceOfType` are allowed. Optional module Runtime is still scanned and logs a warning; it does not fail the player build.
+Core player runtime in `Base`, `Core`, `Interfaces`, and `Utilities` does not read attributes or members through reflection. `[RegisterModel]` / `[RegisterSystem]` / `[RegisterCommand]` discovery is isolated in `AttributeRegistration/`. Register additional metadata from a Bootstrap component before `MainFrameWork.Awake`; `MainFrameWork` runs at a late execution order so scene registration is complete before manager discovery. `PMR_ZeroReflectionBuildValidator` fails the player build when those core folders contain `System.Reflection`, `Activator.CreateInstance`, assembly scanning, attribute discovery, `BindingFlags`, `MakeGenericMethod`/`MakeGenericType`, or `Expression.Compile`. `Type.IsAssignableFrom` and `Type.IsInstanceOfType` are allowed. Optional module Runtime is still scanned and logs a warning; it does not fail the player build.
 
-- `PMR_RuntimeRegistry.RegisterSystem<T>(scope, priority)` defines auto-creation, default scope, and optional priority. A pre-placed component still requires an explicit `PMR_Framework.RegisterSystem` call; registry entries are used for framework-created Systems and priority metadata.
+- `PMR_RuntimeRegistry.RegisterSystem<T>(scope, priority)` defines auto-creation, default scope, and optional priority. A pre-placed component still requires an explicit `PMR_Framework.RegisterSystem` call unless the type is already in the registry from `[RegisterSystem]` or `RegisterSystem<T>`; registry entries are used for framework-created Systems and priority metadata.
 - `PMR_RuntimeRegistry.RegisterService`, `RegisterSystemBinding`, and `RegisterInjector` replace runtime `[PMR_Service]` and `[PMR_Inject]` discovery with typed delegates.
-- Model construction does not require runtime registration. `PMR_ModelMgr` directly creates `PMR_BaseModel` subclasses with their public parameterless constructor.
+- `PMR_RuntimeRegistry.RegisterModel<T>(scope, sceneKey)` defines auto-creation and default owner. `PMR_ModelMgr` still constructs `PMR_BaseModel` subclasses with their public parameterless constructor.
 - `PMR_RuntimeRegistry.RegisterFlow<T>` supplies flow metadata returned by `PMR_FlowMetadata`.
-- `RegisterSystemAttribute` is an opt-in component registration shorthand; `RegisterModelAttribute` declares the default owner used by `CreateModel<T>()`. Other Attribute types remain metadata for Editor tooling.
+- `[RegisterSystem]`, `[RegisterModel]`, and `[RegisterCommand]` are applied into `PMR_RuntimeRegistry` by `AttributeRegistration/PMR_AttributeBootstrap.cs` before `MainFrameWork.Awake`. Tagged Global Systems/Models are created during MainFrameWork init; tagged Scene Systems/Models are created when the matching `ScenesFramework` enters. Tagged Commands are constructed when their host System instance is created. Consumers `Get` tagged Systems/Models and `ExecuteCommand` tagged Commands. Other Attribute types remain metadata for Editor tooling.
+- `PMR_RuntimeRegistry.RegisterCommand<TSystem, TCommand>()` is the typed factory equivalent of `[RegisterCommand]`. The host System `new`s each registered Command through that factory.
 
 ## Model Contract
 
@@ -77,7 +78,7 @@ Core player runtime in `Base`, `Core`, `Interfaces`, and `Utilities` does not re
 - `MainFrameWork` constructs and owns one internal `PMR_ModelMgr`. There is no Model manager singleton or public manager access, and `PMR_BaseModel` does not register itself from its constructor.
 - Default MainFrameWork Model APIs address `Global`. `ScenesFramework` Model APIs address that runtime's Scene owner; the MainFrameWork scope overload accepts any entered Scene Framework by scene name. Scene names remain part of Model identity, so concurrently loaded scenes should use unique names.
 - Model identity includes contract type, `PMR_RegistrationScope`, and scene name. The same type may have independent Global and Scene instances, and lookups never fall back across owners.
-- `CreateModel<T>` and `TryCreateModel<T>` directly instantiate a `PMR_BaseModel` subclass and fail when the owner already contains that Model. `GetModel<T>` and `TryGetModel<T>` only query by default; their explicit `initializeIfNeeded: true` overloads may initialize the matched existing Model, including cached interface/base-type lookups. `HasModel<T>` never initializes. The flag never creates Models, changes ownership, or falls back across Global/Scene/scene-key boundaries. The completed object is registered, owned, and initialized by MainFrameWork before being returned. If a lookup re-enters a Model already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitModel` again. `InitModel` also ignores re-entrant calls on the same instance.
+- Types with `[RegisterModel]` are auto-created by the declared owner; consumers query them with `GetModel`/`TryGetModel` and do not call `CreateModel`. `CreateModel<T>` and `TryCreateModel<T>` instantiate an untagged `PMR_BaseModel` subclass and fail when the owner already contains that Model. `GetModel<T>` and `TryGetModel<T>` only query by default; their explicit `initializeIfNeeded: true` overloads may initialize the matched existing Model, including cached interface/base-type lookups. `HasModel<T>` never initializes. The flag never creates Models, changes ownership, or falls back across Global/Scene/scene-key boundaries. The completed object is registered, owned, and initialized by MainFrameWork before being returned. If a lookup re-enters a Model already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitModel` again. `InitModel` also ignores re-entrant calls on the same instance.
 - Directly constructed Models are unmanaged; managed instances must be acquired and destroyed through `MainFrameWork` or `ScenesFramework`. Public `IModel` is a marker contract, and initialization/disposal use an internal lifecycle interface.
 - `DestroyModel<T>` removes the owned instance and all of its contract mappings, then disposes it once. Scene exit destroys its Scene Models, and Framework shutdown destroys all remaining Models after Systems.
 - Exact type lookup wins; assignable-type lookup is cached per owner.
@@ -88,13 +89,16 @@ Important source files: `Base/Models/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, 
 
 ## Command Contract
 
-`BaseCommand` is a pure C# executable operation and is intentionally outside the framework managers. Consumers create commands directly with `new`; no runtime registration, `MainFrameWork` facade, scene ownership, or framework lifecycle is involved.
+`BaseCommand` is a pure C# executable operation hosted by a `PMR_BaseSystem`. Tag a Command with `[RegisterCommand(typeof(HostSystem))]`. When that System instance is generated (framework factory, `CreateSystem`, or first register/init), the registry constructs the Command with its public parameterless constructor and hosts it on the System.
 
 - `ICommand` exposes `Execute` and `Undo`.
-- `BaseCommand` (with the `PMR_BaseCommand` naming alias) defines only the `Execute` and `Undo` operations.
-- Command instances are caller-owned. The framework never discovers, initializes, or disposes them.
+- `BaseCommand` (with the `PMR_BaseCommand` naming alias) stores the owning `PMR_BaseSystem` and notifies `OnRegisterCommand`/`OnUnRegisterCommand`.
+- One concrete Command type maps to one instance per System. A Command tagged to a base System type is also created for derived System instances.
+- Lookups (`GetCommand`/`TryGetCommand`/`HasCommand`) and `ExecuteCommand<T>`/`UndoCommand<T>` query that System only. Exact type wins, then the first assignable match in registration order.
+- `DisposeSystem` unregisters remaining Commands after `OnDisposeSystem`.
+- Commands stay off the Framework managers. There is no `MainFrameWork.CreateCommand`.
 
-Important source files: `Base/Commands/PMR_BaseCommand.cs` and `Interfaces/ICommand.cs`.
+Important source files: `Base/Commands/PMR_BaseCommand.cs`, `Interfaces/ICommand.cs`, `Base/Systems/PMR_BaseSystem.cs`, `Core/Registry/PMR_RuntimeRegistry.cs`, and `AttributeRegistration/PMR_AttributeBootstrap.cs`.
 
 ## Event Contract
 

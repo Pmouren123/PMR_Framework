@@ -5,9 +5,11 @@
 Use a serializable pure C# class when the state needs PMR lifecycle management:
 
 ```csharp
+using PMR;
 using PMR_Model;
 
 [System.Serializable]
+[RegisterModel(FrameworkType.Main)]
 public sealed class PlayerProgressModel : PMR_BaseModel
 {
     public int Level;
@@ -17,9 +19,9 @@ public sealed class PlayerProgressModel : PMR_BaseModel
 }
 ```
 
-Create a Global instance through `MainFrameWork.CreateModel<PlayerProgressModel>()`, or query an existing one through `GetModel`/`TryGetModel`. Create Scene state through the owning `ScenesFramework.CreateModel<T>()`; never use direct construction as a managed instance. Destroy explicitly through the same owner when its lifetime should end early, otherwise Scene exit or MainFrameWork shutdown performs cleanup. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
+If the Model has `[RegisterModel(FrameworkType.Main)]` or `[RegisterModel(FrameworkType.Scene, key)]`, query it with `GetModel`/`TryGetModel`; the owner creates it during startup or scene enter. `CreateModel` is only for types without that attribute. Create untagged Global instances through `MainFrameWork.CreateModel<PlayerProgressModel>()`. Create untagged Scene state through the owning `ScenesFramework.CreateModel<T>()`; never use direct construction as a managed instance. Destroy explicitly through the same owner when its lifetime should end early, otherwise Scene exit or MainFrameWork shutdown performs cleanup. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
 
-`CreateModel<T>` constructs the Model directly, so no Bootstrap registration is required. The Model must have a public parameterless constructor (the compiler-generated constructor is sufficient for a normal class). The Framework registers, initializes, owns, and later disposes the created instance. `OnInitModel` may query other Models; if that lookup re-enters a Model already initializing, the manager returns the in-progress instance and logs a circular-initialization warning. Create both Models first, then wire cross-references after `CreateModel` returns.
+Tagged Models must have a public parameterless constructor (the compiler-generated constructor is sufficient for a normal class). The Framework registers, initializes, owns, and later disposes the instance. `OnInitModel` may query other Models; if that lookup re-enters a Model already initializing, the manager returns the in-progress instance and logs a circular-initialization warning. For untagged Models, create both first, then wire cross-references after `CreateModel` returns.
 
 For persistence convenience, wrap the Model with `new ModelStorageSkill(model)`. The skill implements `IModelSkill` and exposes `Save`/`Load` methods without changing the Model inheritance chain. The Storage System remains responsible for providers and serialization; use an explicit copy/migration step in the Model or storage workflow when the schema needs one.
 
@@ -30,14 +32,14 @@ Before changing persistence, inspect `PMR_StorageSystem.LoadModel` and the selec
 ```csharp
 using PMR;
 
+[RegisterSystem(FrameworkType.Main)]
 public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 {
     private PlayerProgressModel model;
 
     protected override void OnInitSystem()
     {
-        if (!MainFrameWork.TryGetModel(out model))
-            model = MainFrameWork.CreateModel<PlayerProgressModel>();
+        model = MainFrameWork.GetModel<PlayerProgressModel>();
         CombatEvents.Changed.Register(OnChanged);
     }
 
@@ -54,10 +56,10 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 
 Choose ownership deliberately:
 
-- Scene System: place the component in a scene with a `ScenesFramework`, set its `FrameworkKey`, and call `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly.
+- Scene System: place the component in a scene with a `ScenesFramework`, set its `FrameworkKey`, and call `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly, or add `[RegisterSystem(FrameworkType.Scene, "key")]` and `GetSystem`.
 - Global placed System: place the component under `MainFrameWork` and call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` explicitly.
-- Attribute shorthand: add `[RegisterSystem(FrameworkType.Main)]` or `[RegisterSystem(FrameworkType.Scene, "key")]` to a `PMR_BaseSystem` class.
-- Model owner metadata: add `[RegisterModel(FrameworkType.Main)]` or `[RegisterModel(FrameworkType.Scene, "key")]`; use `RegisterModel` for an existing instance.
+- Attribute shorthand: add `[RegisterSystem(FrameworkType.Main)]` or `[RegisterSystem(FrameworkType.Scene, "key")]` to a `PMR_BaseSystem` class. The framework creates the missing instance; `GetSystem` it and do not call `CreateSystem`.
+- Model owner metadata: add `[RegisterModel(FrameworkType.Main)]` or `[RegisterModel(FrameworkType.Scene, "key")]` and `GetModel`; use `RegisterModel` for an existing instance. Do not `CreateModel` a tagged type.
 - Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` from a Bootstrap component before the first MainFrameWork `Awake`. Pre-place and configure it instead when it needs serialized references or non-default values.
 - Optional module System: keep its `BeforeSceneLoad` registration beside the module runtime source. Module JSON is editor package metadata and does not gate initialization.
 
@@ -65,39 +67,80 @@ Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
 
 ## Add a Command
 
-Use a command for a caller-owned operation that should be executed directly rather than registered as a framework System or Model:
+Tag a `BaseCommand` subclass with `[RegisterCommand(typeof(HostSystem))]`. Keep a public parameterless constructor. The host System `new`s the Command when that System instance is generated:
 
 ```csharp
+using PMR;
 using PMR_Command;
+using PMR_Model;
 
+[RegisterCommand(typeof(CombatSystem))]
 public sealed class AddCoinsCommand : BaseCommand
 {
-    private readonly PlayerModel player;
-    private readonly int amount;
-
-    public AddCoinsCommand(PlayerModel player, int amount)
-    {
-        this.player = player;
-        this.amount = amount;
-    }
-
     public override void Execute()
     {
-        player.Coins += amount;
+        PlayerProgressModel player = MainFrameWork.GetModel<PlayerProgressModel>();
+        if (player != null)
+            player.Coins += 100;
     }
 
     public override void Undo()
     {
-        player.Coins -= amount;
+        PlayerProgressModel player = MainFrameWork.GetModel<PlayerProgressModel>();
+        if (player != null)
+            player.Coins -= 100;
     }
 }
-
-var command = new AddCoinsCommand(player, 100);
-command.Execute();
-command.Undo();
 ```
 
-`BaseCommand` and its `PMR_BaseCommand` alias are pure C# types. Do not add command registration or `MainFrameWork.CreateCommand` APIs; command lifetime belongs to the code that creates it.
+Execute it from the host System:
+
+```csharp
+public void GrantCoins()
+{
+    ExecuteCommand<AddCoinsCommand>();
+}
+```
+
+`OnInitSystem` and later can call `GetCommand`/`ExecuteCommand`. System disposal unregisters remaining Commands.
+
+## Add a Mailbox
+
+Use `PMR_Mailbox<T>` as an Actor-style FIFO inbox, and `PMR_SingleSlotMailbox<T>` when only the latest item should occupy the slot. Own the instance on a System or other caller.
+
+```csharp
+using PMR;
+
+public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
+{
+    private readonly PMR_Mailbox<int> hits = new PMR_Mailbox<int>();
+    private readonly PMR_SingleSlotMailbox<int> focus = new PMR_SingleSlotMailbox<int>();
+
+    public void ReportHit(int targetId)
+    {
+        hits.Post(targetId);
+        focus.Post(targetId);
+    }
+
+    public void OnSystemUpdate()
+    {
+        while (hits.TryReceive(out int targetId))
+            HandleHit(targetId);
+
+        if (focus.TryPeek(out int current))
+            Track(current);
+    }
+
+    private void HandleHit(int targetId) { }
+    private void Track(int targetId) { }
+}
+```
+
+`Post` always stores the item: a full FIFO mailbox drops the oldest entry, an occupied single slot overwrites. `TryPost` leaves the mailbox unchanged when it is full. `TryReceive` takes the item out; `TryPeek` leaves it in place. Cross-thread producers use `PMR_ConcurrentMailbox<T>`, which stores items in a `ConcurrentQueue<T>`.
+
+`PMR_PooledMailbox` is a type-keyed hub of those FIFO mailboxes. `Put<T>` rents a `PMR_Mailbox<T>` from `PMR_ObjectPool` on first insert. `Take<T>` / `TryTake<T>` dequeue; when that type is empty the inner mailbox returns to the pool and later `Get<T>` returns null.
+
+`PMR_ShareBox` looks up by id. `Put<T>(id, item)` stores `T` under that id; `Get<T>(id)` / `Take<T>(id)` read or remove that exact entry. An empty type bin returns to the pool and later id queries return null.
 
 ## Add an Event Center
 

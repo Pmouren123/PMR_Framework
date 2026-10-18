@@ -22,7 +22,7 @@ For a typical project, remember four things:
 1. Place a `MainFrameWork` in the startup scene.
 2. Put business logic in `PMR_BaseSystem` subclasses.
 3. Put game state in `PMR_BaseModel` subclasses.
-4. Encapsulate reusable operations in `BaseCommand` subclasses and instantiate them directly with `new`.
+4. Encapsulate reusable operations in `BaseCommand` subclasses and tag them with `[RegisterCommand(typeof(HostSystem))]`. The host System `new`s those Command instances when it is created.
 
 These base classes are provided by the framework. Write project-specific logic and state in your own subclasses rather than modifying the framework base classes. For example: `PlayerSystem : PMR_BaseSystem`, `PlayerModel : PMR_BaseModel`, and `AddCoinsCommand : BaseCommand`.
 
@@ -65,11 +65,11 @@ With additive scenes, only the first `ScenesFramework` in each Unity Scene is ac
 
 Use a System for Unity lifecycle integration, a Model to remember data, a Command to encapsulate an operation, and an Event to notify others.
 
-`Command` is a built-in core type, but it is not managed by `PMR_Framework`. Business code creates and holds Command instances directly; the framework does not automatically register, initialize, or destroy them.
+`Command` binds to a System with `[RegisterCommand(typeof(HostSystem))]`. When that System is created, the framework `new`s the Command instance and the System hosts, looks up, and executes it. When the System is disposed or unregistered, remaining hosted Commands are unregistered automatically.
 
 ## 3. Complete Example: Player Coins
 
-This example demonstrates a common global player-data workflow: create a Model and modify its data through a System.
+This example demonstrates a common global player-data workflow: register a Model by attribute and modify its data through a System.
 
 ### PlayerModel.cs
 
@@ -100,8 +100,6 @@ public sealed class PlayerSystem : PMR_BaseSystem
     protected override void OnInitSystem()
     {
         player = MainFrameWork.GetModel<PlayerModel>();
-        if (player == null)
-            player = MainFrameWork.CreateModel<PlayerModel>();
     }
 
     public void AddCoins(int amount)
@@ -131,11 +129,13 @@ private void Awake()
 PlayerSystem playerSystem = PMR_Framework.GetSystem<PlayerSystem>();
 ```
 
-Alternatively, annotate the class to register the component through an attribute:
+Alternatively, annotate the class. Types with `[RegisterSystem]` are created automatically at startup; `GetSystem` them and do not call `CreateSystem` or place the component by hand:
 
 ```csharp
 [RegisterSystem(FrameworkType.Main)]
 ```
+
+Pre-place the component on `MainFrameWork` when it needs serialized configuration.
 
 #### Scene Systems
 
@@ -152,7 +152,7 @@ private void Awake()
 }
 ```
 
-You can also specify the scene key with an attribute:
+You can also specify the scene key with an attribute. Tagged scene Systems are created when the matching `ScenesFramework` enters; `GetSystem` them:
 
 ```csharp
 [RegisterSystem(FrameworkType.Scene, "BattleRoom")]
@@ -169,22 +169,22 @@ PlayerSystem sceneSystem = scene.GetSystem<PlayerSystem>();
 
 #### Model registration
 
-Models are regular C# objects managed by the entry point that creates them:
+Types with `[RegisterModel]` are created automatically when their owner starts. `GetModel` them; do not call `CreateModel`:
 
 ```csharp
-// Global Model: persists across scenes
-PlayerModel globalModel = MainFrameWork.GetModel<PlayerModel>();
-if (globalModel == null)
-    globalModel = MainFrameWork.CreateModel<PlayerModel>();
+[RegisterModel(FrameworkType.Main)]
+public sealed class PlayerModel : PMR_BaseModel { }
 
-// Scene Model: cleaned up with the scene owned by ScenesFramework
+PlayerModel globalModel = MainFrameWork.GetModel<PlayerModel>();
+
+[RegisterModel(FrameworkType.Scene, "BattleRoom")]
+public sealed class BattleModel : PMR_BaseModel { }
+
 ScenesFramework scene = ScenesFramework.Current;
-PlayerModel sceneModel = scene.GetModel<PlayerModel>();
-if (sceneModel == null)
-    sceneModel = scene.CreateModel<PlayerModel>();
+BattleModel sceneModel = scene.GetModel<BattleModel>();
 ```
 
-Framework-managed Models are constructed, registered, and initialized through `CreateModel<T>()`.
+Use `CreateModel<T>()` only for types without the attribute. `CreateModel` fails when the owner already has that Model.
 
 If you already have a Model instance, you can also register it explicitly:
 
@@ -192,8 +192,6 @@ If you already have a Model instance, you can also register it explicitly:
 PMR_Framework.RegisterModel(FrameworkType.Main, model);
 PMR_Framework.RegisterModel(FrameworkType.Scene, "BattleRoom", sceneModel);
 ```
-
-`[RegisterModel(...)]` declares the default owner for `CreateModel<T>()`. Use the `RegisterModel` API to register an existing instance with a specific entry point.
 
 The same Model type can have one global instance and multiple scene instances at the same time. These instances are independent.
 
@@ -281,20 +279,18 @@ scene.HasSystem<PlayerSystem>();
 ### Models
 
 ```csharp
-MainFrameWork.CreateModel<PlayerModel>();
 MainFrameWork.GetModel<PlayerModel>();
 MainFrameWork.TryGetModel(out PlayerModel player);
 MainFrameWork.HasModel<PlayerModel>();
 MainFrameWork.DestroyModel<PlayerModel>();
 ```
 
-`CreateModel<T>()` creates an instance; `GetModel` queries an existing instance. Models must inherit from `PMR_BaseModel`.
+Types registered with `[RegisterModel]` are retrieved with `GetModel`. `CreateModel<T>()` is only for types without the attribute; `GetModel` queries an existing instance. Models must inherit from `PMR_BaseModel`.
 
-Scene Models use the same API names, with creation and destruction managed by `ScenesFramework`:
+Scene Models use the same APIs:
 
 ```csharp
 ScenesFramework scene = ScenesFramework.Current;
-scene.CreateModel<PlayerModel>();
 scene.GetModel<PlayerModel>();
 scene.TryGetModel(out PlayerModel player);
 scene.HasModel<PlayerModel>();
@@ -305,44 +301,191 @@ scene.DestroyModel<PlayerModel>();
 
 Command APIs live in the `PMR_Command` namespace:
 
-- Derive business Commands from `BaseCommand` (or `PMR_BaseCommand`).
-- Instantiate concrete Commands with `new`.
-- Call `Execute()` to execute a Command.
-- Call `Undo()` to undo a Command.
-
-Derive a concrete Command class from `BaseCommand`, or its compatibility name `PMR_BaseCommand`, implement `Execute()` and `Undo()` in the subclass, and instantiate that subclass with `new`:
+- Derive business Commands from `BaseCommand` (or `PMR_BaseCommand`) and keep a public parameterless constructor.
+- Tag the Command class with `[RegisterCommand(typeof(HostSystem))]`.
+- When the host System is created, the framework `new`s the Command and attaches it to that System.
+- Call `ExecuteCommand<T>()` on the host System to execute, and `UndoCommand<T>()` to undo.
 
 ```csharp
+using PMR;
 using PMR_Command;
+using PMR_Model;
 
+[RegisterCommand(typeof(PlayerSystem))]
 public sealed class AddCoinsCommand : BaseCommand
 {
-    private readonly PlayerModel player;
-    private readonly int amount;
-
-    public AddCoinsCommand(PlayerModel player, int amount)
-    {
-        this.player = player;
-        this.amount = amount;
-    }
-
     public override void Execute()
     {
-        player.Coins += amount;
+        PlayerModel player = MainFrameWork.GetModel<PlayerModel>();
+        if (player != null)
+            player.Coins += 100;
     }
 
     public override void Undo()
     {
-        player.Coins -= amount;
+        PlayerModel player = MainFrameWork.GetModel<PlayerModel>();
+        if (player != null)
+            player.Coins -= 100;
     }
 }
-
-var command = new AddCoinsCommand(player, 100);
-command.Execute();
-command.Undo();
 ```
 
-Commands do not require `MainFrameWork.CreateCommand` or any other registration code. The caller that creates an instance owns its references and usage scope.
+```csharp
+public sealed class PlayerSystem : PMR_BaseSystem
+{
+    public void GrantCoins()
+    {
+        ExecuteCommand<AddCoinsCommand>();
+    }
+}
+```
+
+Each System hosts one instance per concrete Command type. Lookup and execution go through the System that hosts the Command.
+
+### Mailboxes
+
+Mailboxes hold items in delivery order and take them back in that same order. Own the instance on a System or any other caller; they do not register with `MainFrameWork`.
+
+Four mailbox types:
+
+| Type | Use |
+| --- | --- |
+| `PMR_Mailbox<T>` | FIFO queue mailbox, optional capacity |
+| `PMR_SingleSlotMailbox<T>` | Single-slot mailbox, holds one item |
+| `PMR_ConcurrentMailbox<T>` | Thread-safe FIFO backed by `ConcurrentQueue<T>` |
+| `PMR_PooledMailbox` | Pooled mailbox that rents an inner FIFO mailbox per type |
+| `PMR_ShareBox` | Share box keyed by type plus id |
+
+#### FIFO mailbox
+
+```csharp
+var box = new PMR_Mailbox<int>();
+box.Post(1);
+box.Post(2);
+
+if (box.TryPeek(out int next))
+{
+    // next == 1, still in the mailbox
+}
+
+while (box.TryReceive(out int item))
+{
+    // yields 1, then 2
+}
+```
+
+Pass a capacity to cap length; `0` means unbounded:
+
+```csharp
+var box = new PMR_Mailbox<int>(2);
+box.Post(1);
+box.Post(2);
+box.TryPost(3); // false, mailbox stays unchanged
+box.Post(3);    // drops the oldest value 1, then stores 3
+```
+
+`Drain` takes every remaining item at once:
+
+```csharp
+using System.Collections.Generic;
+
+var items = new List<int>();
+box.Drain(items);
+```
+
+#### Single-slot mailbox
+
+The slot holds one item. `Post` overwrites an occupied slot. `TryPost` fails when the slot is already occupied.
+
+```csharp
+var slot = new PMR_SingleSlotMailbox<string>();
+slot.Post("a");
+slot.TryPost("b"); // false
+slot.Post("c");    // slot now holds "c"
+
+slot.TryPeek(out string seen);    // seen == "c", still in the slot
+slot.TryReceive(out string got);  // got == "c", slot is empty
+```
+
+#### Thread-safe mailbox
+
+Use `PMR_ConcurrentMailbox<T>` when several threads post at the same time:
+
+```csharp
+var inbox = new PMR_ConcurrentMailbox<int>();
+inbox.Post(1);
+
+if (inbox.TryReceive(out int item))
+{
+    // handle item
+}
+```
+
+The API matches the FIFO mailbox: `Post`, `TryPost`, `TryReceive`, `TryPeek`, `Drain`, `Clear`. There is no capacity cap; `TryPost` always stores the item.
+
+#### Pooled mailbox
+
+One hub rents an inner FIFO mailbox per type. The first `Put<T>` takes a `PMR_Mailbox<T>` from `PMR_ObjectPool`. When that type is empty, the inner mailbox returns to the pool and later queries are empty.
+
+```csharp
+var box = new PMR_PooledMailbox();
+
+box.Put("hello");
+box.Put("world");
+box.Put(3);
+
+string text = box.Get<string>();  // "hello", leaves it in place
+text = box.Take<string>();        // "hello"
+text = box.Take<string>();        // "world"
+text = box.Take<string>();        // null, the string mailbox has been returned
+
+box.TryTake(out int n);           // n == 3
+box.Has<string>();                // false
+box.Count<int>();                 // 0
+```
+
+For reference types, empty `Get<T>()` / `Take<T>()` return `null`. Value types use `TryGet` / `TryTake`. `Clear()` returns every inner mailbox to the pool.
+
+Own it on a System and drain it each tick:
+
+```csharp
+public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
+{
+    private readonly PMR_PooledMailbox inbox = new PMR_PooledMailbox();
+
+    public void ReportHit(string targetId)
+    {
+        inbox.Put(targetId);
+    }
+
+    public void OnSystemUpdate()
+    {
+        while (inbox.TryTake(out string targetId))
+            HandleHit(targetId);
+    }
+
+    private void HandleHit(string targetId) { }
+}
+```
+
+#### Share box
+
+Use `PMR_ShareBox` when you need the exact item back by id. The first `Put<T>(id, item)` rents an inner dictionary for that type. After every id of that type is taken, the dictionary returns to the pool and later id queries are empty. Putting the same id again overwrites the stored item.
+
+```csharp
+var box = new PMR_ShareBox();
+box.Put("player", playerObject);
+box.Put("hud", hudObject);
+
+GameObject player = box.Get<GameObject>("player"); // still in the box
+player = box.Take<GameObject>("player");           // removes it
+player = box.Take<GameObject>("player");           // null
+
+box.Has<GameObject>("hud");                        // true
+box.Count<GameObject>();                           // 1
+```
+
+For reference types, a missing id makes `Get<T>(id)` / `Take<T>(id)` return `null`. Value types use `TryGet` / `TryTake`.
 
 ## 7. Editor Tools
 

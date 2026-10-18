@@ -160,12 +160,12 @@ namespace PMR
 
             initialized = true;
 
-            FlushPendingMainSystemRegistrations();
-            FlushPendingMainModelRegistrations();
-
             using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, services))
             {
                 PMR_RuntimeRegistry.ApplyServices(services, PMR_RegistrationScope.Global);
+                FlushPendingMainModelRegistrations();
+                modelMgr.CreateRegisteredModels(PMR_RegistrationScope.Global);
+                FlushPendingMainSystemRegistrations(false);
                 CreateGlobalSystems();
                 InitializeGlobalSystems();
             }
@@ -274,6 +274,52 @@ namespace PMR
             pendingSystemRegistrations.Clear();
             pendingModelRegistrations.Clear();
             initialized = false;
+        }
+
+        public static T CreateSystem<T>() where T : PMR_BaseSystem
+        {
+            return CreateSystem<T>(PMR_RegistrationScope.Global);
+        }
+
+        public static T CreateSystem<T>(PMR_RegistrationScope scope, string sceneName = null)
+            where T : PMR_BaseSystem
+        {
+            if (TryCreateSystem(scope, sceneName, out T system))
+                return system;
+
+            Debug.LogWarning($"[PMR_Framework] Cannot create System '{typeof(T).Name}': owner is not ready or the System already exists.");
+            return null;
+        }
+
+        public static bool TryCreateSystem<T>(out T system) where T : PMR_BaseSystem
+        {
+            return TryCreateSystem(PMR_RegistrationScope.Global, string.Empty, out system);
+        }
+
+        public static bool TryCreateSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system)
+            where T : PMR_BaseSystem
+        {
+            system = null;
+            PMR_Framework framework = Instance;
+            if (framework == null || !framework.initialized || framework.systemMgr == null)
+                return false;
+
+            if (scope == PMR_RegistrationScope.Scene)
+                return framework.sceneRuntimesByKey.TryGetValue(NormalizeSceneKey(sceneName), out var runtime) &&
+                       runtime != null && runtime.TryCreateSystem(out system);
+
+            if (framework.systemMgr.HasSystem<T>(PMR_RegistrationScope.Global))
+                return false;
+
+            var host = new GameObject(typeof(T).Name);
+            host.transform.SetParent(framework.transform, false);
+            system = PMR_RuntimeRegistry.CreateSystemComponent<T>(host);
+            if (system != null && framework.RegisterGlobalSystem(system))
+                return true;
+
+            Destroy(host);
+            system = null;
+            return false;
         }
 
         public static T GetSystem<T>() where T : class, ISystem
@@ -426,11 +472,6 @@ namespace PMR
 
         public static T CreateModel<T>() where T : PMR_BaseModel, new()
         {
-            RegisterModelAttribute attribute = Attribute.GetCustomAttribute(
-                typeof(T), typeof(RegisterModelAttribute), true) as RegisterModelAttribute;
-            if (attribute != null && attribute.FrameworkType == FrameworkType.Scene)
-                return CreateModel<T>(PMR_RegistrationScope.Scene, attribute.SceneKey);
-
             return CreateModel<T>(PMR_RegistrationScope.Global);
         }
 
@@ -445,11 +486,6 @@ namespace PMR
 
         public static bool TryCreateModel<T>(out T model) where T : PMR_BaseModel, new()
         {
-            RegisterModelAttribute attribute = Attribute.GetCustomAttribute(
-                typeof(T), typeof(RegisterModelAttribute), true) as RegisterModelAttribute;
-            if (attribute != null && attribute.FrameworkType == FrameworkType.Scene)
-                return TryCreateModel(PMR_RegistrationScope.Scene, attribute.SceneKey, out model);
-
             return TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
         }
 
@@ -478,7 +514,7 @@ namespace PMR
                    framework.modelMgr.DestroyModel<T>(scope, sceneName);
         }
 
-        private bool RegisterGlobalSystem(PMR_BaseSystem system)
+        private bool RegisterGlobalSystem(PMR_BaseSystem system, bool initialize = true)
         {
             if (system == null || systemMgr == null)
                 return false;
@@ -491,7 +527,7 @@ namespace PMR
             services?.Inject(system);
             if (!wasRegistered)
                 system.NotifyRegistered(registration);
-            if (!system.IsInitialized)
+            if (initialize && !system.IsInitialized)
                 system.InitSystem(true);
             return true;
         }
@@ -532,7 +568,7 @@ namespace PMR
             }
         }
 
-        private void FlushPendingMainSystemRegistrations()
+        private void FlushPendingMainSystemRegistrations(bool initialize = true)
         {
             for (int i = pendingSystemRegistrations.Count - 1; i >= 0; i--)
             {
@@ -541,7 +577,7 @@ namespace PMR
                     continue;
 
                 pendingSystemRegistrations.RemoveAt(i);
-                if (pending.System != null && !RegisterGlobalSystem(pending.System))
+                if (pending.System != null && !RegisterGlobalSystem(pending.System, initialize))
                     QueueSystemRegistration(pending.FrameworkType, pending.SceneKey, pending.System);
             }
         }
@@ -647,7 +683,7 @@ namespace PMR
                 go.transform.SetParent(transform, false);
                 PMR_BaseSystem system = registration.Factory(go);
                 if (system != null)
-                    RegisterGlobalSystem(system);
+                    RegisterGlobalSystem(system, false);
             }
         }
 
@@ -660,7 +696,8 @@ namespace PMR
             for (int i = 0; i < systems.Count; i++)
             {
                 ISystem system = systems[i];
-                if (system != null && registration.Matches(system))
+                if (system != null && registration.Matches(system) &&
+                    systemMgr.GetRegistration(system).Scope == PMR_RegistrationScope.Global)
                     return true;
             }
 

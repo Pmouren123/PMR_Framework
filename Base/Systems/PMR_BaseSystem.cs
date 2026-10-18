@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PMR;
+using PMR_Command;
 using PMR_System;
 using UnityEngine;
 
@@ -8,12 +9,19 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 {
     private static readonly List<PMR_BaseSystem> initializingStack = new List<PMR_BaseSystem>();
 
+    private readonly List<ICommand> commands = new List<ICommand>(4);
+    private readonly Dictionary<Type, ICommand> commandsByExactType = new Dictionary<Type, ICommand>();
+    private readonly Dictionary<Type, ICommand> commandQueryCache = new Dictionary<Type, ICommand>();
+
     [SerializeField] private int priority;
 
     public virtual int Priority => PMR_RuntimeRegistry.ResolveSystemPriority(this, priority);
     public bool IsInitialized { get; private set; }
     internal bool IsInitializing => isInitializing;
     private bool isInitializing;
+
+    public IReadOnlyList<ICommand> Commands => commands;
+    public int CommandCount => commands.Count;
 
     public void RegisterSystem()
     {
@@ -28,6 +36,7 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
         if (manager == null || !manager.IsRegistered(this))
         {
             framework?.CancelPendingSystemRegistration(this);
+            UnRegisterAllCommands();
             return;
         }
 
@@ -38,8 +47,161 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
         PMR_FrameworkEventCenter.UnregisterSystem.Invoke(this);
     }
 
+    internal void CreateRegisteredCommands()
+    {
+        PMR_RuntimeRegistry.CreateRegisteredCommands(this);
+    }
+
+    internal bool ContainsCommandType(Type commandType)
+    {
+        return commandType != null && commandsByExactType.ContainsKey(commandType);
+    }
+
+    public void RegisterCommand(ICommand command)
+    {
+        if (command == null)
+            return;
+
+        Type exactType = command.GetType();
+        if (commandsByExactType.TryGetValue(exactType, out ICommand existing))
+        {
+            if (ReferenceEquals(existing, command))
+                return;
+
+            Debug.LogError(
+                $"[PMR_BaseSystem] Command '{exactType.Name}' is already registered on {GetType().Name}.",
+                this);
+            return;
+        }
+
+        if (command is BaseCommand owned &&
+            owned.Owner != null &&
+            !ReferenceEquals(owned.Owner, this))
+        {
+            Debug.LogError(
+                $"[PMR_BaseSystem] Command '{exactType.Name}' is already registered on {owned.Owner.GetType().Name}.",
+                this);
+            return;
+        }
+
+        bool alreadyOwned = command is BaseCommand current && ReferenceEquals(current.Owner, this);
+        commands.Add(command);
+        commandsByExactType.Add(exactType, command);
+        commandQueryCache.Clear();
+
+        if (!alreadyOwned && command is BaseCommand registered)
+            registered.NotifyRegistered(this);
+    }
+
+    public T RegisterCommand<T>() where T : BaseCommand, new()
+    {
+        if (TryGetCommand(out T existing))
+            return existing;
+
+        T command = new T();
+        RegisterCommand(command);
+        return TryGetCommand(out existing) ? existing : null;
+    }
+
+    public void UnRegisterCommand(ICommand command)
+    {
+        if (command == null || !commands.Remove(command))
+            return;
+
+        Type exactType = command.GetType();
+        if (commandsByExactType.TryGetValue(exactType, out ICommand mapped) &&
+            ReferenceEquals(mapped, command))
+            commandsByExactType.Remove(exactType);
+
+        commandQueryCache.Clear();
+
+        if (command is BaseCommand baseCommand && ReferenceEquals(baseCommand.Owner, this))
+            baseCommand.NotifyUnRegistered();
+    }
+
+    public void UnRegisterCommand<T>() where T : class, ICommand
+    {
+        if (TryGetCommand(out T command))
+            UnRegisterCommand(command);
+    }
+
+    public bool HasCommand<T>() where T : class, ICommand
+    {
+        return TryGetCommand(out T _);
+    }
+
+    public bool HasCommand(ICommand command)
+    {
+        if (command == null)
+            return false;
+
+        return commandsByExactType.TryGetValue(command.GetType(), out ICommand mapped) &&
+               ReferenceEquals(mapped, command);
+    }
+
+    public T GetCommand<T>() where T : class, ICommand
+    {
+        if (TryGetCommand(out T command))
+            return command;
+
+        Debug.LogWarning(
+            $"[PMR_BaseSystem] Command '{typeof(T).Name}' is not registered on {GetType().Name}.",
+            this);
+        return null;
+    }
+
+    public bool TryGetCommand<T>(out T command) where T : class, ICommand
+    {
+        Type queryType = typeof(T);
+        if (commandQueryCache.TryGetValue(queryType, out ICommand cached))
+        {
+            if (cached is T typed &&
+                commandsByExactType.TryGetValue(cached.GetType(), out ICommand mapped) &&
+                ReferenceEquals(mapped, cached))
+            {
+                command = typed;
+                return true;
+            }
+
+            commandQueryCache.Remove(queryType);
+        }
+
+        if (commandsByExactType.TryGetValue(queryType, out ICommand exact) && exact is T exactTyped)
+        {
+            commandQueryCache[queryType] = exact;
+            command = exactTyped;
+            return true;
+        }
+
+        for (int i = 0; i < commands.Count; i++)
+        {
+            if (commands[i] is T match)
+            {
+                commandQueryCache[queryType] = commands[i];
+                command = match;
+                return true;
+            }
+        }
+
+        command = null;
+        return false;
+    }
+
+    public void ExecuteCommand<T>() where T : class, ICommand
+    {
+        T command = GetCommand<T>();
+        command?.Execute();
+    }
+
+    public void UndoCommand<T>() where T : class, ICommand
+    {
+        T command = GetCommand<T>();
+        command?.Undo();
+    }
+
     internal void NotifyRegistered(PMR_SystemRegistrationInfo registration)
     {
+        CreateRegisteredCommands();
         PMR_FrameworkEventCenter.RegisterSystem.Invoke(this);
         OnRegisterSystem(registration);
     }
@@ -65,6 +227,7 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
             if (dontDestroyOnLoad && transform.parent == null)
                 DontDestroyOnLoad(gameObject);
 
+            CreateRegisteredCommands();
             OnInitSystem();
             IsInitialized = true;
         }
@@ -97,10 +260,13 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     public void DisposeSystem()
     {
-        if (!IsInitialized) return;
+        if (IsInitialized)
+        {
+            OnDisposeSystem();
+            IsInitialized = false;
+        }
 
-        OnDisposeSystem();
-        IsInitialized = false;
+        UnRegisterAllCommands();
     }
 
     protected virtual void OnRegisterSystem(PMR_SystemRegistrationInfo registration) { }
@@ -109,6 +275,12 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
     protected virtual void OnUnregisterSystem(PMR_SystemRegistrationInfo registration) { }
     protected virtual void OnSceneRuntimeDestroying() { }
 
+    private void UnRegisterAllCommands()
+    {
+        for (int i = commands.Count - 1; i >= 0; i--)
+            UnRegisterCommand(commands[i]);
+    }
+
     internal void NotifySceneRuntimeDestroying()
     {
         OnSceneRuntimeDestroying();
@@ -116,10 +288,21 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
 
     protected virtual void Awake()
     {
-        RegisterSystemAttribute attribute = Attribute.GetCustomAttribute(
-            GetType(), typeof(RegisterSystemAttribute), true) as RegisterSystemAttribute;
-        if (attribute != null)
-            PMR_Framework.RegisterSystem(attribute.FrameworkType, attribute.SceneKey, this);
+        if (PMR_RuntimeRegistry.IsCreatingSystem ||
+            !PMR_RuntimeRegistry.TryGetSystemRegistration(GetType(), out var registration))
+            return;
+
+        if (registration.Scope == PMR_RegistrationScope.Global)
+        {
+            PMR_Framework.RegisterSystem(FrameworkType.Main, this);
+            return;
+        }
+
+        string sceneKey = registration.SceneKey;
+        if (string.IsNullOrEmpty(sceneKey))
+            sceneKey = PMR_SceneRuntime.FindSceneFramework(gameObject.scene)?.FrameworkKey;
+        if (!string.IsNullOrEmpty(sceneKey))
+            PMR_Framework.RegisterSystem(FrameworkType.Scene, sceneKey, this);
     }
 
     protected virtual void OnDestroy()

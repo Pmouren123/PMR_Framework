@@ -22,6 +22,8 @@ namespace Tools.Editor
                 { "PMR_BaseSystem", "PMR" },
                 { "PMR_BasePanel", "PMR" },
                 { "PMR_BaseModel", "PMR" },
+                { "PMR_BaseCommand", "PMR_Command" },
+                { "BaseCommand", "PMR_Command" },
                 { "PMR_BaseView", "PMR" }
             };
 

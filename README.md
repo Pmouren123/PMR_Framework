@@ -22,7 +22,7 @@ PMR Framework 是一套 Unity 核心运行时框架，用来管理游戏系统�
 1. 启动场景放一个 `MainFrameWork`。
 2. 创建继承 `PMR_BaseSystem` 的业务子类，在子类中编写业务逻辑。
 3. 创建继承 `PMR_BaseModel` 的数据子类，在子类中定义游戏状态数据。
-4. 创建继承 `BaseCommand` 的具体命令子类，在子类中实现可复用的操作，由调用方直接 `new` 该子类。
+4. 创建继承 `BaseCommand` 的具体命令子类，加上 `[RegisterCommand(typeof(所属System))]`。System 生成时会自动 `new` 出 Command 实例。
 
 这些基类由框架提供；项目业务应写在自己定义的子类中，而不是直接修改框架基类。例如：`PlayerSystem : PMR_BaseSystem`、`PlayerModel : PMR_BaseModel`、`AddCoinsCommand : BaseCommand`。
 
@@ -75,11 +75,11 @@ scene.ClearGameObjects();
 
 简单判断：需要连接 Unity 生命周期就写 System，需要“记住数据”就写 Model，需要封装一次操作就写 Command，需要“告诉别人”就发 Event。
 
-`Command` 是框架自带的核心类型，但不进入 `PMR_Framework` 管理。Command 实例由业务代码直接创建和持有，框架不会自动注册、初始化或销毁它。
+`Command` 用 `[RegisterCommand(typeof(所属System))]` 绑定到 System。System 生成时框架会 `new` 出 Command 实例，由该 System 持有、查找和执行。System 销毁或注销时会自动注销仍挂在它上面的 Command。
 
 ## 三、完整示例：玩家金币
 
-下面的示例展示一个常见的全局玩家数据流程：创建 Model，由 System 修改数据。
+下面的示例展示一个常见的全局玩家数据流程：按标签注册 Model，由 System 修改数据。
 
 ### PlayerModel.cs
 
@@ -110,8 +110,6 @@ public sealed class PlayerSystem : PMR_BaseSystem
     protected override void OnInitSystem()
     {
         player = MainFrameWork.GetModel<PlayerModel>();
-        if (player == null)
-            player = MainFrameWork.CreateModel<PlayerModel>();
     }
 
     public void AddCoins(int amount)
@@ -141,11 +139,13 @@ private void Awake()
 PlayerSystem playerSystem = PMR_Framework.GetSystem<PlayerSystem>();
 ```
 
-也可以把注册写在类声明上，组件会按 Attribute 注册：
+也可以把注册写在类声明上。带 `[RegisterSystem]` 的类型会在启动时自动创建，直接 `GetSystem`，不必再 `CreateSystem` 或手动挂组件：
 
 ```csharp
 [RegisterSystem(FrameworkType.Main)]
 ```
+
+需要序列化配置时，再预先把组件挂到 `MainFrameWork` 上。
 
 #### 场景 System
 
@@ -162,7 +162,7 @@ private void Awake()
 }
 ```
 
-同样可以直接标记场景 key：
+同样可以直接标记场景 key。带标签的场景 System 会在对应 `ScenesFramework` 进入时自动创建，直接 `GetSystem`：
 
 ```csharp
 [RegisterSystem(FrameworkType.Scene, "BattleRoom")]
@@ -179,22 +179,22 @@ PlayerSystem sceneSystem = scene.GetSystem<PlayerSystem>();
 
 #### Model 注册
 
-Model 是普通 C# 对象，由创建它的入口托管：
+带 `[RegisterModel]` 的类型由框架在对应入口启动时自动创建，直接 `GetModel`，不要再 `CreateModel`：
 
 ```csharp
-// 全局 Model：跨场景保留
-PlayerModel globalModel = MainFrameWork.GetModel<PlayerModel>();
-if (globalModel == null)
-    globalModel = MainFrameWork.CreateModel<PlayerModel>();
+[RegisterModel(FrameworkType.Main)]
+public sealed class PlayerModel : PMR_BaseModel { }
 
-// 场景 Model：随 ScenesFramework 所属场景清理
+PlayerModel globalModel = MainFrameWork.GetModel<PlayerModel>();
+
+[RegisterModel(FrameworkType.Scene, "BattleRoom")]
+public sealed class BattleModel : PMR_BaseModel { }
+
 ScenesFramework scene = ScenesFramework.Current;
-PlayerModel sceneModel = scene.GetModel<PlayerModel>();
-if (sceneModel == null)
-    sceneModel = scene.CreateModel<PlayerModel>();
+BattleModel sceneModel = scene.GetModel<BattleModel>();
 ```
 
-框架托管的 Model 通过 `CreateModel<T>()` 构造、注册和初始化。
+没有标签的 Model 才通过 `CreateModel<T>()` 显式创建。`CreateModel` 在目标入口已有同类型实例时会失败。
 
 如果已经有一个 Model 实例，也可以显式登记：
 
@@ -202,8 +202,6 @@ if (sceneModel == null)
 PMR_Framework.RegisterModel(FrameworkType.Main, model);
 PMR_Framework.RegisterModel(FrameworkType.Scene, "BattleRoom", sceneModel);
 ```
-
-`[RegisterModel(...)]` 用于声明 `CreateModel<T>()` 的默认归属；需要把已有实例登记到指定入口时，使用 `RegisterModel` API。
 
 同一个 Model 类型可以同时有一个全局实例和多个场景实例，它们互不影响。
 
@@ -291,20 +289,18 @@ scene.HasSystem<PlayerSystem>();
 ### Model
 
 ```csharp
-MainFrameWork.CreateModel<PlayerModel>();
 MainFrameWork.GetModel<PlayerModel>();
 MainFrameWork.TryGetModel(out PlayerModel player);
 MainFrameWork.HasModel<PlayerModel>();
 MainFrameWork.DestroyModel<PlayerModel>();
 ```
 
-`CreateModel<T>()` 用于创建实例，`GetModel` 用于查询已有实例。Model 必须继承 `PMR_BaseModel`。
+已按 `[RegisterModel]` 注册的类型直接 `GetModel`。`CreateModel<T>()` 只用于没有标签的类型；`GetModel` 查询已有实例。Model 必须继承 `PMR_BaseModel`。
 
-场景 Model 使用同名 API，由 `ScenesFramework` 负责创建和销毁：
+场景 Model 使用同名 API：
 
 ```csharp
 ScenesFramework scene = ScenesFramework.Current;
-scene.CreateModel<PlayerModel>();
 scene.GetModel<PlayerModel>();
 scene.TryGetModel(out PlayerModel player);
 scene.HasModel<PlayerModel>();
@@ -315,44 +311,191 @@ scene.DestroyModel<PlayerModel>();
 
 Command API 位于 `PMR_Command` 命名空间：
 
-- 业务 Command 继承 `BaseCommand`（或 `PMR_BaseCommand`）。
-- 通过 `new` 创建具体 Command 实例。
-- 调用 `Execute()` 执行 Command。
-- 调用 `Undo()` 撤回 Command。
-
-具体 Command 类继承 `BaseCommand`（或兼容命名的 `PMR_BaseCommand`），在子类中实现 `Execute()` 和 `Undo()`，再通过 `new` 创建该子类的实例：
+- 业务 Command 继承 `BaseCommand`（或 `PMR_BaseCommand`），并保留公开无参构造函数。
+- 在 Command 类上加 `[RegisterCommand(typeof(所属System))]`。
+- System 生成时，框架会自动 `new` 出该 Command 并挂到这个 System 上。
+- 在所属 System 中调用 `ExecuteCommand<T>()` 执行，调用 `UndoCommand<T>()` 撤回。
 
 ```csharp
+using PMR;
 using PMR_Command;
+using PMR_Model;
 
+[RegisterCommand(typeof(PlayerSystem))]
 public sealed class AddCoinsCommand : BaseCommand
 {
-    private readonly PlayerModel player;
-    private readonly int amount;
-
-    public AddCoinsCommand(PlayerModel player, int amount)
-    {
-        this.player = player;
-        this.amount = amount;
-    }
-
     public override void Execute()
     {
-        player.Coins += amount;
+        PlayerModel player = MainFrameWork.GetModel<PlayerModel>();
+        if (player != null)
+            player.Coins += 100;
     }
 
     public override void Undo()
     {
-        player.Coins -= amount;
+        PlayerModel player = MainFrameWork.GetModel<PlayerModel>();
+        if (player != null)
+            player.Coins -= 100;
     }
 }
-
-var command = new AddCoinsCommand(player, 100);
-command.Execute();
-command.Undo();
 ```
 
-Command 不需要 `MainFrameWork.CreateCommand` 或其他注册代码；谁创建实例，谁负责它的引用和使用范围。
+```csharp
+public sealed class PlayerSystem : PMR_BaseSystem
+{
+    public void GrantCoins()
+    {
+        ExecuteCommand<AddCoinsCommand>();
+    }
+}
+```
+
+一个 System 对每种具体 Command 类型只持有一个实例。查找和执行都走持有该 Command 的 System。
+
+### 信箱
+
+信箱用来按投递顺序放东西、再按顺序取出。自己在 System 或其他对象上持有实例，不走 `MainFrameWork` 注册。
+
+四种信箱：
+
+| 类型 | 用途 |
+| --- | --- |
+| `PMR_Mailbox<T>` | FIFO 队列信箱，可设容量 |
+| `PMR_SingleSlotMailbox<T>` | 单槽信箱，只保留一件 |
+| `PMR_ConcurrentMailbox<T>` | 线程安全 FIFO，内部是 `ConcurrentQueue<T>` |
+| `PMR_PooledMailbox` | 池化信箱，按类型租用内部 FIFO 信箱 |
+| `PMR_ShareBox` | 共享盒，按类型 + id 精确存取 |
+
+#### FIFO 信箱
+
+```csharp
+var box = new PMR_Mailbox<int>();
+box.Post(1);
+box.Post(2);
+
+if (box.TryPeek(out int next))
+{
+    // next == 1，还在信箱里
+}
+
+while (box.TryReceive(out int item))
+{
+    // 依次得到 1、2
+}
+```
+
+构造时传入容量可以限长，`0` 表示不限制：
+
+```csharp
+var box = new PMR_Mailbox<int>(2);
+box.Post(1);
+box.Post(2);
+box.TryPost(3); // false，信箱已满，内容不变
+box.Post(3);    // 丢掉最旧的 1，再放入 3
+```
+
+`Drain` 会一次取出全部：
+
+```csharp
+using System.Collections.Generic;
+
+var items = new List<int>();
+box.Drain(items);
+```
+
+#### 单槽信箱
+
+只放一件。`Post` 覆盖已有内容，`TryPost` 在槽已占用时失败。
+
+```csharp
+var slot = new PMR_SingleSlotMailbox<string>();
+slot.Post("a");
+slot.TryPost("b"); // false
+slot.Post("c");    // 槽里变成 "c"
+
+slot.TryPeek(out string seen);    // seen == "c"，还在槽里
+slot.TryReceive(out string got);  // got == "c"，槽空了
+```
+
+#### 线程安全信箱
+
+多个线程同时投递时用 `PMR_ConcurrentMailbox<T>`：
+
+```csharp
+var inbox = new PMR_ConcurrentMailbox<int>();
+inbox.Post(1);
+
+if (inbox.TryReceive(out int item))
+{
+    // 处理 item
+}
+```
+
+接口与 FIFO 信箱相同：`Post`、`TryPost`、`TryReceive`、`TryPeek`、`Drain`、`Clear`。无容量上限，`TryPost` 始终能放进去。
+
+#### 池化信箱
+
+一个容器按类型挂多只内部 FIFO 信箱。第一次 `Put<T>` 时从对象池租用 `PMR_Mailbox<T>`；该类型取空后，内部信箱还回对象池，再查返回空。
+
+```csharp
+var box = new PMR_PooledMailbox();
+
+box.Put("hello");
+box.Put("world");
+box.Put(3);
+
+string text = box.Get<string>();  // "hello"，不取出
+text = box.Take<string>();        // "hello"
+text = box.Take<string>();        // "world"
+text = box.Take<string>();        // null，string 这只信箱已经还池
+
+box.TryTake(out int n);           // n == 3
+box.Has<string>();                // false
+box.Count<int>();                 // 0
+```
+
+引用类型空箱时 `Get<T>()` / `Take<T>()` 返回 `null`。值类型用 `TryGet` / `TryTake`。`Clear()` 会把当前所有内部信箱还回对象池。
+
+挂在 System 上按帧取出：
+
+```csharp
+public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
+{
+    private readonly PMR_PooledMailbox inbox = new PMR_PooledMailbox();
+
+    public void ReportHit(string targetId)
+    {
+        inbox.Put(targetId);
+    }
+
+    public void OnSystemUpdate()
+    {
+        while (inbox.TryTake(out string targetId))
+            HandleHit(targetId);
+    }
+
+    private void HandleHit(string targetId) { }
+}
+```
+
+#### 共享盒
+
+需要按 id 精确取回同一件东西时用 `PMR_ShareBox`。第一次 `Put<T>(id, item)` 会为该类型租用内部字典；这个 id 被 `Take` 走、该类型没有剩余条目后，字典还回对象池，再按 id 查询返回空。同一 id 再次 `Put` 会覆盖。
+
+```csharp
+var box = new PMR_ShareBox();
+box.Put("player", playerObject);
+box.Put("hud", hudObject);
+
+GameObject player = box.Get<GameObject>("player"); // 还在盒里
+player = box.Take<GameObject>("player");           // 取出
+player = box.Take<GameObject>("player");           // null
+
+box.Has<GameObject>("hud");                        // true
+box.Count<GameObject>();                           // 1
+```
+
+引用类型找不到 id 时 `Get<T>(id)` / `Take<T>(id)` 返回 `null`。值类型用 `TryGet` / `TryTake`。
 
 ## 七、编辑器工具
 

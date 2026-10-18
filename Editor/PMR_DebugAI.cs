@@ -74,6 +74,8 @@ namespace PMR.Editor
         public bool tickLateUpdate;
         public bool tickFixedUpdate;
         public bool asyncInit;
+        public int commandCount;
+        public List<string> commands = new List<string>();
         public string scriptPath;
         public List<PMR_DebugFieldItem> fields = new List<PMR_DebugFieldItem>();
     }

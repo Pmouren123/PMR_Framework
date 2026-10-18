@@ -136,6 +136,8 @@ public sealed class PMR_ZeroReflectionBuildValidator : IPreprocessBuildWithRepor
         string relative = RelativePath(file, root);
         return ContainsSegment(relative, "/Editor/") ||
                StartsWithSegment(relative, "/Editor/") ||
+               ContainsSegment(relative, "/AttributeRegistration/") ||
+               StartsWithSegment(relative, "/AttributeRegistration/") ||
                ContainsSegment(relative, "/Skills/") ||
                StartsWithSegment(relative, "/Skills/") ||
                ContainsSegment(relative, "/wiki/") ||

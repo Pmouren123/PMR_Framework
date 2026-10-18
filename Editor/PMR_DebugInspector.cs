@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using PMR;
+using PMR_Command;
 using PMR_Model;
 using PMR_System;
 using UnityEditor;
@@ -299,6 +300,18 @@ namespace PMR.Editor
                 tickFixedUpdate = typeof(IFixedUpdateSystem).IsAssignableFrom(type),
                 asyncInit = typeof(IAsyncInitSystem).IsAssignableFrom(type)
             };
+
+            if (instance is PMR_BaseSystem host)
+            {
+                item.commandCount = host.CommandCount;
+                IReadOnlyList<ICommand> registeredCommands = host.Commands;
+                for (int i = 0; i < registeredCommands.Count; i++)
+                {
+                    ICommand command = registeredCommands[i];
+                    if (command != null)
+                        item.commands.Add(command.GetType().Name);
+                }
+            }
 
             if (instance is MonoBehaviour behaviour && behaviour != null)
             {

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using PMR_Command;
+using PMR_Model;
 using PMR_System;
 using UnityEngine;
 
@@ -27,6 +29,11 @@ namespace PMR
             new Dictionary<Type, Action<PMR_ServiceContainer, object>>();
         private static readonly Dictionary<Type, Func<object>> modelFactories =
             new Dictionary<Type, Func<object>>();
+        private static readonly Dictionary<Type, ModelRegistration> models =
+            new Dictionary<Type, ModelRegistration>();
+        private static readonly Dictionary<Type, List<CommandRegistration>> commandsBySystem =
+            new Dictionary<Type, List<CommandRegistration>>();
+        [ThreadStatic] private static int systemCreationDepth;
         private static readonly Dictionary<Type, Action<object, object>> modelCopiers =
             new Dictionary<Type, Action<object, object>>();
         private static readonly Dictionary<Type, FlowRegistration> flows =
@@ -41,6 +48,8 @@ namespace PMR
             injectors.Clear();
             systemBindings.Clear();
             modelFactories.Clear();
+            models.Clear();
+            commandsBySystem.Clear();
             modelCopiers.Clear();
             flows.Clear();
             Resetting?.Invoke();
@@ -48,30 +57,231 @@ namespace PMR
 
         public static void RegisterSystem<T>(
             PMR_RegistrationScope scope = PMR_RegistrationScope.Global,
-            int priority = UseSerializedPriority)
+            int priority = UseSerializedPriority,
+            string sceneKey = null)
             where T : PMR_BaseSystem
         {
-            Type type = typeof(T);
-            var registration = new SystemRegistration(
-                type,
+            RegisterSystem(
+                typeof(T),
                 scope,
                 priority,
-                gameObject => gameObject.AddComponent<T>(),
+                sceneKey,
+                gameObject => CreateSystemComponent<T>(gameObject),
                 system => system is T);
+        }
 
-            if (!systems.ContainsKey(type))
+        public static void RegisterSystem(
+            Type systemType,
+            PMR_RegistrationScope scope = PMR_RegistrationScope.Global,
+            int priority = UseSerializedPriority,
+            string sceneKey = null)
+        {
+            if (systemType == null)
+                throw new ArgumentNullException(nameof(systemType));
+            if (systemType.IsAbstract || !typeof(PMR_BaseSystem).IsAssignableFrom(systemType))
+            {
+                Debug.LogWarning(
+                    "[PMR_RuntimeRegistry] RegisterSystem requires a concrete PMR_BaseSystem type: " +
+                    systemType.FullName);
+                return;
+            }
+
+            RegisterSystem(
+                systemType,
+                scope,
+                priority,
+                sceneKey,
+                gameObject => CreateSystemComponent(gameObject, systemType),
+                system => system != null && systemType.IsInstanceOfType(system));
+        }
+
+        public static void RegisterModel<T>(
+            PMR_RegistrationScope scope = PMR_RegistrationScope.Global,
+            string sceneKey = null) where T : PMR_BaseModel, new()
+        {
+            RegisterModel(
+                typeof(T),
+                scope,
+                sceneKey,
+                () => TryCreateModel(out T model) ? model : new T());
+        }
+
+        public static void RegisterModel(
+            Type modelType,
+            PMR_RegistrationScope scope,
+            string sceneKey,
+            Func<PMR_BaseModel> factory)
+        {
+            if (modelType == null)
+                throw new ArgumentNullException(nameof(modelType));
+            if (factory == null)
+                throw new ArgumentNullException(nameof(factory));
+            if (modelType.IsAbstract || !typeof(PMR_BaseModel).IsAssignableFrom(modelType))
+            {
+                Debug.LogWarning(
+                    "[PMR_RuntimeRegistry] RegisterModel requires a concrete PMR_BaseModel type: " +
+                    modelType.FullName);
+                return;
+            }
+
+            models[modelType] = new ModelRegistration(
+                modelType,
+                scope,
+                scope == PMR_RegistrationScope.Scene ? sceneKey?.Trim() ?? string.Empty : string.Empty,
+                factory);
+        }
+
+        public static void RegisterCommand<TSystem, TCommand>()
+            where TSystem : PMR_BaseSystem
+            where TCommand : BaseCommand, new()
+        {
+            RegisterCommand(typeof(TSystem), typeof(TCommand), () => new TCommand());
+        }
+
+        public static void RegisterCommand(Type systemType, Type commandType, Func<ICommand> factory)
+        {
+            if (systemType == null)
+                throw new ArgumentNullException(nameof(systemType));
+            if (commandType == null)
+                throw new ArgumentNullException(nameof(commandType));
+            if (factory == null)
+                throw new ArgumentNullException(nameof(factory));
+            if (!typeof(PMR_BaseSystem).IsAssignableFrom(systemType))
+            {
+                Debug.LogWarning(
+                    "[PMR_RuntimeRegistry] RegisterCommand requires a PMR_BaseSystem host type: " +
+                    systemType.FullName);
+                return;
+            }
+            if (commandType.IsAbstract || !typeof(ICommand).IsAssignableFrom(commandType))
+            {
+                Debug.LogWarning(
+                    "[PMR_RuntimeRegistry] RegisterCommand requires a concrete ICommand type: " +
+                    commandType.FullName);
+                return;
+            }
+
+            if (!commandsBySystem.TryGetValue(systemType, out List<CommandRegistration> list))
+            {
+                list = new List<CommandRegistration>();
+                commandsBySystem.Add(systemType, list);
+            }
+
+            var registration = new CommandRegistration(systemType, commandType, factory);
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].CommandType != commandType)
+                    continue;
+                list[i] = registration;
+                return;
+            }
+
+            list.Add(registration);
+        }
+
+        internal static IEnumerable<ModelRegistration> Models => models.Values;
+        internal static bool IsCreatingSystem => systemCreationDepth > 0;
+
+        internal static T CreateSystemComponent<T>(GameObject host) where T : PMR_BaseSystem
+        {
+            return CreateSystemComponent(host, typeof(T)) as T;
+        }
+
+        internal static PMR_BaseSystem CreateSystemComponent(GameObject host, Type systemType)
+        {
+            if (host == null || systemType == null)
+                return null;
+
+            systemCreationDepth++;
+            try
+            {
+                PMR_BaseSystem system = host.AddComponent(systemType) as PMR_BaseSystem;
+                if (system != null)
+                    system.CreateRegisteredCommands();
+                return system;
+            }
+            finally
+            {
+                systemCreationDepth--;
+            }
+        }
+
+        internal static void CreateRegisteredCommands(PMR_BaseSystem system)
+        {
+            if (system == null)
+                return;
+
+            Type systemType = system.GetType();
+            Type cursor = systemType;
+            while (cursor != null)
+            {
+                if (commandsBySystem.TryGetValue(cursor, out List<CommandRegistration> registrations))
+                {
+                    for (int i = 0; i < registrations.Count; i++)
+                    {
+                        CommandRegistration registration = registrations[i];
+                        if (system.ContainsCommandType(registration.CommandType))
+                            continue;
+
+                        ICommand command;
+                        try
+                        {
+                            command = registration.Factory();
+                        }
+                        catch (Exception exception)
+                        {
+                            Debug.LogWarning(
+                                "[PMR_RuntimeRegistry] Failed to create Command '" +
+                                registration.CommandType.Name + "' for System '" +
+                                systemType.Name + "': " + exception.Message);
+                            continue;
+                        }
+
+                        if (command != null)
+                            system.RegisterCommand(command);
+                    }
+                }
+
+                if (cursor == typeof(PMR_BaseSystem))
+                    break;
+                cursor = cursor.BaseType;
+            }
+        }
+
+        private static void RegisterSystem(
+            Type systemType,
+            PMR_RegistrationScope scope,
+            int priority,
+            string sceneKey,
+            Func<GameObject, PMR_BaseSystem> factory,
+            Func<ISystem, bool> matches)
+        {
+            var registration = new SystemRegistration(
+                systemType,
+                scope,
+                priority,
+                scope == PMR_RegistrationScope.Scene ? sceneKey?.Trim() ?? string.Empty : string.Empty,
+                factory,
+                matches);
+
+            if (!systems.ContainsKey(systemType))
                 systemOrder.Add(registration);
             else
             {
                 for (int i = 0; i < systemOrder.Count; i++)
                 {
-                    if (systemOrder[i].SystemType != type) continue;
+                    if (systemOrder[i].SystemType != systemType) continue;
                     systemOrder[i] = registration;
                     break;
                 }
             }
 
-            systems[type] = registration;
+            systems[systemType] = registration;
+        }
+
+        internal static bool TryGetSystemRegistration(Type type, out SystemRegistration registration)
+        {
+            return systems.TryGetValue(type, out registration);
         }
 
         public static void RegisterService<TService, TImplementation>(
@@ -256,11 +466,12 @@ namespace PMR
         internal sealed class SystemRegistration
         {
             public SystemRegistration(Type systemType, PMR_RegistrationScope scope, int priority,
-                Func<GameObject, PMR_BaseSystem> factory, Func<ISystem, bool> matches)
+                string sceneKey, Func<GameObject, PMR_BaseSystem> factory, Func<ISystem, bool> matches)
             {
                 SystemType = systemType;
                 Scope = scope;
                 Priority = priority;
+                SceneKey = sceneKey;
                 Factory = factory;
                 Matches = matches;
             }
@@ -268,8 +479,40 @@ namespace PMR
             public Type SystemType { get; }
             public PMR_RegistrationScope Scope { get; }
             public int Priority { get; }
+            public string SceneKey { get; }
             public Func<GameObject, PMR_BaseSystem> Factory { get; }
             public Func<ISystem, bool> Matches { get; }
+        }
+
+        internal sealed class ModelRegistration
+        {
+            public ModelRegistration(Type modelType, PMR_RegistrationScope scope, string sceneKey,
+                Func<PMR_BaseModel> factory)
+            {
+                ModelType = modelType;
+                Scope = scope;
+                SceneKey = sceneKey;
+                Factory = factory;
+            }
+
+            public Type ModelType { get; }
+            public PMR_RegistrationScope Scope { get; }
+            public string SceneKey { get; }
+            public Func<PMR_BaseModel> Factory { get; }
+        }
+
+        internal sealed class CommandRegistration
+        {
+            public CommandRegistration(Type systemType, Type commandType, Func<ICommand> factory)
+            {
+                SystemType = systemType;
+                CommandType = commandType;
+                Factory = factory;
+            }
+
+            public Type SystemType { get; }
+            public Type CommandType { get; }
+            public Func<ICommand> Factory { get; }
         }
 
         internal sealed class ServiceRegistration

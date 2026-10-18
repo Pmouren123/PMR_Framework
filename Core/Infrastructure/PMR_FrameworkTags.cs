@@ -36,6 +36,17 @@ namespace PMR
         public string SceneKey { get; }
     }
 
+    [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+    public sealed class RegisterCommandAttribute : Attribute
+    {
+        public RegisterCommandAttribute(Type systemType)
+        {
+            SystemType = systemType;
+        }
+
+        public Type SystemType { get; }
+    }
+
     public enum PMR_ServiceLifetime
     {
         Singleton,
