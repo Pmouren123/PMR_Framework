@@ -23,6 +23,7 @@ namespace PMR
         private PMR_SystemMgr systemManager;
         private PMR_ServiceContainer services;
         private bool entered;
+        private SceneGameObjectRouter gameObjectRouter;
 
         public event Action<PMR_SceneRuntime> Entered;
         public event Action<PMR_SceneRuntime> Exited;
@@ -35,14 +36,125 @@ namespace PMR
         public PMR_ServiceContainer Services => services;
         public IReadOnlyList<PMR_BaseSystem> Systems => ownedSystems;
 
+        public static PMR_SceneRuntime Current
+        {
+            get
+            {
+                IReadOnlyList<PMR_SceneRuntime> runtimes = GetSceneRuntimes();
+                return runtimes.Count > 0 ? runtimes[0] : null;
+            }
+        }
+
+        public static IReadOnlyList<PMR_SceneRuntime> GetSceneRuntimes()
+        {
+            var runtimes = new List<PMR_SceneRuntime>();
+            for (int sceneIndex = 0; sceneIndex < SceneManager.sceneCount; sceneIndex++)
+            {
+                PMR_SceneRuntime runtime = FindSceneFramework(SceneManager.GetSceneAt(sceneIndex));
+                if (runtime != null)
+                    runtimes.Add(runtime);
+            }
+            return runtimes.AsReadOnly();
+        }
+
+        internal static PMR_SceneRuntime FindSceneFramework(Scene scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded || scene.name == "DontDestroyOnLoad")
+                return null;
+
+            PMR_SceneRuntime registered = GetRuntime(scene);
+            if (registered != null && registered.Scene == scene)
+                return registered;
+
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                PMR_SceneRuntime runtime = root.GetComponentInChildren<PMR_SceneRuntime>(true);
+                if (runtime != null)
+                    return runtime;
+            }
+            return null;
+        }
+
+        public ISceneGameObjectRouter GameObjectRouter
+        {
+            get
+            {
+                if (FindSceneFramework(Scene) != this)
+                    return null;
+                if (gameObjectRouter != null && gameObjectRouter.gameObject.scene != Scene)
+                    gameObjectRouter = null;
+                if (gameObjectRouter == null)
+                    DiscoverGameObjectRouter();
+                return gameObjectRouter != null ? gameObjectRouter : null;
+            }
+        }
+
+        public bool HasRouter => GameObjectRouter != null;
+        public bool HasGameObject(string route) => Router(route) != null;
+
+        public GameObject Router(string route) => GameObjectRouter?.Get(route);
+        public GameObject GetGameObject(string route) => Router(route);
+
+        public bool TryGetGameObject(string route, out GameObject target)
+        {
+            target = Router(route);
+            return target != null;
+        }
+
+        public bool RegisterGameObject(string route, GameObject target) => GameObjectRouter?.Register(route, target) ?? false;
+        public bool UnregisterGameObject(string route) => GameObjectRouter?.Unregister(route) ?? false;
+        public bool UpdateGameObject(string route, GameObject target) => GameObjectRouter?.UpdateRoute(route, target) ?? false;
+        public void ClearGameObjects() => GameObjectRouter?.Clear();
+
+        internal bool RegisterGameObjectRouter(SceneGameObjectRouter router)
+        {
+            if (router == null || router.gameObject.scene != Scene || FindSceneFramework(Scene) != this ||
+                (gameObjectRouter != null && gameObjectRouter.gameObject.scene == Scene && gameObjectRouter != router))
+                return false;
+            gameObjectRouter = router;
+            return true;
+        }
+
+        internal void UnregisterGameObjectRouter(SceneGameObjectRouter router)
+        {
+            if (gameObjectRouter == router)
+                gameObjectRouter = null;
+        }
+
+        private void DiscoverGameObjectRouter()
+        {
+            if (FindSceneFramework(Scene) != this)
+                return;
+            foreach (GameObject root in Scene.GetRootGameObjects())
+            {
+                foreach (SceneGameObjectRouter router in root.GetComponentsInChildren<SceneGameObjectRouter>(true))
+                {
+                    if (router.TryRegisterToScene())
+                        return;
+                }
+            }
+        }
+
+        protected virtual void Awake() => DiscoverGameObjectRouter();
+
         public T GetSystem<T>() where T : class, ISystem
         {
+            return GetSystem<T>(false);
+        }
+
+        public T GetSystem<T>(bool initializeIfNeeded) where T : class, ISystem
+        {
             return systemManager != null
-                ? systemManager.GetSystem<T>(PMR_RegistrationScope.Scene, FrameworkKey)
+                ? systemManager.GetSystem<T>(PMR_RegistrationScope.Scene, FrameworkKey, initializeIfNeeded)
                 : null;
         }
 
         public bool TryGetSystem<T>(out T system) where T : class, ISystem
+        {
+            return TryGetSystem(out system, false);
+        }
+
+        public bool TryGetSystem<T>(out T system, bool initializeIfNeeded) where T : class, ISystem
         {
             if (systemManager == null)
             {
@@ -50,7 +162,7 @@ namespace PMR
                 return false;
             }
 
-            return systemManager.TryGetSystem(PMR_RegistrationScope.Scene, FrameworkKey, out system);
+            return systemManager.TryGetSystem(PMR_RegistrationScope.Scene, FrameworkKey, out system, initializeIfNeeded);
         }
 
         public bool HasSystem<T>() where T : class, ISystem
@@ -61,12 +173,22 @@ namespace PMR
 
         public T GetModel<T>() where T : class
         {
+            return GetModel<T>(false);
+        }
+
+        public T GetModel<T>(bool initializeIfNeeded) where T : class
+        {
             return CanAccessModels()
-                ? framework.ModelMgr.GetModel<T>(PMR_RegistrationScope.Scene, FrameworkKey)
+                ? framework.ModelMgr.GetModel<T>(PMR_RegistrationScope.Scene, FrameworkKey, initializeIfNeeded)
                 : null;
         }
 
         public bool TryGetModel<T>(out T model) where T : class
+        {
+            return TryGetModel(out model, false);
+        }
+
+        public bool TryGetModel<T>(out T model, bool initializeIfNeeded) where T : class
         {
             if (!CanAccessModels())
             {
@@ -75,7 +197,7 @@ namespace PMR
             }
 
             return framework.ModelMgr.TryGetModel(
-                PMR_RegistrationScope.Scene, FrameworkKey, out model);
+                PMR_RegistrationScope.Scene, FrameworkKey, out model, initializeIfNeeded);
         }
 
         public bool HasModel<T>() where T : class

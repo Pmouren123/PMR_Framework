@@ -141,11 +141,21 @@ namespace PMR
 
         public bool TryGetSystem<T>(out T system) where T : class, ISystem
         {
-            return TryGetSystem(PMR_RegistrationScope.Global, string.Empty, out system);
+            return TryGetSystem(out system, false);
+        }
+
+        public bool TryGetSystem<T>(out T system, bool initializeIfNeeded) where T : class, ISystem
+        {
+            return TryGetSystem(PMR_RegistrationScope.Global, string.Empty, out system, initializeIfNeeded);
         }
 
         public bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system)
             where T : class, ISystem
+        {
+            return TryGetSystem(scope, sceneName, out system, false);
+        }
+
+        public bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system, bool initializeIfNeeded) where T : class, ISystem
         {
             System.Type queryType = typeof(T);
             var key = new SystemLookupKey(queryType, scope, NormalizeSceneName(scope, sceneName));
@@ -154,7 +164,7 @@ namespace PMR
             {
                 if (cached is T typed && IsRegisteredInScope(cached, key.Scope, key.SceneName))
                 {
-                    EnsureInitialized(typed);
+                    if (initializeIfNeeded) EnsureInitialized(typed);
                     system = typed;
                     return true;
                 }
@@ -166,7 +176,7 @@ namespace PMR
             {
                 if (systems[i] is T target && IsRegisteredInScope(target, key.Scope, key.SceneName))
                 {
-                    EnsureInitialized(target);
+                    if (initializeIfNeeded) EnsureInitialized(target);
                     system = target;
                     subTypeCache[key] = target;
                     return true;
@@ -179,15 +189,30 @@ namespace PMR
 
         public T GetSystem<T>() where T : class, ISystem
         {
-            return GetSystem<T>(PMR_RegistrationScope.Global, string.Empty);
+            return GetSystem<T>(false);
+        }
+
+        public T GetSystem<T>(bool initializeIfNeeded) where T : class, ISystem
+        {
+            return GetSystem<T>(PMR_RegistrationScope.Global, string.Empty, initializeIfNeeded);
         }
 
         public T GetSystem<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class, ISystem
         {
-            if (TryGetSystem(scope, sceneName, out T system)) return system;
+            return GetSystem<T>(scope, sceneName, false);
+        }
+
+        public T GetSystem<T>(PMR_RegistrationScope scope, string sceneName, bool initializeIfNeeded) where T : class, ISystem
+        {
+            if (TryGetSystem(scope, sceneName, out T system, initializeIfNeeded)) return system;
 
             Debug.LogWarning($"[PMR_SystemMgr] System '{typeof(T).Name}' is not registered in {DescribeScope(scope, sceneName)}.");
             return null;
+        }
+
+        public T GetSystem<T>(PMR_RegistrationScope scope, bool initializeIfNeeded) where T : class, ISystem
+        {
+            return GetSystem<T>(scope, null, initializeIfNeeded);
         }
 
         public bool HasSystem(System.Type type)
@@ -307,8 +332,7 @@ namespace PMR
                 return false;
             if (registration.Scope != scope) return false;
             return scope != PMR_RegistrationScope.Scene ||
-                   string.IsNullOrEmpty(sceneName) ||
-                   registration.SceneName == sceneName;
+                   (!string.IsNullOrEmpty(sceneName) && registration.SceneName == sceneName);
         }
 
         private void EnsureInitialized<T>(T system) where T : class, ISystem

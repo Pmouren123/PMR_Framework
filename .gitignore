@@ -73,3 +73,8 @@ crashlytics-build.properties
 
 #PMR
 /Modules
+
+!/Modules/
+/Modules/*
+!/Modules/pmr_-storage/
+!/Modules/pmr_-storage.meta

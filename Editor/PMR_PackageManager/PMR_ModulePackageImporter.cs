@@ -88,6 +88,53 @@ namespace PMR.Editor
             return result;
         }
 
+        public static PMR_ModulePackageImportResult RecloneFromGit(string gitUrl)
+        {
+            gitUrl = NormalizeGitInput(gitUrl);
+            if (string.IsNullOrWhiteSpace(gitUrl))
+                return new PMR_ModulePackageImportResult { Error = PMR_Text.PackageManagerImportGitUrlEmpty };
+
+            string cacheRoot = Path.GetDirectoryName(PMR_ModulePackageSourceStore.GetGitCachePath(gitUrl));
+            string stagingPath = Path.GetFullPath(Path.Combine(cacheRoot, "pmr-update-" + Guid.NewGuid().ToString("N")));
+            var source = new PMR_ModulePackageSourceStore.GitSource
+            {
+                gitUrl = gitUrl,
+                cachePath = stagingPath
+            };
+            try
+            {
+                if (!PMR_ModulePackageGit.PullOrClone(source, out string output))
+                    return new PMR_ModulePackageImportResult
+                    {
+                        Error = PMR_Text.PackageManagerImportGitCloneFailed,
+                        GitOutput = output ?? string.Empty
+                    };
+
+                string workingPath = NormalizeFullPath(PMR_ModulePackageGit.GetWorkingPath(source));
+                string preferredName = string.Equals(workingPath, NormalizeFullPath(stagingPath),
+                    StringComparison.OrdinalIgnoreCase) ? GetGitRepositoryName(gitUrl) : string.Empty;
+                PMR_ModulePackageImportResult result = ImportPreparedSource(workingPath, preferredName, gitUrl, true);
+                result.GitOutput = output ?? string.Empty;
+                return result;
+            }
+            catch (Exception exception)
+            {
+                return new PMR_ModulePackageImportResult { Error = exception.Message };
+            }
+            finally
+            {
+                try
+                {
+                    if (IsDirectChild(stagingPath, NormalizeFullPath(cacheRoot)) && Directory.Exists(stagingPath))
+                        Directory.Delete(stagingPath, true);
+                }
+                catch (Exception exception)
+                {
+                    UnityEngine.Debug.LogWarning("更新缓存清理失败：" + exception.Message);
+                }
+            }
+        }
+
         public static PMR_ModulePackageImportResult ImportFromGit(string gitUrl, bool overwriteExisting)
         {
             var result = new PMR_ModulePackageImportResult();

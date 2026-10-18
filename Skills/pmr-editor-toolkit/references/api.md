@@ -95,6 +95,14 @@ Override only the behavior the window owns:
 
 Creation and deletion hooks do not mutate anything by default. A derived asset window should use Unity Undo where supported, resolve exact asset paths, save through `AssetDatabase`, then rely on the base class reload.
 
+## Package Manager Consumer
+
+In [`PMR_ModulePackageManagerWindow.cs`](../../../Editor/PMR_PackageManager/PMR_ModulePackageManagerWindow.cs), the header Update action collects selected modules or the descendants of selected groups, confirms loss of local edits, then queues fresh-clone overwrite imports. It does not update the framework itself; that remains a separate maintenance action. The package AI `sync` action and internal `SyncCatalog` still rebuild the derived catalog, not remote code.
+
+Integration-pack import entries belong to one `GenericMenu` submenu; defer the chosen import or file picker with `EditorApplication.delayCall` rather than opening another context menu from a menu callback. Bundle modules are queued in their declared dependency order and the asset refresh is deferred until the queue finishes.
+
+The Explorer action resolves an existing installed workspace directory, including the local counterpart of an official registry row; it must not reveal the registry JSON as though it were a downloaded module.
+
 ## Lifecycle
 
 `OnEnable`, `OnDisable`, and `OnGUI` are virtual Unity messages. When overriding one, call its base method so tree subscriptions, cached editors, project-change reloads, and drawing remain active.

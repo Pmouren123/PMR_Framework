@@ -1,7 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
-  <title id="title">PMR Framework</title>
-  <desc id="description">A modular letter P built from blue, green, and orange components.</desc>
-  <path fill="#2F6FED" fill-rule="evenodd" d="M88 72h196c94 0 152 52 152 134s-58 134-152 134h-80v100H88V72Zm116 96v76h76c29 0 44-13 44-38s-15-38-44-38h-76Z"/>
-  <path fill="#18A979" d="M88 328h116v112H112c-13.3 0-24-10.7-24-24v-88Z"/>
-  <path fill="#F2A23A" d="M376 112c38.8 21.8 60 53.8 60 94s-21.2 72.2-60 94l-54.1-80.2c1.4-4.2 2.1-8.8 2.1-13.8s-.7-9.6-2.1-13.8L376 112Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title description">
+  <title id="title">PMR — Per Moudule Revolution</title>
+  <desc id="description">A blue and mint modular P on a navy tile, with an amber circular arrow representing continuous evolution.</desc>
+  <rect width="256" height="256" rx="56" fill="#101C30"/>
+  <path d="M68 80h32v96H68z" fill="#58A6FF"/>
+  <path d="M108 80h32a36 36 0 0 1 0 72h-32v-28h32a8 8 0 0 0 0-16h-32z" fill="#55DEC5"/>
+  <rect x="68" y="184" width="32" height="24" rx="4" fill="#55DEC5"/>
+  <path d="M71 49a92 92 0 0 1 147 75" fill="none" stroke="#FFBF69" stroke-width="10" stroke-linecap="round"/>
+  <path d="m203 113 15 16 14-17" fill="none" stroke="#FFBF69" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

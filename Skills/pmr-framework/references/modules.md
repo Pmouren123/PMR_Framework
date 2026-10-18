@@ -8,9 +8,9 @@ Read the matching source before changing a module. This map is for routing, not 
 | --- | --- | --- |
 | Framework bootstrap and scenes | `MainFrameWork`, `ScenesFramework` | `Core/Bootstrap/MainFrameWork.cs`, `Core/Bootstrap/ScenesFramework.cs` |
 | Explicit services and DI | `PMR_ServiceContainer`, `PMR_RuntimeRegistry.RegisterService/RegisterInjector` | `Core/Infrastructure/PMR_FrameworkTags.cs`, `Core/Registry/PMR_RuntimeRegistry.cs` |
-| System registry and ticks | `PMR_SystemMgr`, `PMR_BaseSystem` | `Core/Registry/PMR_SystemMgr.cs`, `Base/PMR_BaseSystem.cs` |
-| Model registry and lifecycle | `PMR_ModelMgr`, `PMR_BaseModel` | `Core/Registry/PMR_ModelMgr.cs`, `Base/PMR_BaseModel.cs` |
-| Events | `PMR_Event`, `PMR_Event<T>` | `Base/PMR_Event.cs` |
+| System registry and ticks | `PMR_SystemMgr`, `PMR_BaseSystem` | `Core/Registry/PMR_SystemMgr.cs`, `Base/Systems/PMR_BaseSystem.cs` |
+| Model registry and lifecycle | `PMR_ModelMgr`, `PMR_BaseModel` | `Core/Registry/PMR_ModelMgr.cs`, `Base/Models/PMR_BaseModel.cs` |
+| Events | `PMR_Event`, `PMR_Event<T>` | `Base/Events/PMR_Event.cs` |
 
 ## Optional Modules
 
@@ -33,16 +33,18 @@ The core contract is that loaded concrete `PMR_BaseSystem` types participate in 
 
 ## Infrastructure
 
+`Base` is reserved for framework bases; generic helpers live in `Utilities`. Networking owns its wire codecs and protocols under RoomNet, not the core. Storage owns `StorageBackend`, `IPMR_PersistenceService`, and `IPMR_StorageProvider` under `Runtime/Contracts`, alongside its System and providers under `Runtime`. Core must not reference concrete storage contracts or implementations.
+
 | Concern | Source |
 | --- | --- |
-| Managed object pooling | `Base/PMR_ObjectPool.cs` |
-| GameObject pooling | `Base/PMR_GameObjectPool.cs` |
-| LRU cache | `Base/PMR_LRUCache.cs` |
-| Interpolation | `Base/PMR_Interpolator.cs` |
-| Binary serialization | `Base/PMR_BinarySerializer.cs` |
-| Network serialization | `Base/PMR_NetSerializer.cs` |
-| Singleton bases | `Base/PMR_Singleton.cs`, `Base/PMR_MonoSingleton.cs` |
-| AOP logging | `Utilities/PMR_AopAttribute.cs`, `Utilities/PMR_AopLogger.cs` |
+| Managed object pooling | `Utilities/Pooling/PMR_ObjectPool.cs` |
+| GameObject pooling | `Utilities/Pooling/PMR_GameObjectPool.cs` |
+| LRU cache | `Utilities/Collections/PMR_LRUCache.cs` |
+| Interpolation | `Utilities/Math/PMR_Interpolator.cs` |
+| Binary serialization | `Modules/pmr_-room-net/Runtime/Serialization/PMR_BinarySerializer.cs` |
+| Network serialization | `Modules/pmr_-room-net/Runtime/Serialization/PMR_NetSerializer.cs` |
+| Singleton bases | `Base/Singletons/PMR_Singleton.cs`, `Base/Singletons/PMR_MonoSingleton.cs` |
+| AOP logging | `Utilities/Diagnostics/PMR_AopAttribute.cs`, `Utilities/Diagnostics/PMR_AopLogger.cs` |
 
 ## Editor Tools
 

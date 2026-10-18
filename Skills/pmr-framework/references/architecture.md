@@ -4,7 +4,7 @@
 
 `MainFrameWork` is the explicit application-level entry component and public framework facade. It is the persistent singleton, creates managers and registered Global Systems, and raises `Ready` after synchronous setup. It is the only global framework entry.
 
-Each `ScenesFramework` is a scene-level entry. It owns Systems and Models for its containing Scene and delegates lifecycle work to the framework. Multiple scene entries may be active at once; `MainFrameWork.ActiveSceneFramework` is only a convenience reference to the most recently entered one.
+Each `ScenesFramework` is a scene-level entry. It owns Systems and Models for its containing Scene and delegates lifecycle work to the framework. Different Unity Scenes may each have one framework. Within the same Scene, preserve the already registered framework; before registration, select the first hierarchy match including inactive objects. Other components in that Scene are warned and ignored on registration, never replacing or destroying the accepted framework. `ScenesFramework.Current` and `MainFrameWork.ActiveSceneFramework` return the first match across loaded Scenes without warning, not the most recently entered or Unity active-scene framework. Use `ScenesFramework.GetSceneFrameworks()` or `MainFrameWork.SceneFrameworks` for the loaded list containing at most one framework per Scene; `SceneRuntimes` remains the registered-runtime collection.
 
 1. `MainFrameWork.Awake` establishes the `PMR_MonoSingleton`, calls `DontDestroyOnLoad`, subscribes to Unity scene events, and initializes without a project-wide configuration asset.
 2. `Initialize` creates the global service container plus framework-owned Model and System managers, then sets `MainFrameWork.IsInitialized` before registered System creation and asynchronous initialization.
@@ -38,6 +38,8 @@ Add one `ScenesFramework` to a scene when its `PMR_BaseSystem` components should
 
 Without `ScenesFramework`, a System can still be registered explicitly to the default `Global` path. A scope key does not unload or dispose anything by itself; `ScenesFramework.Exit` provides the scene lifecycle boundary.
 
+`SceneGameObjectRouter` is optional and automatically registers with the accepted first scene runtime in its own Unity Scene, including inactive hierarchy objects. It never uses `Current`, the active scene, or FrameworkKey matching to choose an owner, and never creates a framework. Duplicate frameworks cannot accept a Router. Each runtime accepts only one Router; later candidates are rejected. Discovery during framework Awake and on demand supports either creation order. `GameObjectRouter` exposes `ISceneGameObjectRouter`; `Router`/`GetGameObject`/`TryGetGameObject`, `RegisterGameObject`, `UpdateGameObject`, `UnregisterGameObject`, and `ClearGameObjects` manage mappings only. Missing Routers return null/false or no-op. Targets must stay in the Router's own Scene; destroyed or moved targets are not returned. Routes use ordinal case-sensitive keys, duplicates resolve to null, and generated paths are `FrameworkKey/root/child`. Sources: `Core/Runtime/SceneGameObjectRouter.cs`, `Core/Runtime/PMR_SceneRuntime.cs`, and `Interfaces/ISceneGameObjectRouter.cs`.
+
 In the PF sample project, `StartInterface` owns the persistent `MainFrameWork`, while `ForgeRoom` owns a `ScenesFramework` for its round, time, and customer systems. Ordinary scene MonoBehaviours remain outside the PMR manager.
 
 ## System Contract
@@ -45,7 +47,7 @@ In the PF sample project, `StartInterface` owns the persistent `MainFrameWork`, 
 `PMR_BaseSystem` is a `MonoBehaviour` implementing `ISystem`.
 
 - A `PMR_BaseSystem` component is not registered automatically. Call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` or `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly.
-- `GetSystem` and `TryGetSystem` lazily call `InitSystem` if necessary. If that lookup re-enters a System already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitSystem` again. `InitSystem` also ignores re-entrant calls on the same instance. `HasSystem` is a query-only registration check and supports interface/base-type queries. Default lookups return `Global` systems; scene-owned instances use `ScenesFramework.GetSystem<T>()` or the scope-aware `PMR_SystemMgr`/`MainFrameWork` overloads.
+- `GetSystem` and `TryGetSystem` only query by default. Their explicit `initializeIfNeeded: true` overloads call `InitSystem` only for the matched existing instance; `false` has no lifecycle side effects. Cache hits obey the same switch. Missing instances are never created, and Scene single-object queries require a non-empty key instead of matching arbitrary scenes. If that lookup re-enters a System already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitSystem` again. `InitSystem` also ignores re-entrant calls on the same instance. `HasSystem` is a query-only registration check and supports interface/base-type queries. Default lookups return `Global` systems; scene-owned instances use `ScenesFramework.GetSystem<T>()` or the scope-aware `PMR_SystemMgr`/`MainFrameWork` overloads.
 - Built-in systems are explicitly initialized during auto-creation.
 - `Priority` is serialized; lower values are inserted earlier. Equal priorities retain registration order.
 - `PMR_Framework.RegisterSystem` is the public registration facade. Main registrations use the Global scope; Scene registrations use the configured FrameworkKey. Registration does not enforce one instance per concrete type or scope; scoped type/interface queries return the first matching System in priority order.
@@ -54,9 +56,11 @@ In the PF sample project, `StartInterface` owns the persistent `MainFrameWork`, 
 - `IAsyncInitSystem.OnAsyncInit` uses a one-time snapshot of every currently registered implementation, without scope or `IsInitialized` filtering. Async systems are processed sequentially, not concurrently, and later registrations do not join the active batch.
 - `OnDestroy` unregisters an already registered System, and unregistration disposes it.
 
-Important source files: `Base/PMR_BaseSystem.cs`, `Interfaces/ISystem.cs`, `Interfaces/IUpdateSystem.cs`, and `Interfaces/IAsyncInitSystem.cs`.
+Important source files: `Base/Systems/PMR_BaseSystem.cs`, `Interfaces/ISystem.cs`, `Interfaces/IUpdateSystem.cs`, and `Interfaces/IAsyncInitSystem.cs`.
 
 ## Explicit Runtime Metadata
+
+Module-owned static state must not require a direct core-to-module reference. `PMR_RuntimeRegistry.Resetting` is raised after registry clearing when the owning framework is destroyed; modules may subscribe their own cleanup. RoomNet's serializer also resets at Unity `SubsystemRegistration` so disabled domain reload does not retain codecs between Play sessions. This callback does not run for ordinary scene exit.
 
 Core player runtime in `Base`, `Core`, `Interfaces`, and `Utilities` does not read attributes or members through reflection. Register metadata from a Bootstrap component before `MainFrameWork.Awake`; `MainFrameWork` runs at a late execution order so scene registration is complete before manager discovery. `PMR_ZeroReflectionBuildValidator` fails the player build when those core folders contain `System.Reflection`, `Activator.CreateInstance`, assembly scanning, attribute discovery, `BindingFlags`, `MakeGenericMethod`/`MakeGenericType`, or `Expression.Compile`. `Type.IsAssignableFrom` and `Type.IsInstanceOfType` are allowed. Optional module Runtime is still scanned and logs a warning; it does not fail the player build.
 
@@ -73,14 +77,14 @@ Core player runtime in `Base`, `Core`, `Interfaces`, and `Utilities` does not re
 - `MainFrameWork` constructs and owns one internal `PMR_ModelMgr`. There is no Model manager singleton or public manager access, and `PMR_BaseModel` does not register itself from its constructor.
 - Default MainFrameWork Model APIs address `Global`. `ScenesFramework` Model APIs address that runtime's Scene owner; the MainFrameWork scope overload accepts any entered Scene Framework by scene name. Scene names remain part of Model identity, so concurrently loaded scenes should use unique names.
 - Model identity includes contract type, `PMR_RegistrationScope`, and scene name. The same type may have independent Global and Scene instances, and lookups never fall back across owners.
-- `CreateModel<T>` and `TryCreateModel<T>` directly instantiate a `PMR_BaseModel` subclass and fail when the owner already contains that Model. `GetModel<T>`, `TryGetModel<T>`, and `HasModel<T>` are query-only APIs. The completed object is registered, owned, and initialized by MainFrameWork before being returned. If a lookup re-enters a Model already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitModel` again. `InitModel` also ignores re-entrant calls on the same instance.
+- `CreateModel<T>` and `TryCreateModel<T>` directly instantiate a `PMR_BaseModel` subclass and fail when the owner already contains that Model. `GetModel<T>` and `TryGetModel<T>` only query by default; their explicit `initializeIfNeeded: true` overloads may initialize the matched existing Model, including cached interface/base-type lookups. `HasModel<T>` never initializes. The flag never creates Models, changes ownership, or falls back across Global/Scene/scene-key boundaries. The completed object is registered, owned, and initialized by MainFrameWork before being returned. If a lookup re-enters a Model already initializing, the manager returns the in-progress instance and logs a circular-initialization warning instead of calling `InitModel` again. `InitModel` also ignores re-entrant calls on the same instance.
 - Directly constructed Models are unmanaged; managed instances must be acquired and destroyed through `MainFrameWork` or `ScenesFramework`. Public `IModel` is a marker contract, and initialization/disposal use an internal lifecycle interface.
 - `DestroyModel<T>` removes the owned instance and all of its contract mappings, then disposes it once. Scene exit destroys its Scene Models, and Framework shutdown destroys all remaining Models after Systems.
 - Exact type lookup wins; assignable-type lookup is cached per owner.
 - `PMR_BaseModel` is a managed state repository. `ModelStorageSkill` is a separate decorator that implements `IModelSkill`, wraps an `IModel`, and provides `Save/Load` methods that forward to `PMR_StorageSystem`, which owns providers and loaded-state application.
 - The internal string/object data store is runtime state; confirm serializer behavior before assuming it persists.
 
-Important source files: `Base/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, `Core/Registry/PMR_ModelMgr.cs`, and `Modules/pmr_-storage/Runtime/PMR_StorageSystem.cs` for persistence.
+Important source files: `Base/Models/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, `Core/Registry/PMR_ModelMgr.cs`, and `Modules/pmr_-storage/Runtime/PMR_StorageSystem.cs` for persistence.
 
 ## Command Contract
 
@@ -90,7 +94,7 @@ Important source files: `Base/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, `Core/R
 - `BaseCommand` (with the `PMR_BaseCommand` naming alias) defines only the `Execute` and `Undo` operations.
 - Command instances are caller-owned. The framework never discovers, initializes, or disposes them.
 
-Important source files: `Base/PMR_BaseCommand.cs` and `Interfaces/ICommand.cs`.
+Important source files: `Base/Commands/PMR_BaseCommand.cs` and `Interfaces/ICommand.cs`.
 
 ## Event Contract
 

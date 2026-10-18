@@ -625,9 +625,16 @@ namespace PMR.Editor
                         return false;
                     }
 
-                    string stdout = process.StandardOutput.ReadToEnd();
-                    string stderr = process.StandardError.ReadToEnd();
-                    process.WaitForExit();
+                    System.Threading.Tasks.Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+                    System.Threading.Tasks.Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+                    if (!process.WaitForExit(120000))
+                    {
+                        process.Kill();
+                        output = "Git operation timed out after 120 seconds. Check network access and repository credentials.";
+                        return false;
+                    }
+                    string stdout = stdoutTask.GetAwaiter().GetResult();
+                    string stderr = stderrTask.GetAwaiter().GetResult();
                     output = string.IsNullOrWhiteSpace(stderr) ? stdout : stdout + Environment.NewLine + stderr;
                     return process.ExitCode == 0;
                 }

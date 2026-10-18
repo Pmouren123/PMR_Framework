@@ -1,13 +1,27 @@
-# PMR Framework
+<p align="center">
+  <img src="Branding/PMR_Logo.svg" alt="PMR Framework logo" width="128" height="128">
+</p>
+
+<h1 align="center">PMR Framework</h1>
+
+<p align="center"><strong>v2.0.0</strong></p>
+
+<p align="center"><strong>Per Moudule Revolution</strong></p>
+
+<p align="center">面向 Unity 的模块化核心运行时框架</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
 PMR Framework 是一套 Unity 核心运行时框架，用来管理游戏系统、游戏数据、命令、事件和场景生命周期。
 
 普通项目只需要记住四件事：
 
 1. 启动场景放一个 `MainFrameWork`。
-2. 业务逻辑写在 `PMR_BaseSystem` 中。
-3. 游戏状态写在 `PMR_BaseModel` 中。
-4. 可复用的操作写成 `BaseCommand`，由调用方直接 `new`。
+2. 创建继承 `PMR_BaseSystem` 的业务子类，在子类中编写业务逻辑。
+3. 创建继承 `PMR_BaseModel` 的数据子类，在子类中定义游戏状态数据。
+4. 创建继承 `BaseCommand` 的具体命令子类，在子类中实现可复用的操作，由调用方直接 `new` 该子类。
+
+这些基类由框架提供；项目业务应写在自己定义的子类中，而不是直接修改框架基类。例如：`PlayerSystem : PMR_BaseSystem`、`PlayerModel : PMR_BaseModel`、`AddCoinsCommand : BaseCommand`。
 
 ## 一、开始使用
 
@@ -26,6 +40,26 @@ PMR Framework 是一套 Unity 核心运行时框架，用来管理游戏系统�
 `GameObject > PMR_Framework > ScenesFramework`
 
 场景卸载时，登记到该 `ScenesFramework` 的 System 和 Model 会自动清理。
+
+### 3. 场景物体路由（可选）
+
+在目标场景的任意物体上添加 `SceneGameObjectRouter`，它会自动注册到**自身所在 Unity Scene** 的场景框架；不要求与框架挂在同一物体上。没有场景框架时不注册，也不会自动创建框架。每个场景框架最多接受一个 Router，额外的 Router 会被拒绝注册。
+
+在 Router Inspector 拖入同场景物体，生成 `FrameworkKey/根物体/子层级` 路径，也可编辑为自定义别名。支持未激活物体；路径区分大小写，重复路径查询返回空。跨场景引用及已销毁物体不会被返回。
+
+```csharp
+ScenesFramework scene = ScenesFramework.Current;
+scene.RegisterGameObject("Player", player);
+GameObject target = scene.Router("Player");
+scene.TryGetGameObject("Player", out target);
+scene.UpdateGameObject("Player", replacement);
+scene.UnregisterGameObject("Player");
+scene.ClearGameObjects();
+```
+
+`GameObjectRouter` 通过 `ISceneGameObjectRouter` 暴露接口；`HasRouter` 可检查是否已配置。未配置时查询返回空，增删改返回 `false`，清空为空操作。增删改只修改路由映射，不创建、销毁或移动目标物体。
+
+叠加加载多个场景时，每个 Unity Scene 只承认第一个 `ScenesFramework`，同场景后续框架会被忽略并记录警告；不同 Scene 的框架可以同时存在。`ScenesFramework.Current` / `ActiveSceneFramework` 返回已承认的第一个，不发出额外警告；需要区分归属时使用 `ScenesFramework.GetSceneFrameworks()` / `MainFrameWork.Current.SceneFrameworks` 获取列表并显式选择。此便捷入口不影响 Router 的注册边界：Router 永远不会向其他 Scene 的框架注册。
 
 ## 二、四个核心概念
 
@@ -212,6 +246,28 @@ PlayerEvents.CoinsChanged.UnRegister(OnCoinsChanged);
 
 ## 六、常用 API
 
+### 归属边界与显式懒初始化
+
+全局与场景是两个独立的归属域：`MainFrameWork` 的默认 API 只访问全局对象，具体 `ScenesFramework` 实例的 API 只访问该场景对象。场景查询不会回退到全局，也不会搜索其他场景；同类型对象可以分别存在于不同归属域中。
+
+- `GetSystem`、`GetModel`、`TryGetSystem`、`TryGetModel` 不传 bool 时只查询，不触发初始化。
+- 只有通过重载显式传入 `initializeIfNeeded: true`，才会初始化查询到的已有实例；传 `false` 与不传参数一致。
+- `HasSystem`、`HasModel` 始终只检查是否已注册，不触发初始化。
+- bool 不会创建缺失对象、启动框架、改变对象归属，或初始化其他归属域中的同类型对象。查询失败时 `Get` 返回 `null`，`TryGet` 返回 `false`。
+- 启动、场景进入和 `CreateModel` 的显式生命周期初始化保持不变；上述开关只控制查询时是否允许补充初始化。
+
+```csharp
+MainFrameWork.GetSystem<PlayerSystem>();
+MainFrameWork.GetSystem<PlayerSystem>(initializeIfNeeded: true);
+MainFrameWork.TryGetModel(out PlayerModel globalModel, initializeIfNeeded: true);
+
+ScenesFramework scene = ScenesFramework.Current;
+scene.GetSystem<PlayerSystem>(initializeIfNeeded: true);
+scene.TryGetModel(out PlayerModel sceneModel, initializeIfNeeded: true);
+```
+
+同时加载多个场景时，应保存对应的 `ScenesFramework` 实例，不依赖 `Current` 推断归属。底层 scope 重载必须显式指定场景 key；单对象场景查询缺少 key 时不会匹配任意场景。
+
 ### 全局 System
 
 ```csharp
@@ -261,7 +317,7 @@ Command API 位于 `PMR_Command` 命名空间：
 - 调用 `Execute()` 执行 Command。
 - 调用 `Undo()` 撤回 Command。
 
-Command 使用 `BaseCommand`（或兼容命名的 `PMR_BaseCommand`），直接通过 `new` 创建：
+具体 Command 类继承 `BaseCommand`（或兼容命名的 `PMR_BaseCommand`），在子类中实现 `Execute()` 和 `Undo()`，再通过 `new` 创建该子类的实例：
 
 ```csharp
 using PMR_Command;
@@ -404,10 +460,18 @@ Assets/pmr_-framework/Modules/PMR_Inventory/
 
 ## 目录速览
 
-- `Base/`：System、Model、Command、Event 和通用工具
-- `Core/`：框架入口、场景管理、注册和生命周期
-- `Interfaces/`：公共接口
-- `Editor/`：Unity 编辑器工具
+- `Base/`：只放框架基础类型，按 `Systems/`、`Models/`、`Commands/`、`Events/`、`Singletons/` 分类。
+- `Core/`：框架入口、场景管理、注册和生命周期；归属枚举与注册信息位于 `Core/Registry/`。
+- `Interfaces/`：System、Model、Command 及更新生命周期的核心接口。
+- `Utilities/`：通用工具，按 `Pooling/`、`Collections/`、`Math/`、`Diagnostics/` 分类。
+- `Modules/pmr_-room-net/Runtime/`：网络能力；`Serialization/` 保存二进制读写与网络编解码，`Sync/` 保存 RPC、SyncVar、同步集合及出生点契约，`Transport/` 保存传输类型。
+- `Modules/pmr_-ui/Runtime/UISorting/`：UI 排序与 `PMR_PanelLayer`，不再放进核心 Base。
+- `Modules/pmr_-storage/Runtime/Contracts/`：存储后端枚举及接口，由 Storage 模块维护；存储 System 和后端实现位于该模块 `Runtime/`。
+- `Editor/`：Unity 编辑器工具。
+
+模块专属协议、枚举和工具应随模块维护，核心不反向引用网络、UI 或存储实现。网络序列化通过通用的 `PMR_RuntimeRegistry.Resetting` 事件以及 Unity 子系统注册回调重置，不再由核心直接调用。
+
+本次分类保持类型名、命名空间及已有 `.meta` GUID，不调整现有 asmdef 边界；目录归属与程序集隔离是两件事。RoomNet 和 UI 为独立 Git 工作区，发布时需同时纳入各自模块的迁移文件。
 
 ## 许可证
 

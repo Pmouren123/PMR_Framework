@@ -12,6 +12,7 @@ namespace PMR.Editor
     {
         private const float HeaderPadding = 8f;
         private const float HeaderLineHeight = 20f;
+        private const string RevealInExplorerLabel = "在资源管理器中定位";
         private const string PendingImportSyncKey = "PMR.ModulePackageManager.PendingImportSync";
         private const string LocalOfficialGroupKey = "category:local:official";
         private const string LocalUserGroupKey = "category:local:user";
@@ -26,6 +27,9 @@ namespace PMR.Editor
         private GUIStyle sectionTitleStyle;
         private GUIStyle chipStyle;
         private GUIStyle metricLabelStyle;
+        private GUIStyle cardStyle;
+        private GUIStyle actionStyle;
+        private GUIStyle filterStyle;
         private readonly Queue<PackageQueueOperation> packageQueue = new Queue<PackageQueueOperation>();
         private bool packageQueueRunning;
         private bool packageQueueRefreshPending;
@@ -64,6 +68,7 @@ namespace PMR.Editor
             bool pendingImportSync = SessionState.GetBool(PendingImportSyncKey, false);
             SyncCatalog(false, false);
             base.OnEnable();
+            minSize = new Vector2(780f, 480f);
             if (pendingImportSync)
             {
                 SessionState.SetBool(PendingImportSyncKey, false);
@@ -83,6 +88,100 @@ namespace PMR.Editor
         protected override bool ShowDeleteButton => false;
         protected override bool ShowDeleteForMultiSelection => false;
         protected override bool ShowDefaultContextItemsForMultiSelection => false;
+        protected override float MinimumLeftPaneWidth => 220f;
+        protected override float MinimumRightPaneWidth => 460f;
+        protected override float WindowHeaderHeight => 110f;
+
+        protected override void DrawWindowHeader(Rect rect)
+        {
+            EditorGUI.DrawRect(rect, GetWindowSurfaceColor());
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, rect.width, 3f), GetAccentColor());
+            Rect mark = new Rect(rect.x + 18f, rect.y + 18f, 46f, 40f);
+            EditorGUI.DrawRect(mark, GetAccentBadgeBackground());
+            GUI.Label(mark, "PMR", ChipStyle());
+            GUI.Label(new Rect(rect.x + 76f, rect.y + 14f, 320f, 26f),
+                PMR_Text.PackageManagerWindowTitle, HeaderTitleStyle());
+            GUI.Label(new Rect(rect.x + 76f, rect.y + 43f, rect.width - 390f, 20f),
+                "发现模块 · 管理安装 · 追踪依赖", HeaderSubTitleStyle());
+            if (GUI.Button(new Rect(rect.xMax - 260f, rect.y + 24f, 94f, 28f),
+                    PMR_Text.PackageManagerImport + "  ▾", ActionStyle()))
+                ShowImportMenu();
+            if (GUI.Button(new Rect(rect.xMax - 158f, rect.y + 24f, 62f, 28f),
+                    "更新", ActionStyle()))
+                UpdateSelectedPackages();
+            if (GUI.Button(new Rect(rect.xMax - 88f, rect.y + 24f, 70f, 28f),
+                    "更多  ▾", ActionStyle()))
+                ShowMaintenanceMenu();
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y + 74f, rect.width, 1f), GetBorderColor());
+            GUILayout.BeginArea(new Rect(rect.x + 18f, rect.y + 80f, rect.width - 36f, 26f));
+            DrawFilterBar();
+            GUILayout.EndArea();
+            EditorGUI.DrawRect(new Rect(rect.x, rect.yMax - 1f, rect.width, 1f), GetBorderColor());
+        }
+
+        private void ShowImportMenu()
+        {
+            var menu = new GenericMenu();
+            menu.AddItem(new GUIContent(PMR_Text.PackageManagerImportDisk), false, SelectAndImportFromDisk);
+            menu.AddItem(new GUIContent(PMR_Text.PackageManagerImportGit), false,
+                () => PMR_ModulePackageGitImportWindow.Open(ImportFromGit));
+            AddBundleMenuItems(menu, PMR_Text.PackageManagerImportBundle + "/");
+            menu.ShowAsContext();
+        }
+
+        private void ShowMaintenanceMenu()
+        {
+            var menu = new GenericMenu();
+            menu.AddItem(new GUIContent(PMR_Text.PackageManagerCheckUpdates), false,
+                () => CheckForUpdates(GetSelectedPackageItems(SelectedNodes)));
+            if (string.IsNullOrWhiteSpace(PMR_Framework.GitUrl))
+                menu.AddDisabledItem(new GUIContent(PMR_Text.PackageManagerUpdateFramework));
+            else
+                menu.AddItem(new GUIContent(PMR_Text.PackageManagerUpdateFramework), false, UpdateFramework);
+            menu.ShowAsContext();
+        }
+
+        private void UpdateSelectedPackages()
+        {
+            if (packageQueueRunning) return;
+            var items = new List<PMR_ModulePackageInfo>();
+            foreach (PMR_SearchTreeNode<PMR_ModulePackageInfo> node in SelectedNodes)
+                CollectUpdatePackages(node, items);
+            if (items.Count == 0)
+            {
+                operationStatus = "请先选择需要更新的模块或分类（模块需配置 Git 地址）。";
+                EditorUtility.DisplayDialog("更新模块", operationStatus, "确定");
+                return;
+            }
+
+            string message = "将重新克隆以下模块并覆盖本地文件，本地修改会丢失：\n\n" +
+                             string.Join(Environment.NewLine, GetPackageLabels(items).ToArray());
+            if (!EditorUtility.DisplayDialog("更新模块", message, "克隆并覆盖", PMR_Text.PackageManagerCancel))
+                return;
+            var urls = new HashSet<string>(StringComparer.Ordinal);
+            foreach (PMR_ModulePackageInfo item in items)
+            {
+                string url = GetCloneGitUrl(item);
+                if (!urls.Add(url)) continue;
+                PackageQueueOperation operation = PackageQueueOperation.Clone(url, item);
+                operation.ForceOverwrite = true;
+                packageQueue.Enqueue(operation);
+            }
+            StartPackageQueue();
+        }
+
+        private static void CollectUpdatePackages(PMR_SearchTreeNode<PMR_ModulePackageInfo> node,
+            List<PMR_ModulePackageInfo> items)
+        {
+            if (node == null) return;
+            if (node.IsGroup)
+            {
+                foreach (PMR_SearchTreeNode<PMR_ModulePackageInfo> child in node.Children)
+                    CollectUpdatePackages(child, items);
+            }
+            else if (CanQuickClone(node.Value) && !items.Contains(node.Value))
+                items.Add(node.Value);
+        }
 
         protected override bool CanDeleteItem(PMR_ModulePackageInfo item)
         {
@@ -282,28 +381,6 @@ namespace PMR.Editor
 
         protected override void DrawDetailsToolbar(PMR_SearchTreeNode<PMR_ModulePackageInfo> node)
         {
-            if (GUILayout.Button(PMR_Text.PackageManagerImportDisk, EditorStyles.toolbarButton, GUILayout.Width(72f)))
-                SelectAndImportFromDisk();
-
-            if (GUILayout.Button(PMR_Text.PackageManagerImportGit, EditorStyles.toolbarButton, GUILayout.Width(72f)))
-                PMR_ModulePackageGitImportWindow.Open(ImportFromGit);
-
-            if (GUILayout.Button(PMR_Text.PackageManagerImportBundle, EditorStyles.toolbarButton, GUILayout.Width(88f)))
-                ShowImportBundleMenu();
-
-            if (GUILayout.Button(PMR_Text.PackageManagerSync, EditorStyles.toolbarButton, GUILayout.Width(54f)))
-                SyncCatalog(true);
-
-            if (GUILayout.Button(PMR_Text.PackageManagerCheckUpdates, EditorStyles.toolbarButton, GUILayout.Width(72f)))
-                CheckForUpdates(GetSelectedPackageItems(SelectedNodes));
-
-            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(PMR_Framework.GitUrl)))
-            {
-                if (GUILayout.Button(PMR_Text.PackageManagerUpdateFramework, EditorStyles.toolbarButton,
-                        GUILayout.Width(72f)))
-                    UpdateFramework();
-            }
-
             // Dependency-aware install for the whole selection.
             List<PMR_ModulePackageInfo> selectedItems = GetSelectedPackageItems(SelectedNodes);
             if (selectedItems.Count > 0)
@@ -355,8 +432,9 @@ namespace PMR.Editor
                 CreateBadge(PMR_Text.PackageManagerStatusBlocked + " " + CountIssues(group),
                     CountIssues(group) > 0 ? GetWarningBadgeBackground() : GetNeutralBadgeBackground()));
 
-            EditorGUILayout.HelpBox(GetGroupHelp(group.Key), MessageType.Info);
-            DrawFilterBar();
+            BeginCard();
+            EditorGUILayout.LabelField(GetGroupHelp(group.Key), EditorStyles.wordWrappedLabel);
+            EndCard();
 
             if (!string.IsNullOrWhiteSpace(operationStatus))
                 EditorGUILayout.HelpBox(operationStatus, MessageType.Info);
@@ -365,7 +443,6 @@ namespace PMR.Editor
         /// <summary>Filter chips shared by every group view, so filtering is reachable from any selection.</summary>
         private void DrawFilterBar()
         {
-            DrawSection(PMR_Text.PackageManagerSectionOverview);
             EditorGUILayout.BeginHorizontal();
 
             DrawFilterButton(PackageFilter.All, PMR_Text.PackageManagerFilterAll);
@@ -374,18 +451,19 @@ namespace PMR.Editor
             DrawFilterButton(PackageFilter.Issues, PMR_Text.PackageManagerFilterIssues);
 
             GUILayout.FlexibleSpace();
+            GUILayout.Label(packageQueueRunning ? "正在处理模块…" : "选择模块查看详情", HeaderSubTitleStyle());
             EditorGUILayout.EndHorizontal();
         }
 
         private void DrawFilterButton(PackageFilter filter, string label)
         {
             bool active = packageFilter == filter;
-            var style = active ? EditorStyles.miniButtonMid : EditorStyles.miniButton;
+            GUIStyle style = FilterStyle();
             Color previous = GUI.backgroundColor;
             if (active)
                 GUI.backgroundColor = GetAccentBadgeBackground();
 
-            if (GUILayout.Button(label, style, GUILayout.Width(76f)) && !active)
+            if (GUILayout.Button(label, style, GUILayout.Width(92f), GUILayout.Height(25f)) && !active)
             {
                 packageFilter = filter;
                 ReloadTree();
@@ -443,13 +521,15 @@ namespace PMR.Editor
 
             DrawItemHeader(item);
             DrawOverviewSection(item);
-            DrawDependencySection(item);
+            DrawItemFooter(item);
             DrawPackageManagerInfo(item);
+            BeginCard();
+            DrawDependencySection(item);
+            EndCard();
 
             if (!string.IsNullOrWhiteSpace(operationStatus))
                 EditorGUILayout.HelpBox(operationStatus, MessageType.Info);
 
-            DrawItemFooter(item);
         }
 
         private void DrawItemHeader(PMR_ModulePackageInfo item)
@@ -479,6 +559,7 @@ namespace PMR.Editor
         /// <summary>Install state and identity at a glance, replacing the old explanatory HelpBox.</summary>
         private void DrawOverviewSection(PMR_ModulePackageInfo item)
         {
+            BeginCard();
             DrawSection(PMR_Text.PackageManagerSectionOverview);
 
             bool installed = PMR_ModuleDependencyResolver.IsInstalled(item);
@@ -487,10 +568,9 @@ namespace PMR.Editor
             BeginMetricGrid();
             DrawMetric(installed ? PMR_Text.PackageManagerFilterInstalled : PMR_Text.PackageManagerStatusUnavailable,
                 installed ? GetPositiveBadgeBackground() : GetNeutralBadgeBackground());
-            DrawMetric(PMR_Text.PackageManagerCategoryLocal,
-                installed ? GetAccentBadgeBackground() : GetNeutralBadgeBackground());
+            DrawMetric(GetCategoryLabel(item), GetCategoryBackground(item));
             DrawMetric(string.IsNullOrWhiteSpace(gitUrl)
-                    ? PMR_Text.PackageManagerGitEmptyWarning
+                    ? "无 Git 源"
                     : PMR_Text.PackageManagerGit,
                 string.IsNullOrWhiteSpace(gitUrl) ? GetWarningBadgeBackground() : GetMyBadgeBackground());
             EndMetricGrid();
@@ -510,13 +590,24 @@ namespace PMR.Editor
                 EditorGUILayout.EndHorizontal();
             }
 
+            string localDirectory = GetLocalDirectory(item);
+            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(localDirectory)))
+            {
+                if (GUILayout.Button(new GUIContent(RevealInExplorerLabel, localDirectory),
+                        ActionStyle(), GUILayout.Height(28f), GUILayout.ExpandWidth(false)))
+                    RevealLocalDirectory(item);
+            }
+
             if (!string.IsNullOrWhiteSpace(item.ConfigPath))
-                EditorGUILayout.LabelField(PMR_Text.ModuleConfigModifierConfigPath + "\uFF1A" + item.ConfigPath,
-                    EditorStyles.miniLabel);
+                EditorGUILayout.LabelField(new GUIContent(
+                    PMR_Text.ModuleConfigModifierConfigPath + "\uFF1A" + item.ConfigPath, item.ConfigPath),
+                    HeaderSubTitleStyle());
+            EndCard();
         }
 
         private void DrawItemFooter(PMR_ModulePackageInfo item)
         {
+            BeginCard();
             DrawSection(PMR_Text.PackageManagerSectionActions);
             EditorGUILayout.BeginHorizontal();
 
@@ -525,24 +616,25 @@ namespace PMR.Editor
 
             using (new EditorGUI.DisabledScope(installed || string.IsNullOrWhiteSpace(gitUrl)))
             {
-                if (GUILayout.Button(PMR_Text.PackageManagerQuickClone, GUILayout.Width(132f)))
+                if (GUILayout.Button(PMR_Text.PackageManagerQuickClone, ActionStyle(), GUILayout.Height(30f)))
                     InstallWithDependencies(new[] { item });
             }
 
             using (new EditorGUI.DisabledScope(!installed || string.IsNullOrWhiteSpace(gitUrl)))
             {
-                if (GUILayout.Button(PMR_Text.PackageManagerPullGit, GUILayout.Width(132f)))
+                if (GUILayout.Button(PMR_Text.PackageManagerPullGit, ActionStyle(), GUILayout.Height(30f)))
                     PullGit(item);
             }
 
             using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(gitUrl)))
             {
-                if (GUILayout.Button(PMR_Text.PackageManagerCheckUpdates, GUILayout.Width(132f)))
+                if (GUILayout.Button(PMR_Text.PackageManagerCheckUpdates, ActionStyle(), GUILayout.Height(30f)))
                     CheckForUpdates(new[] { item });
             }
 
             GUILayout.FlexibleSpace();
             EditorGUILayout.EndHorizontal();
+            EndCard();
         }
 
         /// <summary>Dependency zone: declared edges, their state, and the missing install closure.</summary>
@@ -779,6 +871,10 @@ namespace PMR.Editor
 
             menu.AddItem(new GUIContent(PMR_Text.PackageManagerCopyModuleId), false,
                 () => EditorGUIUtility.systemCopyBuffer = item.ModuleId);
+            if (!string.IsNullOrWhiteSpace(GetLocalDirectory(item)))
+                menu.AddItem(new GUIContent(RevealInExplorerLabel), false, () => RevealLocalDirectory(item));
+            else
+                menu.AddDisabledItem(new GUIContent(RevealInExplorerLabel));
             menu.AddItem(new GUIContent(PMR_Text.PackageManagerCopyConfigPath), false,
                 () => EditorGUIUtility.systemCopyBuffer = item.ConfigPath);
 
@@ -827,6 +923,7 @@ namespace PMR.Editor
             if (!hasText)
                 return;
 
+            BeginCard();
             DrawSection(PMR_Text.PackageManagerPackageInfo);
 
             if (!string.IsNullOrWhiteSpace(info.summary))
@@ -835,7 +932,8 @@ namespace PMR.Editor
             if (hasRegistryParagraphs)
                 DrawDescriptionParagraphs(registryParagraphs);
             else if (!string.IsNullOrWhiteSpace(info.description))
-                EditorGUILayout.HelpBox(info.description, MessageType.None);
+                EditorGUILayout.LabelField(info.description, EditorStyles.wordWrappedLabel);
+            EndCard();
         }
 
         private static void DrawDescriptionParagraphs(IReadOnlyList<string> paragraphs)
@@ -1073,9 +1171,8 @@ namespace PMR.Editor
             RunImport(overwrite => PMR_ModulePackageImporter.ImportFromGit(gitUrl, overwrite));
         }
 
-        private void ShowImportBundleMenu()
+        private void AddBundleMenuItems(GenericMenu menu, string prefix)
         {
-            var menu = new GenericMenu();
             List<PMR_ModuleBundleFile> files = PMR_ModuleBundleStore.LoadAll();
             for (int i = 0; i < files.Count; i++)
             {
@@ -1084,15 +1181,16 @@ namespace PMR.Editor
                     continue;
 
                 string path = file.AssetPath;
-                menu.AddItem(new GUIContent(PMR_ModuleBundleStore.GetPackageName(file)), false,
-                    () => ImportFromBundle(path));
+                string label = PMR_ModuleBundleStore.GetPackageName(file).Replace('/', '／');
+                menu.AddItem(new GUIContent(prefix + label), false,
+                    () => EditorApplication.delayCall += () => ImportFromBundle(path));
             }
 
             if (files.Count > 0)
-                menu.AddSeparator(string.Empty);
+                menu.AddSeparator(prefix);
 
-            menu.AddItem(new GUIContent(PMR_Text.PackageManagerImportBundleFromFile), false, SelectAndImportBundle);
-            menu.ShowAsContext();
+            menu.AddItem(new GUIContent(prefix + PMR_Text.PackageManagerImportBundleFromFile), false,
+                () => EditorApplication.delayCall += SelectAndImportBundle);
         }
 
         private void SelectAndImportBundle()
@@ -1112,7 +1210,27 @@ namespace PMR.Editor
 
         private void ImportFromBundle(string path)
         {
-            RunImport(overwrite => PMR_ModulePackageImporter.ImportFromBundle(path, overwrite));
+            if (packageQueueRunning) return;
+            if (!PMR_ModuleBundleStore.TryLoad(path, out PMR_ModuleBundleDocument document, out string error))
+            {
+                EditorUtility.DisplayDialog(PMR_Text.PackageManagerImportBundle, error, "确定");
+                return;
+            }
+            List<PMR_ModuleBundleModule> modules = PMR_ModuleBundleStore.GetImportableModules(document);
+            if (modules.Count == 0)
+            {
+                EditorUtility.DisplayDialog(PMR_Text.PackageManagerImportBundle,
+                    PMR_Text.PackageManagerImportBundleEmpty, "确定");
+                return;
+            }
+            var urls = new HashSet<string>(StringComparer.Ordinal);
+            foreach (PMR_ModuleBundleModule module in modules)
+            {
+                if (urls.Add(module.gitUrl))
+                    packageQueue.Enqueue(PackageQueueOperation.Clone(module.gitUrl, null));
+            }
+            operationStatus = "正在导入整合包：" + document.packageName;
+            StartPackageQueue();
         }
 
         private void QuickClone(PMR_ModulePackageInfo item)
@@ -1687,8 +1805,9 @@ namespace PMR.Editor
 
         private void ProcessQueuedClone(PackageQueueOperation operation)
         {
-            PMR_ModulePackageImportResult result = PMR_ModulePackageImporter.ImportFromGit(
-                operation.GitUrl, false);
+            PMR_ModulePackageImportResult result = operation.ForceOverwrite
+                ? PMR_ModulePackageImporter.RecloneFromGit(operation.GitUrl)
+                : PMR_ModulePackageImporter.ImportFromGit(operation.GitUrl, false);
             if (result.RequiresOverwrite)
             {
                 string conflicts = string.Join(Environment.NewLine, result.ConflictingWorkspacePaths.ToArray());
@@ -1708,11 +1827,14 @@ namespace PMR.Editor
                     : result.Error + Environment.NewLine + result.GitOutput;
                 operationStatus = PMR_Text.PackageManagerImportFailedPrefix + detail;
                 Debug.LogWarning(operationStatus);
+                EditorUtility.DisplayDialog(PMR_Text.PackageManagerImport,
+                    operation.GitUrl + Environment.NewLine + detail, "确定");
             }
             else
             {
                 packageQueueRefreshPending = true;
-                operationStatus = PMR_Text.PackageManagerQuickClone + ": " + operation.GitUrl;
+                operationStatus = (operation.ForceOverwrite ? "已覆盖更新" : PMR_Text.PackageManagerQuickClone) +
+                                  ": " + operation.GitUrl;
             }
 
             EditorApplication.delayCall += ProcessNextPackageQueueOperation;
@@ -1773,6 +1895,7 @@ namespace PMR.Editor
             public PackageQueueOperationKind Kind;
             public PMR_ModulePackageInfo Item;
             public string GitUrl;
+            public bool ForceOverwrite;
 
             public static PackageQueueOperation Delete(PMR_ModulePackageInfo item)
             {
@@ -1930,30 +2053,99 @@ namespace PMR.Editor
         {
             EditorGUILayout.Space(6f);
 
-            Rect rect = GUILayoutUtility.GetRect(0f, HeaderLineHeight, GUILayout.ExpandWidth(true));
-            Color background = EditorGUIUtility.isProSkin
-                ? new Color(0.17f, 0.18f, 0.19f, 1f)
-                : new Color(0.87f, 0.88f, 0.90f, 1f);
-            EditorGUI.DrawRect(rect, background);
-            EditorGUI.DrawRect(new Rect(rect.x, rect.y, 3f, rect.height), GetAccentBadgeBackground());
+            Rect rect = GUILayoutUtility.GetRect(0f, HeaderLineHeight + 6f, GUILayout.ExpandWidth(true));
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y + 6f, 3f, 12f), GetAccentColor());
             GUI.Label(new Rect(rect.x + HeaderPadding, rect.y + 1f, rect.width - HeaderPadding * 2f, rect.height - 2f),
                 title, SectionTitleStyle());
+            EditorGUI.DrawRect(new Rect(rect.x, rect.yMax - 1f, rect.width, 1f), GetBorderColor());
+            EditorGUILayout.Space(6f);
+        }
+
+        private void BeginCard()
+        {
+            if (cardStyle == null)
+            {
+                cardStyle = new GUIStyle(EditorStyles.helpBox)
+                {
+                    padding = new RectOffset(14, 14, 12, 12),
+                    margin = new RectOffset(0, 0, 6, 6)
+                };
+            }
+
+            EditorGUILayout.BeginVertical(cardStyle);
+        }
+
+        private void EndCard()
+        {
+            EditorGUILayout.EndVertical();
+            EditorGUILayout.Space(6f);
+        }
+
+        private GUIStyle ActionStyle()
+        {
+            if (actionStyle == null)
+            {
+                actionStyle = new GUIStyle(GUI.skin.button)
+                {
+                    fontSize = 11,
+                    alignment = TextAnchor.MiddleCenter,
+                    padding = new RectOffset(10, 10, 4, 4)
+                };
+            }
+
+            return actionStyle;
+        }
+
+        private GUIStyle FilterStyle()
+        {
+            if (filterStyle == null)
+            {
+                filterStyle = new GUIStyle(EditorStyles.miniButton)
+                {
+                    fontSize = 11,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+            }
+
+            return filterStyle;
+        }
+
+        private static Color GetWindowSurfaceColor()
+        {
+            return EditorGUIUtility.isProSkin
+                ? new Color(0.16f, 0.18f, 0.21f)
+                : new Color(0.94f, 0.96f, 0.98f);
+        }
+
+        private static Color GetAccentColor()
+        {
+            return EditorGUIUtility.isProSkin
+                ? new Color(0.32f, 0.70f, 0.90f)
+                : new Color(0.14f, 0.43f, 0.67f);
+        }
+
+        private static Color GetBorderColor()
+        {
+            return EditorGUIUtility.isProSkin
+                ? new Color(1f, 1f, 1f, 0.08f)
+                : new Color(0.12f, 0.20f, 0.28f, 0.12f);
         }
 
         private void DrawHeaderCard(string title, string subtitle, params Badge[] badges)
         {
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            GUILayout.Space(2f);
+            EditorGUILayout.Space(10f);
+            BeginCard();
 
             EditorGUILayout.LabelField(title ?? string.Empty, HeaderTitleStyle());
             if (!string.IsNullOrWhiteSpace(subtitle))
                 EditorGUILayout.LabelField(subtitle, HeaderSubTitleStyle());
 
+            EditorGUILayout.Space(8f);
             if (badges != null && badges.Length > 0)
                 DrawBadgeRow(badges);
 
-            GUILayout.Space(2f);
-            EditorGUILayout.EndVertical();
+            EndCard();
         }
 
         private void DrawBadgeRow(IReadOnlyList<Badge> badges)
@@ -1962,7 +2154,16 @@ namespace PMR.Editor
 
             EditorGUILayout.BeginHorizontal();
             for (int i = 0; i < badges.Count; i++)
+            {
+                if (i > 0 && i % 2 == 0)
+                {
+                    GUILayout.FlexibleSpace();
+                    EditorGUILayout.EndHorizontal();
+                    EditorGUILayout.Space(5f);
+                    EditorGUILayout.BeginHorizontal();
+                }
                 DrawBadge(badges[i]);
+            }
             GUILayout.FlexibleSpace();
             EditorGUILayout.EndHorizontal();
         }
@@ -1973,9 +2174,55 @@ namespace PMR.Editor
 
             GUIStyle style = ChipStyle();
             Vector2 size = style.CalcSize(new GUIContent(badge.Text));
-            Rect rect = GUILayoutUtility.GetRect(size.x + 16f, 18f, GUILayout.ExpandWidth(false));
+            Rect rect = GUILayoutUtility.GetRect(size.x + 8f, 22f, GUILayout.ExpandWidth(false));
             EditorGUI.DrawRect(rect, badge.Background);
             GUI.Label(rect, badge.Text, style);
+        }
+
+        private string GetLocalDirectory(PMR_ModulePackageInfo item)
+        {
+            string directory = GetExistingPackageDirectory(item);
+            if (!string.IsNullOrWhiteSpace(directory) || item == null)
+                return directory;
+
+            string key = PMR_ModuleDependencyResolver.GetPackageKey(item);
+            if (string.IsNullOrWhiteSpace(key))
+                return string.Empty;
+
+            foreach (PMR_ModulePackageInfo candidate in packageUniverse)
+            {
+                if (!string.Equals(key, PMR_ModuleDependencyResolver.GetPackageKey(candidate),
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                directory = GetExistingPackageDirectory(candidate);
+                if (!string.IsNullOrWhiteSpace(directory))
+                    return directory;
+            }
+
+            return string.Empty;
+        }
+
+        private static string GetExistingPackageDirectory(PMR_ModulePackageInfo item)
+        {
+            if (!PMR_ModuleDependencyResolver.IsInstalled(item))
+                return string.Empty;
+
+            string directory = PMR_ModulePackagePathUtility.ToAbsolutePath(item.WorkspacePath);
+            if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+                return directory;
+
+            string configPath = PMR_ModulePackagePathUtility.ToAbsolutePath(item.ConfigPath);
+            return !string.IsNullOrWhiteSpace(configPath) && File.Exists(configPath)
+                ? Path.GetDirectoryName(configPath)
+                : string.Empty;
+        }
+
+        private void RevealLocalDirectory(PMR_ModulePackageInfo item)
+        {
+            string directory = GetLocalDirectory(item);
+            if (!string.IsNullOrWhiteSpace(directory))
+                EditorUtility.RevealInFinder(directory);
         }
 
         private static void RevealConfig(PMR_ModulePackageInfo item)
@@ -2012,8 +2259,9 @@ namespace PMR.Editor
             {
                 headerTitleStyle = new GUIStyle(EditorStyles.boldLabel)
                 {
-                    fontSize = 12,
-                    fontStyle = FontStyle.Bold
+                    fontSize = 20,
+                    fontStyle = FontStyle.Bold,
+                    wordWrap = true
                 };
             }
 
@@ -2026,7 +2274,7 @@ namespace PMR.Editor
             {
                 headerSubTitleStyle = new GUIStyle(EditorStyles.miniLabel)
                 {
-                    wordWrap = false
+                    wordWrap = true
                 };
             }
 

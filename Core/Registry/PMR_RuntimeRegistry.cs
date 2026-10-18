@@ -13,6 +13,8 @@ namespace PMR
     {
         public const int UseSerializedPriority = int.MinValue;
 
+        public static event Action Resetting;
+
         private static readonly Dictionary<Type, SystemRegistration> systems =
             new Dictionary<Type, SystemRegistration>();
         private static readonly List<SystemRegistration> systemOrder = new List<SystemRegistration>();
@@ -41,6 +43,7 @@ namespace PMR
             modelFactories.Clear();
             modelCopiers.Clear();
             flows.Clear();
+            Resetting?.Invoke();
         }
 
         public static void RegisterSystem<T>(

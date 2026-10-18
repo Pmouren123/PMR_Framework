@@ -98,10 +98,20 @@ namespace PMR
 
         public bool TryGetModel<T>(out T model) where T : class
         {
-            return TryGetModel(PMR_RegistrationScope.Global, string.Empty, out model);
+            return TryGetModel(out model, false);
+        }
+
+        public bool TryGetModel<T>(out T model, bool initializeIfNeeded) where T : class
+        {
+            return TryGetModel(PMR_RegistrationScope.Global, string.Empty, out model, initializeIfNeeded);
         }
 
         public bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model) where T : class
+        {
+            return TryGetModel(scope, sceneName, out model, false);
+        }
+
+        public bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model, bool initializeIfNeeded) where T : class
         {
             if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
             {
@@ -110,12 +120,12 @@ namespace PMR
             }
 
             var queryKey = new ModelLookupKey(typeof(T), scope, normalizedSceneName);
-            if (TryGetCached(queryKey, out model))
+            if (TryGetCached(queryKey, out model, initializeIfNeeded))
                 return true;
 
             if (modelsByContract.TryGetValue(queryKey, out ModelEntry exactEntry) && exactEntry.Instance is T exact)
             {
-                EnsureInitialized(exactEntry);
+                if (initializeIfNeeded) EnsureInitialized(exactEntry);
                 model = exact;
                 return true;
             }
@@ -127,7 +137,7 @@ namespace PMR
                 if (!(pair.Value.Instance is T typedModel))
                     continue;
 
-                EnsureInitialized(pair.Value);
+                if (initializeIfNeeded) EnsureInitialized(pair.Value);
                 subTypeCache[queryKey] = pair.Value;
                 model = typedModel;
                 return true;
@@ -139,17 +149,32 @@ namespace PMR
 
         public T GetModel<T>() where T : class
         {
-            return GetModel<T>(PMR_RegistrationScope.Global);
+            return GetModel<T>(false);
+        }
+
+        public T GetModel<T>(bool initializeIfNeeded) where T : class
+        {
+            return GetModel<T>(PMR_RegistrationScope.Global, initializeIfNeeded);
         }
 
         public T GetModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
-            if (TryGetModel(scope, sceneName, out T model))
+            return GetModel<T>(scope, sceneName, false);
+        }
+
+        public T GetModel<T>(PMR_RegistrationScope scope, string sceneName, bool initializeIfNeeded) where T : class
+        {
+            if (TryGetModel(scope, sceneName, out T model, initializeIfNeeded))
                 return model;
 
             Debug.LogWarning(
                 $"[PMR_ModelMgr] Model '{typeof(T).Name}' is not managed in {DescribeOwner(scope, sceneName)}.");
             return null;
+        }
+
+        public T GetModel<T>(PMR_RegistrationScope scope, bool initializeIfNeeded) where T : class
+        {
+            return GetModel<T>(scope, null, initializeIfNeeded);
         }
 
         public bool DestroyModel<T>() where T : class
@@ -253,14 +278,14 @@ namespace PMR
             return true;
         }
 
-        private bool TryGetCached<T>(ModelLookupKey key, out T model) where T : class
+        private bool TryGetCached<T>(ModelLookupKey key, out T model, bool initializeIfNeeded) where T : class
         {
             if (subTypeCache.TryGetValue(key, out ModelEntry cached) &&
                 entriesByInstance.ContainsKey(cached.Instance) &&
                 MatchesOwner(cached.Registration, key.Scope, key.SceneName) &&
                 cached.Instance is T typedModel)
             {
-                EnsureInitialized(cached);
+                if (initializeIfNeeded) EnsureInitialized(cached);
                 model = typedModel;
                 return true;
             }
