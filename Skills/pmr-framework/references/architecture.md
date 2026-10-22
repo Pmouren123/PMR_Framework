@@ -95,6 +95,7 @@ Important source files: `Base/Models/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, 
 - `BaseCommand` (with the `PMR_BaseCommand` naming alias) stores the owning `PMR_BaseSystem` and notifies `OnRegisterCommand`/`OnUnRegisterCommand`.
 - One concrete Command type maps to one instance per System. A Command tagged to a base System type is also created for derived System instances.
 - Lookups (`GetCommand`/`TryGetCommand`/`HasCommand`) and `ExecuteCommand<T>`/`UndoCommand<T>` query that System only. Exact type wins, then the first assignable match in registration order.
+- For an untagged Command that should be created on demand, the host System may call `RegisterCommand<T>()`; it reuses the existing instance or constructs and registers one missing instance. Directly executing `new T()` leaves the Command unmanaged and outside the System's ownership, lookup, callbacks, and disposal.
 - `DisposeSystem` unregisters remaining Commands after `OnDisposeSystem`.
 - Commands stay off the Framework managers. There is no `MainFrameWork.CreateCommand`.
 

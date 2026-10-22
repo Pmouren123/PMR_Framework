@@ -67,6 +67,8 @@ Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
 
 ## Add a Command
 
+Use the System/Command split for business code: keep entry points and orchestration on the host System, keep one operation per Command, and keep persistent state on a Model. Do not move workflow logic into Models or unrelated MonoBehaviours.
+
 Tag a `BaseCommand` subclass with `[RegisterCommand(typeof(HostSystem))]`. Keep a public parameterless constructor. The host System `new`s the Command when that System instance is generated:
 
 ```csharp
@@ -103,6 +105,29 @@ public void GrantCoins()
 ```
 
 `OnInitSystem` and later can call `GetCommand`/`ExecuteCommand`. System disposal unregisters remaining Commands.
+
+For an intentionally untagged Command, use `RegisterCommand<T>()` as the lazy registration path. It reuses the existing instance and only constructs and registers one when missing:
+
+```csharp
+private AddCoinsCommand GetOrCreateAddCoinsCommand()
+{
+    return RegisterCommand<AddCoinsCommand>();
+}
+
+public void GrantCoins()
+{
+    GetOrCreateAddCoinsCommand()?.Execute();
+}
+
+public void UndoGrantCoins()
+{
+    GetOrCreateAddCoinsCommand()?.Undo();
+}
+```
+
+Do not execute a raw `new AddCoinsCommand()` when the Command should belong to the System. An unmanaged instance has no `Owner`, is absent from `Commands`/`GetCommand`, does not receive registration callbacks, and is not cleaned up with the System. `RegisterCommand<T>()` requires a concrete `BaseCommand` with a public parameterless constructor. Tagged Commands are still created automatically by the registry and normally should not be registered again.
+
+While playing, `PMR_Framework/Debug/System Panel` shows runtime Systems on the left and each host System's registered Commands on the right. The divider is a single draggable line that changes the left column width. The Command row provides Script, Execute, and Undo buttons; the panel only invokes commands already registered on a live System. Scope filtering is limited to All, Global, and Scene.
 
 ## Add a Mailbox
 

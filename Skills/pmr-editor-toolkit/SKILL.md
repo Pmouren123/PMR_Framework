@@ -13,6 +13,8 @@ Use the reusable APIs under `pmr_-framework/Editor/Toolkit` instead of rebuildin
 - Derive from `PMR_SearchTreeEditorWindow<T>` for searchable left navigation with a resizable right editor.
 - Use `PMR_SearchTreeNode<T>.Group` and `.Item` to describe the tree. A flat list is a sequence of root item nodes.
 - Override `WindowHeaderHeight` and `DrawWindowHeader` for a full-width tab bar or similar header above the split panes.
+- For event diagnostics, use `Editor/PMR_EventRegister.cs` as the reference consumer: group the left tree by EventCenter or declaring script, assign the matching `MonoScript` icon to group nodes, and render the selected concrete event in the right detail pane.
+- Runtime event test controls must be selected from the reflected generic argument type. Use typed controls for supported primitives, vectors, colors, and enums; do not accept an arbitrary string and call `Convert.ChangeType` for every event type. Unsupported custom types must remain non-invokable until a type-specific control is added.
 
 Read [references/api.md](references/api.md) for signatures, examples, and extension hooks.
 
