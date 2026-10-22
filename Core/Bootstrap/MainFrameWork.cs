@@ -21,7 +21,8 @@ namespace PMR
 
         protected override void Awake()
         {
-            if (PMR_Framework.TryGetExistingInstance(out PMR_Framework existing) && existing != this)
+            if (PMR_Framework.TryGetExistingInstance(out PMR_Framework existingFramework) &&
+                existingFramework != this)
             {
                 Destroy(gameObject);
                 return;

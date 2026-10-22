@@ -7,17 +7,17 @@ namespace PMR
 {
     public class PMR_SystemMgr : System.IDisposable
     {
-        private readonly List<ISystem> systems = new List<ISystem>(16);
-        private readonly Dictionary<ISystem, PMR_SystemRegistrationInfo> registrations =
+        private readonly List<ISystem> registeredSystems = new List<ISystem>(16);
+        private readonly Dictionary<ISystem, PMR_SystemRegistrationInfo> registrationsBySystem =
             new Dictionary<ISystem, PMR_SystemRegistrationInfo>();
-        private readonly Dictionary<SystemLookupKey, ISystem> subTypeCache =
+        private readonly Dictionary<SystemLookupKey, ISystem> lookupCache =
             new Dictionary<SystemLookupKey, ISystem>();
 
         private bool isListening;
         private bool eventsEnabled;
 
-        public IReadOnlyList<ISystem> Systems => systems;
-        public int Count => systems.Count;
+        public IReadOnlyList<ISystem> Systems => registeredSystems;
+        public int Count => registeredSystems.Count;
 
         public bool IsAsyncInitializing { get; private set; }
         public float AsyncInitProgress { get; private set; }
@@ -29,7 +29,7 @@ namespace PMR
             if (enableEvents)
             {
                 PMR_FrameworkEventCenter.RegisterSystem.Register(OnExternalRegister);
-                PMR_FrameworkEventCenter.UnregisterSystem.Register(OnExternalUnRegister);
+                PMR_FrameworkEventCenter.UnregisterSystem.Register(OnExternalUnregister);
             }
 
             eventsEnabled = enableEvents;
@@ -41,17 +41,17 @@ namespace PMR
             if (isListening && eventsEnabled)
             {
                 PMR_FrameworkEventCenter.RegisterSystem.UnRegister(OnExternalRegister);
-                PMR_FrameworkEventCenter.UnregisterSystem.UnRegister(OnExternalUnRegister);
+                PMR_FrameworkEventCenter.UnregisterSystem.UnRegister(OnExternalUnregister);
             }
 
             isListening = false;
 
-            for (int i = systems.Count - 1; i >= 0; i--)
-                systems[i]?.DisposeSystem();
+            for (int i = registeredSystems.Count - 1; i >= 0; i--)
+                registeredSystems[i]?.DisposeSystem();
 
-            systems.Clear();
-            registrations.Clear();
-            subTypeCache.Clear();
+            registeredSystems.Clear();
+            registrationsBySystem.Clear();
+            lookupCache.Clear();
         }
 
         public void RegisterSystem(ISystem system)
@@ -64,34 +64,34 @@ namespace PMR
             if (system == null) return;
 
             var registration = new PMR_SystemRegistrationInfo(scope, NormalizeSceneName(scope, sceneName));
-            registrations[system] = registration;
+            registrationsBySystem[system] = registration;
 
-            if (!systems.Contains(system))
+            if (!registeredSystems.Contains(system))
             {
-                int insertIndex = BinarySearchInsertIndex(system.Priority);
-                systems.Insert(insertIndex, system);
+                int insertIndex = FindInsertIndex(system.Priority);
+                registeredSystems.Insert(insertIndex, system);
             }
 
-            InvalidateCache();
+            ClearLookupCache();
         }
 
         public void UnRegisterSystem(ISystem system)
         {
             if (system == null) return;
 
-            if (systems.Remove(system))
+            if (registeredSystems.Remove(system))
                 system.DisposeSystem();
 
-            registrations.Remove(system);
-            InvalidateCache();
+            registrationsBySystem.Remove(system);
+            ClearLookupCache();
         }
 
         public void UnRegisterSceneSystems(string sceneName, bool notifySceneRuntimeDestroying = true)
         {
             var targets = new List<ISystem>();
-            for (int i = systems.Count - 1; i >= 0; i--)
+            for (int i = registeredSystems.Count - 1; i >= 0; i--)
             {
-                ISystem system = systems[i];
+                ISystem system = registeredSystems[i];
                 PMR_SystemRegistrationInfo registration = GetRegistration(system);
                 if (registration.Scope == PMR_RegistrationScope.Scene &&
                     (string.IsNullOrEmpty(sceneName) || registration.SceneName == sceneName))
@@ -110,14 +110,14 @@ namespace PMR
 
         public PMR_SystemRegistrationInfo GetRegistration(ISystem system)
         {
-            if (system != null && registrations.TryGetValue(system, out PMR_SystemRegistrationInfo info))
+            if (system != null && registrationsBySystem.TryGetValue(system, out PMR_SystemRegistrationInfo info))
                 return info;
             return new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
         }
 
         public bool IsRegistered(ISystem system)
         {
-            return system != null && registrations.ContainsKey(system);
+            return system != null && registrationsBySystem.ContainsKey(system);
         }
 
         public List<ISystem> GetSystems(PMR_RegistrationScope scope, string sceneName = null)
@@ -125,15 +125,15 @@ namespace PMR
             var result = new List<ISystem>();
             string normalizedSceneName = NormalizeSceneName(scope, sceneName);
 
-            for (int i = 0; i < systems.Count; i++)
+            for (int i = 0; i < registeredSystems.Count; i++)
             {
-                PMR_SystemRegistrationInfo registration = GetRegistration(systems[i]);
+                PMR_SystemRegistrationInfo registration = GetRegistration(registeredSystems[i]);
                 if (registration.Scope != scope) continue;
                 if (scope == PMR_RegistrationScope.Scene &&
                     !string.IsNullOrEmpty(normalizedSceneName) &&
                     registration.SceneName != normalizedSceneName) continue;
 
-                result.Add(systems[i]);
+                result.Add(registeredSystems[i]);
             }
 
             return result;
@@ -160,25 +160,25 @@ namespace PMR
             System.Type queryType = typeof(T);
             var key = new SystemLookupKey(queryType, scope, NormalizeSceneName(scope, sceneName));
 
-            if (subTypeCache.TryGetValue(key, out ISystem cached))
+            if (lookupCache.TryGetValue(key, out ISystem cached))
             {
                 if (cached is T typed && IsRegisteredInScope(cached, key.Scope, key.SceneName))
                 {
-                    if (initializeIfNeeded) EnsureInitialized(typed);
+                    if (initializeIfNeeded) EnsureSystemInitialized(typed);
                     system = typed;
                     return true;
                 }
 
-                subTypeCache.Remove(key);
+                lookupCache.Remove(key);
             }
 
-            for (int i = 0; i < systems.Count; i++)
+            for (int i = 0; i < registeredSystems.Count; i++)
             {
-                if (systems[i] is T target && IsRegisteredInScope(target, key.Scope, key.SceneName))
+                if (registeredSystems[i] is T target && IsRegisteredInScope(target, key.Scope, key.SceneName))
                 {
-                    if (initializeIfNeeded) EnsureInitialized(target);
+                    if (initializeIfNeeded) EnsureSystemInitialized(target);
                     system = target;
-                    subTypeCache[key] = target;
+                    lookupCache[key] = target;
                     return true;
                 }
             }
@@ -225,7 +225,7 @@ namespace PMR
             if (type == null) return false;
 
             var key = new SystemLookupKey(type, scope, NormalizeSceneName(scope, sceneName));
-            if (subTypeCache.TryGetValue(key, out ISystem cached) &&
+            if (lookupCache.TryGetValue(key, out ISystem cached) &&
                 cached != null &&
                 cached.GetType() == type &&
                 IsRegisteredInScope(cached, key.Scope, key.SceneName))
@@ -233,12 +233,12 @@ namespace PMR
                 return true;
             }
 
-            for (int i = 0; i < systems.Count; i++)
+            for (int i = 0; i < registeredSystems.Count; i++)
             {
-                if (systems[i] != null && systems[i].GetType() == type &&
-                    IsRegisteredInScope(systems[i], key.Scope, key.SceneName))
+                if (registeredSystems[i] != null && registeredSystems[i].GetType() == type &&
+                    IsRegisteredInScope(registeredSystems[i], key.Scope, key.SceneName))
                 {
-                    subTypeCache[key] = systems[i];
+                    lookupCache[key] = registeredSystems[i];
                     return true;
                 }
             }
@@ -254,16 +254,16 @@ namespace PMR
         public bool HasSystem<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class, ISystem
         {
             var key = new SystemLookupKey(typeof(T), scope, NormalizeSceneName(scope, sceneName));
-            if (subTypeCache.TryGetValue(key, out ISystem cached) &&
+            if (lookupCache.TryGetValue(key, out ISystem cached) &&
                 cached is T &&
                 IsRegisteredInScope(cached, key.Scope, key.SceneName))
                 return true;
 
-            for (int i = 0; i < systems.Count; i++)
+            for (int i = 0; i < registeredSystems.Count; i++)
             {
-                if (systems[i] is T target && IsRegisteredInScope(target, key.Scope, key.SceneName))
+                if (registeredSystems[i] is T target && IsRegisteredInScope(target, key.Scope, key.SceneName))
                 {
-                    subTypeCache[key] = target;
+                    lookupCache[key] = target;
                     return true;
                 }
             }
@@ -273,7 +273,7 @@ namespace PMR
 
         public List<ISystem> GetAllSystems()
         {
-            return new List<ISystem>(systems);
+            return new List<ISystem>(registeredSystems);
         }
 
         public IEnumerator AsyncInitSystems(MonoBehaviour host)
@@ -282,8 +282,8 @@ namespace PMR
             AsyncInitProgress = 0f;
 
             var asyncList = new List<IAsyncInitSystem>();
-            for (int i = 0; i < systems.Count; i++)
-                if (systems[i] is IAsyncInitSystem asyncSys) asyncList.Add(asyncSys);
+            for (int i = 0; i < registeredSystems.Count; i++)
+                if (registeredSystems[i] is IAsyncInitSystem asyncSystem) asyncList.Add(asyncSystem);
 
             if (asyncList.Count == 0)
             {
@@ -307,35 +307,35 @@ namespace PMR
 
         public void UpdateSystems()
         {
-            int count = systems.Count;
+            int count = registeredSystems.Count;
             for (int i = 0; i < count; i++)
-                if (systems[i] is IUpdateSystem updatable) updatable.OnSystemUpdate();
+                if (registeredSystems[i] is IUpdateSystem updatable) updatable.OnSystemUpdate();
         }
 
         public void LateUpdateSystems()
         {
-            int count = systems.Count;
+            int count = registeredSystems.Count;
             for (int i = 0; i < count; i++)
-                if (systems[i] is ILateUpdateSystem updatable) updatable.OnSystemLateUpdate();
+                if (registeredSystems[i] is ILateUpdateSystem updatable) updatable.OnSystemLateUpdate();
         }
 
         public void FixedUpdateSystems()
         {
-            int count = systems.Count;
+            int count = registeredSystems.Count;
             for (int i = 0; i < count; i++)
-                if (systems[i] is IFixedUpdateSystem updatable) updatable.OnSystemFixedUpdate();
+                if (registeredSystems[i] is IFixedUpdateSystem updatable) updatable.OnSystemFixedUpdate();
         }
 
         private bool IsRegisteredInScope(ISystem system, PMR_RegistrationScope scope, string sceneName)
         {
-            if (system == null || !registrations.TryGetValue(system, out PMR_SystemRegistrationInfo registration))
+            if (system == null || !registrationsBySystem.TryGetValue(system, out PMR_SystemRegistrationInfo registration))
                 return false;
             if (registration.Scope != scope) return false;
             return scope != PMR_RegistrationScope.Scene ||
                    (!string.IsNullOrEmpty(sceneName) && registration.SceneName == sceneName);
         }
 
-        private void EnsureInitialized<T>(T system) where T : class, ISystem
+        private void EnsureSystemInitialized<T>(T system) where T : class, ISystem
         {
             if (system == null || system.IsInitialized) return;
 
@@ -359,24 +359,24 @@ namespace PMR
             RegisterSystem(system, PMR_RegistrationScope.Global, string.Empty);
         }
 
-        private void OnExternalUnRegister(ISystem system)
+        private void OnExternalUnregister(ISystem system)
         {
             UnRegisterSystem(system);
         }
 
-        private void InvalidateCache()
+        private void ClearLookupCache()
         {
-            subTypeCache.Clear();
+            lookupCache.Clear();
         }
 
-        private int BinarySearchInsertIndex(int priority)
+        private int FindInsertIndex(int priority)
         {
             int lo = 0;
-            int hi = systems.Count;
+            int hi = registeredSystems.Count;
             while (lo < hi)
             {
                 int mid = (lo + hi) / 2;
-                if (systems[mid].Priority <= priority)
+                if (registeredSystems[mid].Priority <= priority)
                     lo = mid + 1;
                 else
                     hi = mid;

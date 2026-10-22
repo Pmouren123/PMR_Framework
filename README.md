@@ -315,6 +315,8 @@ Command API 位于 `PMR_Command` 命名空间：
 - 在 Command 类上加 `[RegisterCommand(typeof(所属System))]`。
 - System 生成时，框架会自动 `new` 出该 Command 并挂到这个 System 上。
 - 在所属 System 中调用 `ExecuteCommand<T>()` 执行，调用 `UndoCommand<T>()` 撤回。
+- 如果 Command 没有使用 `[RegisterCommand]`，不要在每次执行时直接 `new`。在所属 System 中调用 `RegisterCommand<T>()`：已有实例会复用，没有实例时才会 `new` 并注册到当前 System。
+- 推荐把按需创建写成“获取或注册”方法，再由执行和撤销共用。这样 Command 会设置正确的 `Owner`，执行注册回调，并在 System 销毁时统一注销。
 
 ```csharp
 using PMR;
@@ -343,14 +345,30 @@ public sealed class AddCoinsCommand : BaseCommand
 ```csharp
 public sealed class PlayerSystem : PMR_BaseSystem
 {
+    private AddCoinsCommand GetOrCreateAddCoinsCommand()
+    {
+        return RegisterCommand<AddCoinsCommand>();
+    }
+
     public void GrantCoins()
     {
-        ExecuteCommand<AddCoinsCommand>();
+        GetOrCreateAddCoinsCommand()?.Execute();
+    }
+
+    public void UndoGrantCoins()
+    {
+        GetOrCreateAddCoinsCommand()?.Undo();
     }
 }
 ```
 
 一个 System 对每种具体 Command 类型只持有一个实例。查找和执行都走持有该 Command 的 System。
+
+`RegisterCommand<T>()` 只适用于继承 `BaseCommand` 且具有公开无参构造函数的 Command。不要把 `new T()` 直接丢给 `Execute` 或 `Undo`：未注册的临时实例不属于 System，不会出现在 Command 查询中，也不会触发注册回调或随 System 生命周期自动清理。已经使用 `[RegisterCommand]` 的 Command 通常会在 System 创建或初始化时自动注册，无需再次调用 `RegisterCommand<T>()`。
+
+### System Debug Panel
+
+通过菜单 `PMR_Framework/Debug/System Panel` 打开 System 调试面板。运行时面板分为两栏：左栏显示当前 Play Mode 中已经注册的 System，右栏按所属 System 显示已经注册的 Command。顶部的搜索和 Global / Scene / Enabled 筛选会同时作用于两栏。Command 面板只显示运行时已经挂载到 System 的实例；未注册的 Command 不会出现在这里。
 
 ### 信箱
 

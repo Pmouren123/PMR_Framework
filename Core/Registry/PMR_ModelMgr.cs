@@ -11,15 +11,15 @@ namespace PMR
     /// </summary>
     internal sealed class PMR_ModelMgr : IDisposable
     {
-        private readonly Dictionary<ModelLookupKey, ModelEntry> modelsByContract =
+        private readonly Dictionary<ModelLookupKey, ModelEntry> entriesByContract =
             new Dictionary<ModelLookupKey, ModelEntry>();
         private readonly Dictionary<object, ModelEntry> entriesByInstance =
             new Dictionary<object, ModelEntry>(ReferenceComparer.Instance);
-        private readonly Dictionary<ModelLookupKey, ModelEntry> subTypeCache =
+        private readonly Dictionary<ModelLookupKey, ModelEntry> lookupCache =
             new Dictionary<ModelLookupKey, ModelEntry>();
         internal PMR_ModelMgr() { }
 
-        public int Count => modelsByContract.Count;
+        public int Count => entriesByContract.Count;
         public int UniqueCount => entriesByInstance.Count;
 
         public bool HasModel<T>() where T : class
@@ -29,17 +29,17 @@ namespace PMR
 
         public bool HasModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
-            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+            if (!TryNormalizeModelOwner(scope, sceneName, out string normalizedSceneName))
                 return false;
 
             var key = new ModelLookupKey(typeof(T), scope, normalizedSceneName);
-            if (modelsByContract.TryGetValue(key, out ModelEntry exactEntry) &&
+            if (entriesByContract.TryGetValue(key, out ModelEntry exactEntry) &&
                 exactEntry.Instance is T)
                 return true;
 
-            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in entriesByContract)
             {
-                if (MatchesOwner(pair.Value.Registration, scope, normalizedSceneName) &&
+                if (MatchesModelOwner(pair.Value.Registration, scope, normalizedSceneName) &&
                     pair.Value.Instance is T)
                     return true;
             }
@@ -55,13 +55,13 @@ namespace PMR
         public T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null)
             where T : PMR_BaseModel, new()
         {
-            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+            if (!TryNormalizeModelOwner(scope, sceneName, out string normalizedSceneName))
             {
                 WarnMissingSceneName<T>("create");
                 return null;
             }
 
-            if (TryFindEntry<T>(scope, normalizedSceneName, out _))
+            if (TryFindModelEntry<T>(scope, normalizedSceneName, out _))
             {
                 Debug.LogError(
                     $"[PMR_ModelMgr] Model '{typeof(T).Name}' already exists in {DescribeOwner(scope, normalizedSceneName)}. " +
@@ -84,8 +84,8 @@ namespace PMR
         public bool TryCreateModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
             where T : PMR_BaseModel, new()
         {
-            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName) ||
-                TryFindEntry<T>(scope, normalizedSceneName, out _))
+            if (!TryNormalizeModelOwner(scope, sceneName, out string normalizedSceneName) ||
+                TryFindModelEntry<T>(scope, normalizedSceneName, out _))
             {
                 model = null;
                 return false;
@@ -113,7 +113,7 @@ namespace PMR
 
         public bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model, bool initializeIfNeeded) where T : class
         {
-            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+            if (!TryNormalizeModelOwner(scope, sceneName, out string normalizedSceneName))
             {
                 model = null;
                 return false;
@@ -123,22 +123,22 @@ namespace PMR
             if (TryGetCached(queryKey, out model, initializeIfNeeded))
                 return true;
 
-            if (modelsByContract.TryGetValue(queryKey, out ModelEntry exactEntry) && exactEntry.Instance is T exact)
+            if (entriesByContract.TryGetValue(queryKey, out ModelEntry exactEntry) && exactEntry.Instance is T exact)
             {
-                if (initializeIfNeeded) EnsureInitialized(exactEntry);
+                if (initializeIfNeeded) EnsureModelInitialized(exactEntry);
                 model = exact;
                 return true;
             }
 
-            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in entriesByContract)
             {
-                if (!MatchesOwner(pair.Value.Registration, scope, normalizedSceneName))
+                if (!MatchesModelOwner(pair.Value.Registration, scope, normalizedSceneName))
                     continue;
                 if (!(pair.Value.Instance is T typedModel))
                     continue;
 
-                if (initializeIfNeeded) EnsureInitialized(pair.Value);
-                subTypeCache[queryKey] = pair.Value;
+                if (initializeIfNeeded) EnsureModelInitialized(pair.Value);
+                lookupCache[queryKey] = pair.Value;
                 model = typedModel;
                 return true;
             }
@@ -184,13 +184,13 @@ namespace PMR
 
         public bool DestroyModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
         {
-            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+            if (!TryNormalizeModelOwner(scope, sceneName, out string normalizedSceneName))
                 return false;
 
-            if (!TryFindEntry<T>(scope, normalizedSceneName, out ModelEntry entry))
+            if (!TryFindModelEntry<T>(scope, normalizedSceneName, out ModelEntry entry))
                 return false;
 
-            DestroyEntry(entry);
+            DestroyModelEntry(entry);
             return true;
         }
 
@@ -213,19 +213,19 @@ namespace PMR
                 targets.Add(entry);
             }
 
-            foreach (ModelEntry entry in targets)
-                DestroyEntry(entry);
+            foreach (ModelEntry modelEntry in targets)
+                DestroyModelEntry(modelEntry);
         }
 
         public void Clear()
         {
             var entries = new List<ModelEntry>(entriesByInstance.Values);
             for (int i = 0; i < entries.Count; i++)
-                DisposeEntry(entries[i]);
+                DisposeModelEntry(entries[i]);
 
-            modelsByContract.Clear();
+            entriesByContract.Clear();
             entriesByInstance.Clear();
-            subTypeCache.Clear();
+            lookupCache.Clear();
         }
 
         public void Dispose()
@@ -251,7 +251,7 @@ namespace PMR
 
                 var key = new ModelLookupKey(registration.ModelType, scope,
                     scope == PMR_RegistrationScope.Scene ? sceneName : string.Empty);
-                if (modelsByContract.ContainsKey(key))
+                if (entriesByContract.ContainsKey(key))
                     continue;
 
                 PMR_BaseModel model = registration.Factory();
@@ -259,8 +259,8 @@ namespace PMR
                     pending.Add(entriesByInstance[model]);
             }
 
-            foreach (ModelEntry entry in pending)
-                EnsureInitialized(entry);
+            foreach (ModelEntry modelEntry in pending)
+                EnsureModelInitialized(modelEntry);
         }
 
         internal bool RegisterModel(Type contractType, object model, PMR_RegistrationScope scope,
@@ -270,67 +270,67 @@ namespace PMR
                 throw new ArgumentNullException(nameof(contractType));
             if (model == null)
                 throw new ArgumentNullException(nameof(model));
-            if (!TryNormalizeOwner(scope, sceneName, out string normalizedSceneName))
+            if (!TryNormalizeModelOwner(scope, sceneName, out string normalizedSceneName))
                 return false;
 
             var key = new ModelLookupKey(contractType, scope, normalizedSceneName);
-            if (modelsByContract.TryGetValue(key, out ModelEntry current))
+            if (entriesByContract.TryGetValue(key, out ModelEntry current))
             {
                 if (ReferenceEquals(current.Instance, model))
                     return true;
-                DestroyEntry(current);
+                DestroyModelEntry(current);
             }
 
-            if (entriesByInstance.TryGetValue(model, out ModelEntry existingEntry))
+            if (entriesByInstance.TryGetValue(model, out ModelEntry existingModelEntry))
             {
-                if (!SameOwner(existingEntry.Registration, scope, normalizedSceneName))
+                if (!SameModelOwner(existingModelEntry.Registration, scope, normalizedSceneName))
                 {
                     Debug.LogWarning(
                         $"[PMR_ModelMgr] Model '{model.GetType().Name}' cannot be shared across Global and Scene owners.");
                     return false;
                 }
 
-                modelsByContract[key] = existingEntry;
-                subTypeCache.Clear();
+                entriesByContract[key] = existingModelEntry;
+                lookupCache.Clear();
                 return true;
             }
 
             var registration = new PMR_SystemRegistrationInfo(scope, normalizedSceneName);
             var entry = new ModelEntry(model, registration);
             entriesByInstance.Add(model, entry);
-            modelsByContract.Add(key, entry);
-            subTypeCache.Clear();
-            if (initializeIfNeeded) EnsureInitialized(entry);
+            entriesByContract.Add(key, entry);
+            lookupCache.Clear();
+            if (initializeIfNeeded) EnsureModelInitialized(entry);
             return true;
         }
 
         private bool TryGetCached<T>(ModelLookupKey key, out T model, bool initializeIfNeeded) where T : class
         {
-            if (subTypeCache.TryGetValue(key, out ModelEntry cached) &&
+            if (lookupCache.TryGetValue(key, out ModelEntry cached) &&
                 entriesByInstance.ContainsKey(cached.Instance) &&
-                MatchesOwner(cached.Registration, key.Scope, key.SceneName) &&
+                MatchesModelOwner(cached.Registration, key.Scope, key.SceneName) &&
                 cached.Instance is T typedModel)
             {
-                if (initializeIfNeeded) EnsureInitialized(cached);
+                if (initializeIfNeeded) EnsureModelInitialized(cached);
                 model = typedModel;
                 return true;
             }
 
-            subTypeCache.Remove(key);
+            lookupCache.Remove(key);
             model = null;
             return false;
         }
 
-        private bool TryFindEntry<T>(PMR_RegistrationScope scope, string sceneName, out ModelEntry entry)
+        private bool TryFindModelEntry<T>(PMR_RegistrationScope scope, string sceneName, out ModelEntry entry)
             where T : class
         {
             var key = new ModelLookupKey(typeof(T), scope, sceneName);
-            if (modelsByContract.TryGetValue(key, out entry))
+            if (entriesByContract.TryGetValue(key, out entry))
                 return true;
 
-            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in entriesByContract)
             {
-                if (!MatchesOwner(pair.Value.Registration, scope, sceneName))
+                if (!MatchesModelOwner(pair.Value.Registration, scope, sceneName))
                     continue;
                 if (pair.Value.Instance is T)
                 {
@@ -343,26 +343,26 @@ namespace PMR
             return false;
         }
 
-        private void DestroyEntry(ModelEntry entry)
+        private void DestroyModelEntry(ModelEntry entry)
         {
             if (entry == null)
                 return;
 
             var contracts = new List<ModelLookupKey>();
-            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in modelsByContract)
+            foreach (KeyValuePair<ModelLookupKey, ModelEntry> pair in entriesByContract)
                 if (ReferenceEquals(pair.Value, entry)) contracts.Add(pair.Key);
 
             for (int i = 0; i < contracts.Count; i++)
-                modelsByContract.Remove(contracts[i]);
+                entriesByContract.Remove(contracts[i]);
 
             entriesByInstance.Remove(entry.Instance);
-            subTypeCache.Clear();
-            DisposeEntry(entry);
+            lookupCache.Clear();
+            DisposeModelEntry(entry);
         }
 
-        private static void EnsureInitialized(ModelEntry entry)
+        private static void EnsureModelInitialized(ModelEntry entry)
         {
-            if (entry == null || entry.Initialized)
+            if (entry == null || entry.IsInitialized)
                 return;
 
             if (entry.Instance is PMR_BaseModel baseModel && baseModel.IsInitializing)
@@ -376,12 +376,12 @@ namespace PMR
 
             if (entry.Instance is IPMR_ModelLifecycle lifecycle)
                 lifecycle.InitModel();
-            entry.Initialized = true;
+            entry.IsInitialized = true;
         }
 
-        private static void DisposeEntry(ModelEntry entry)
+        private static void DisposeModelEntry(ModelEntry entry)
         {
-            if (entry == null || !entry.Initialized)
+            if (entry == null || !entry.IsInitialized)
                 return;
 
             if (entry.Instance is IPMR_ModelLifecycle lifecycle)
@@ -389,7 +389,7 @@ namespace PMR
             else if (entry.Instance is IDisposable disposable)
                 disposable.Dispose();
 
-            entry.Initialized = false;
+            entry.IsInitialized = false;
         }
 
         private static T CreateModelInstance<T>() where T : PMR_BaseModel, new()
@@ -400,7 +400,7 @@ namespace PMR
             return new T();
         }
 
-        private static bool TryNormalizeOwner(
+        private static bool TryNormalizeModelOwner(
             PMR_RegistrationScope scope,
             string sceneName,
             out string normalizedSceneName)
@@ -409,7 +409,7 @@ namespace PMR
             return scope != PMR_RegistrationScope.Scene || !string.IsNullOrEmpty(normalizedSceneName);
         }
 
-        private static bool MatchesOwner(
+        private static bool MatchesModelOwner(
             PMR_SystemRegistrationInfo registration,
             PMR_RegistrationScope scope,
             string sceneName)
@@ -418,12 +418,12 @@ namespace PMR
                    (scope != PMR_RegistrationScope.Scene || registration.SceneName == sceneName);
         }
 
-        private static bool SameOwner(
+        private static bool SameModelOwner(
             PMR_SystemRegistrationInfo registration,
             PMR_RegistrationScope scope,
             string sceneName)
         {
-            return MatchesOwner(registration, scope, sceneName);
+            return MatchesModelOwner(registration, scope, sceneName);
         }
 
         private static string DescribeOwner(PMR_RegistrationScope scope, string sceneName)
@@ -449,7 +449,7 @@ namespace PMR
 
             public object Instance { get; }
             public PMR_SystemRegistrationInfo Registration { get; }
-            public bool Initialized { get; set; }
+            public bool IsInitialized { get; set; }
         }
 
         private readonly struct ModelLookupKey : IEquatable<ModelLookupKey>

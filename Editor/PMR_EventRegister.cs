@@ -2,436 +2,163 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using PMR;
+using PMR.Editor;
 using UnityEditor;
 using UnityEngine;
 
-public class PMR_EventRegister : EditorWindow
+public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.EventFieldInfo>
 {
-    private GUIStyle _titleStyle;
-    private GUIStyle TitleStyle => _titleStyle ?? (_titleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true });
-
-    private Vector2 scrollPosition;
-    private readonly List<EventFieldInfo> eventInfos = new List<EventFieldInfo>();
-    private readonly HashSet<string> expandedEvents = new HashSet<string>();
-    private readonly Dictionary<Type, MonoScript> scriptCache = new Dictionary<Type, MonoScript>();
-
-    private string searchFilter = string.Empty;
-    private bool needsRefresh = true;
-    private int scopeFilter;
+    private readonly List<EventFieldInfo> events = new List<EventFieldInfo>();
+    private readonly Dictionary<Type, MonoScript> scripts = new Dictionary<Type, MonoScript>();
+    private bool refresh = true;
+    private int scope;
+    private readonly Dictionary<string, object> inputValues = new Dictionary<string, object>();
 
     [MenuItem("PMR_Framework/Debug/事件统计")]
-    public static void Open()
+    public static void Open() { GetWindow<PMR_EventRegister>("事件统计").Show(); }
+    protected override float MinimumLeftPaneWidth => 220f;
+    protected override float MinimumRightPaneWidth => 360f;
+    protected override bool ShowPingButton => false;
+    protected override bool ShowDeleteButton => false;
+    protected override float WindowHeaderHeight => 24f;
+
+    protected override void OnEnable()
     {
-        var window = GetWindow<PMR_EventRegister>("事件统计");
-        window.Refresh();
-        window.Show();
+        base.OnEnable(); EditorApplication.update += UpdateWindow; EditorApplication.playModeStateChanged += PlayModeChanged;
     }
-
-    private void OnEnable()
+    protected override void OnDisable()
     {
-        Refresh();
-        EditorApplication.update += OnEditorUpdate;
-        EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+        EditorApplication.update -= UpdateWindow; EditorApplication.playModeStateChanged -= PlayModeChanged; base.OnDisable();
     }
+    private void UpdateWindow() { if (Application.isPlaying) Repaint(); }
+    private void PlayModeChanged(PlayModeStateChange state) { if (state == PlayModeStateChange.ExitingPlayMode) ClearEvents(); refresh = true; ReloadTree(); }
 
-    private void OnDisable()
+    protected override void DrawWindowHeader(Rect rect)
     {
-        EditorApplication.update -= OnEditorUpdate;
-        EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
-    }
-
-    private void OnEditorUpdate()
-    {
-        if (Application.isPlaying)
-            Repaint();
-    }
-
-    private void OnPlayModeStateChanged(PlayModeStateChange state)
-    {
-        if (state == PlayModeStateChange.ExitingPlayMode)
-        {
-            AllEventsClear();
-            needsRefresh = true;
-            Repaint();
-        }
-    }
-
-    private void OnGUI()
-    {
-        DrawToolbar();
-
-        if (needsRefresh)
-        {
-            needsRefresh = false;
-            Refresh();
-        }
-
-        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
-
-        var groups = new Dictionary<string, List<EventFieldInfo>>();
-        for (int i = 0; i < eventInfos.Count; i++)
-        {
-            EventFieldInfo info = eventInfos[i];
-            string centerName = info.DeclaringTypeName;
-
-            if (!PMR_DebugPanelUtility.ContainsIgnoreCase(centerName, searchFilter) &&
-                !PMR_DebugPanelUtility.ContainsIgnoreCase(info.FieldName, searchFilter))
-            {
-                continue;
-            }
-
-            if (!groups.ContainsKey(centerName))
-                groups[centerName] = new List<EventFieldInfo>();
-
-            groups[centerName].Add(info);
-        }
-
-        List<string> centerNames = new List<string>(groups.Keys);
-        centerNames.Sort(StringComparer.Ordinal);
-
-        if (groups.Count == 0)
-        {
-            EditorGUILayout.HelpBox(
-                string.IsNullOrWhiteSpace(searchFilter)
-                    ? "No PMR_Event / PMR_Event<T> fields found."
-                    : "No matching events.",
-                MessageType.Info);
-        }
-
-        for (int i = 0; i < centerNames.Count; i++)
-            DrawEventCenterGroup(centerNames[i], groups[centerNames[i]]);
-
-        EditorGUILayout.EndScrollView();
-    }
-
-    private void DrawToolbar()
-    {
-        EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-
-        if (PMR_DebugPanelUtility.DrawSearchField(ref searchFilter))
-            Repaint();
-
+        GUILayout.BeginArea(rect, EditorStyles.toolbar); EditorGUILayout.BeginHorizontal();
+        GUILayout.Label("事件统计", EditorStyles.boldLabel, GUILayout.Width(70));
+        int nextScope = GUILayout.Toolbar(scope, PMR_DebugPanelUtility.ScopeTabs, EditorStyles.toolbarButton, GUILayout.Width(180));
+        if (nextScope != scope) { scope = nextScope; ReloadTree(); }
         GUILayout.FlexibleSpace();
-
-        scopeFilter = GUILayout.Toolbar(scopeFilter, PMR_DebugPanelUtility.ScopeTabs, EditorStyles.toolbarButton, GUILayout.Width(180f));
-
         if (Application.isPlaying)
         {
-            string statsLabel = PMR_EventStats.Enabled ? "Disable Stats" : "Enable Stats";
-            if (GUILayout.Button(statsLabel, EditorStyles.toolbarButton, GUILayout.Width(90f)))
-                PMR_EventStats.Enabled = !PMR_EventStats.Enabled;
-
-            if (GUILayout.Button("Clear", EditorStyles.toolbarButton, GUILayout.Width(60f)))
-                AllEventsClear();
+            if (GUILayout.Button(PMR_EventStats.Enabled ? "Disable Stats" : "Enable Stats", EditorStyles.toolbarButton, GUILayout.Width(90))) PMR_EventStats.Enabled = !PMR_EventStats.Enabled;
+            if (GUILayout.Button("Clear", EditorStyles.toolbarButton, GUILayout.Width(60))) ClearEvents();
         }
-
-        if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(70f)))
-            Refresh();
-
-        EditorGUILayout.EndHorizontal();
+        if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(70))) { refresh = true; ReloadTree(); }
+        EditorGUILayout.EndHorizontal(); GUILayout.EndArea();
     }
 
-    private void DrawEventCenterGroup(string centerName, List<EventFieldInfo> infos)
+    protected override IEnumerable<PMR_SearchTreeNode<EventFieldInfo>> BuildTree()
     {
-        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+        if (refresh) { refresh = false; ScanEvents(); }
+        var groups = new Dictionary<string, PMR_SearchTreeNode<EventFieldInfo>>();
+        for (int i = 0; i < events.Count; i++)
+        {
+            EventFieldInfo e = events[i]; if (!MatchesScope(e)) continue;
+            PMR_SearchTreeNode<EventFieldInfo> group;
+            if (!groups.TryGetValue(e.DeclaringTypeName, out group))
+            {
+                group = PMR_SearchTreeNode<EventFieldInfo>.Group("center:" + e.DeclaringTypeName, e.DeclaringTypeName); group.SearchText = e.DeclaringTypeName; groups.Add(e.DeclaringTypeName, group);
+                group.Icon = GetScriptIcon(e.DeclaringType);
+            }
+            string label = (e.Generic ? "EvT " : "Ev ") + e.FieldName + (e.Generic ? " <" + e.GenericName + ">" : "");
+            var node = PMR_SearchTreeNode<EventFieldInfo>.Item("event:" + e.DeclaringTypeName + "." + e.FieldName, label, e);
+            node.SearchText = e.DeclaringTypeName + " " + e.FieldName + " " + e.GenericName; group.Add(node);
+        }
+        var names = new List<string>(groups.Keys); names.Sort(StringComparer.Ordinal);
+        for (int i = 0; i < names.Count; i++) yield return groups[names[i]];
+    }
 
+    protected override void DrawGroupEditor(PMR_SearchTreeNode<EventFieldInfo> group)
+    {
+        EditorGUILayout.LabelField(group.DisplayName, EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("EventCenter / 事件所在脚本", EditorStyles.miniLabel);
+        PMR_DebugPanelUtility.DrawScriptButton(FindType(group.DisplayName), scripts, "PMR Event Panel");
+        EditorGUILayout.LabelField(group.Children.Count + " events", EditorStyles.miniLabel);
+    }
+
+    protected override void DrawItemEditor(EventFieldInfo e)
+    {
+        if (e == null) return;
+        EditorGUILayout.LabelField(e.FieldName, EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("EventCenter", e.DeclaringTypeName);
         EditorGUILayout.BeginHorizontal();
-        EditorGUILayout.LabelField($"<color=#FF9800>{centerName}</color>", TitleStyle);
-        GUILayout.FlexibleSpace();
-        Type declaringType = infos.Count > 0 ? infos[0].DeclaringType : null;
-        PMR_DebugPanelUtility.DrawScriptButton(declaringType, scriptCache, "PMR Event Panel");
+        EditorGUILayout.LabelField("Type", e.Generic ? "PMR_Event<" + e.GenericName + ">" : "PMR_Event");
+        PMR_DebugPanelUtility.DrawScriptButton(e.DeclaringType, scripts, "PMR Event Panel"); EditorGUILayout.EndHorizontal();
+        EditorGUILayout.Space(6);
+        DrawInputTest(e);
+        EditorGUILayout.Space(6);
+        if (!Application.isPlaying || e.Instance == null) { EditorGUILayout.HelpBox("Event statistics are available while playing.", MessageType.Info); return; }
+        IReadOnlyList<PMR_EventSubscriberInfo> subs = Subscribers(e.Instance);
+        EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
+        EditorGUILayout.LabelField("Subscribers", Count(e.Instance, "SubscriberCount").ToString()); EditorGUILayout.LabelField("Invokes", Count(e.Instance, "InvokeCount").ToString());
         EditorGUILayout.EndHorizontal();
-
-        EditorGUI.indentLevel++;
-        for (int i = 0; i < infos.Count; i++)
-        {
-            EventFieldInfo info = infos[i];
-            IReadOnlyList<PMR_EventSubscriberInfo> subscribers = GetSubscribers(info.EventInstance);
-            int globalCount = 0;
-            int sceneCount = 0;
-            bool hasVisibleSubscriber = false;
-            var globalSubscribers = new List<PMR_EventSubscriberInfo>();
-            var sceneSubscribers = new Dictionary<string, List<PMR_EventSubscriberInfo>>(StringComparer.Ordinal);
-
-            for (int subscriberIndex = 0; subscriberIndex < subscribers.Count; subscriberIndex++)
-            {
-                PMR_EventSubscriberInfo subscriber = subscribers[subscriberIndex];
-                if (subscriber.Scope == PMR_RegistrationScope.Global)
-                {
-                    globalCount++;
-                    if (ShouldShowScope(PMR_RegistrationScope.Global))
-                    {
-                        globalSubscribers.Add(subscriber);
-                        hasVisibleSubscriber = true;
-                    }
-                }
-                else
-                {
-                    sceneCount++;
-                    if (!ShouldShowScope(PMR_RegistrationScope.Scene))
-                        continue;
-
-                    string sceneName = string.IsNullOrWhiteSpace(subscriber.SceneName)
-                        ? PMR_DebugPanelUtility.UnknownSceneName
-                        : subscriber.SceneName;
-
-                    if (!sceneSubscribers.TryGetValue(sceneName, out List<PMR_EventSubscriberInfo> list))
-                    {
-                        list = new List<PMR_EventSubscriberInfo>();
-                        sceneSubscribers[sceneName] = list;
-                    }
-
-                    list.Add(subscriber);
-                    hasVisibleSubscriber = true;
-                }
-            }
-
-            if (scopeFilter == PMR_DebugPanelUtility.ScopeTabGlobal && globalCount == 0 ||
-                scopeFilter == PMR_DebugPanelUtility.ScopeTabScene && sceneCount == 0)
-                continue;
-
-            EditorGUILayout.BeginHorizontal();
-
-            string eventKey = info.DeclaringTypeName + "." + info.FieldName;
-            bool expanded = expandedEvents.Contains(eventKey);
-            bool nextExpanded = EditorGUILayout.Foldout(expanded, GetEventIcon(info) + " " + info.FieldName, true, EditorStyles.foldout);
-            if (nextExpanded != expanded)
-            {
-                if (nextExpanded) expandedEvents.Add(eventKey);
-                else expandedEvents.Remove(eventKey);
-            }
-
-            string typeLabel = info.IsGeneric ? $"<{info.GenericTypeName}>" : string.Empty;
-            EditorGUILayout.LabelField(typeLabel, EditorStyles.label, GUILayout.Width(80f));
-
-            if (Application.isPlaying && info.EventInstance != null)
-            {
-                object instance = info.EventInstance;
-                int subCount = GetSubscriberCount(instance);
-                int invokeCount = GetInvokeCount(instance);
-
-                EditorGUILayout.LabelField($"Subscribers: {subCount}", GUILayout.Width(110f));
-                EditorGUILayout.LabelField($"Invokes: {invokeCount}", GUILayout.Width(90f));
-                EditorGUILayout.LabelField($"Global: {globalCount}", GUILayout.Width(80f));
-                EditorGUILayout.LabelField($"Scene: {sceneCount}", GUILayout.Width(80f));
-            }
-            else
-            {
-                EditorGUILayout.LabelField("Cleared", EditorStyles.label);
-            }
-
-            EditorGUILayout.EndHorizontal();
-
-            if (nextExpanded)
-            {
-                EditorGUI.indentLevel++;
-
-                if (ShouldShowScope(PMR_RegistrationScope.Global))
-                    DrawSubscriberGroup("Global", globalSubscribers);
-
-                if (ShouldShowScope(PMR_RegistrationScope.Scene))
-                {
-                    List<string> sceneNames = new List<string>(sceneSubscribers.Keys);
-                    sceneNames.Sort(StringComparer.Ordinal);
-                    for (int sceneIndex = 0; sceneIndex < sceneNames.Count; sceneIndex++)
-                        DrawSubscriberGroup("Scene / " + sceneNames[sceneIndex], sceneSubscribers[sceneNames[sceneIndex]]);
-                }
-
-                if (!hasVisibleSubscriber)
-                    EditorGUILayout.LabelField(GetEmptySubscriberMessage(), EditorStyles.miniLabel);
-
-                EditorGUI.indentLevel--;
-            }
-        }
-        EditorGUI.indentLevel--;
-
-        EditorGUILayout.EndVertical();
-        EditorGUILayout.Space(4f);
+        for (int i = 0; i < subs.Count; i++) if (ShowScope(subs[i].Scope)) EditorGUILayout.LabelField(Describe(subs[i]), EditorStyles.miniLabel);
     }
 
-    private void DrawSubscriberGroup(string title, IReadOnlyList<PMR_EventSubscriberInfo> subscribers)
+    private void DrawInputTest(EventFieldInfo e)
     {
-        if (subscribers == null || subscribers.Count == 0)
+        EditorGUILayout.LabelField("输入测试", EditorStyles.boldLabel);
+        if (!Application.isPlaying || e.Instance == null) { EditorGUILayout.HelpBox("请进入 Play Mode 后测试事件。", MessageType.Info); return; }
+        if (!e.Generic)
+        {
+            if (GUILayout.Button("Invoke()", GUILayout.Height(24))) Invoke(e.Instance, null);
             return;
-
-        EditorGUILayout.LabelField($"{title} ({subscribers.Count})", EditorStyles.miniBoldLabel);
-        EditorGUI.indentLevel++;
-        for (int i = 0; i < subscribers.Count; i++)
-            EditorGUILayout.LabelField(DescribeSubscriber(subscribers[i]), EditorStyles.miniLabel);
-        EditorGUI.indentLevel--;
-    }
-
-    private bool ShouldShowScope(PMR_RegistrationScope scope)
-    {
-        return PMR_DebugPanelUtility.MatchesScopeTab(scopeFilter, scope == PMR_RegistrationScope.Scene, false);
-    }
-
-    private string GetEmptySubscriberMessage()
-    {
-        if (scopeFilter == PMR_DebugPanelUtility.ScopeTabGlobal)
-            return "No global subscribers.";
-
-        if (scopeFilter == PMR_DebugPanelUtility.ScopeTabScene)
-            return "No scene subscribers.";
-
-        return "No subscribers match the current filter.";
-    }
-
-    private static string DescribeSubscriber(PMR_EventSubscriberInfo subscriber)
-    {
-        string text = subscriber.MethodName;
-
-        string targetLabel = FormatTarget(subscriber.Target);
-        if (!string.IsNullOrEmpty(targetLabel))
-            text += " | Target: " + targetLabel;
-
-        string scopeLabel = PMR_DebugPanelUtility.GetScopeLabel(subscriber.Scope == PMR_RegistrationScope.Scene, subscriber.SceneName);
-        text += " | Scope: " + scopeLabel;
-
-        if (subscriber.RemainingInvocations > 0)
-            text += " | Remaining: " + subscriber.RemainingInvocations;
-
-        return text;
-    }
-
-    private static string FormatTarget(object target)
-    {
-        if (target == null)
-            return string.Empty;
-
-        if (target is UnityEngine.Object unityObject)
-            return unityObject.name;
-
-        return target.ToString();
-    }
-
-    private static string GetEventIcon(EventFieldInfo info)
-    {
-        return info.IsGeneric ? "EvT" : "Ev";
-    }
-
-    private void Refresh()
-    {
-        eventInfos.Clear();
-        scriptCache.Clear();
-
-        var assemblies = PMR_DebugPanelUtility.GetLoadedAssemblies();
-        for (int i = 0; i < assemblies.Count; i++)
-        {
-            var asm = assemblies[i];
-            if (PMR_DebugPanelUtility.IsSystemAssembly(asm))
-                continue;
-
-            Type[] types;
-            try
-            {
-                types = asm.GetTypes();
-            }
-            catch (ReflectionTypeLoadException)
-            {
-                continue;
-            }
-
-            for (int j = 0; j < types.Length; j++)
-                ScanTypeFields(types[j]);
         }
-
-        eventInfos.Sort((a, b) => string.Compare(a.DeclaringTypeName + a.FieldName, b.DeclaringTypeName + b.FieldName, StringComparison.Ordinal));
-    }
-
-    private void ScanTypeFields(Type type)
-    {
-        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-        var fields = type.GetFields(flags);
-
-        for (int i = 0; i < fields.Length; i++)
+        EditorGUILayout.LabelField("参数类型", e.GenericName, EditorStyles.miniLabel);
+        object value;
+        bool supported = DrawTypedInput(e, out value);
+        using (new EditorGUI.DisabledScope(!supported))
         {
-            var field = fields[i];
-            var fieldType = field.FieldType;
-
-            bool isPMREvent = false;
-            bool isGeneric = false;
-            string genericTypeName = string.Empty;
-            object fieldValue = null;
-
-            if (fieldType == typeof(PMR_Event))
-            {
-                isPMREvent = true;
-                if (field.IsStatic)
-                    fieldValue = field.GetValue(null);
-            }
-            else if (fieldType.IsGenericType && fieldType.GetGenericTypeDefinition() == typeof(PMR_Event<>))
-            {
-                isPMREvent = true;
-                isGeneric = true;
-                var genArgs = fieldType.GetGenericArguments();
-                if (genArgs.Length > 0)
-                    genericTypeName = genArgs[0].Name;
-
-                if (field.IsStatic)
-                    fieldValue = field.GetValue(null);
-            }
-
-            if (!isPMREvent)
-                continue;
-
-            eventInfos.Add(new EventFieldInfo
-            {
-                DeclaringTypeName = type.FullName ?? type.Name,
-                DeclaringType = type,
-                FieldName = field.Name,
-                IsGeneric = isGeneric,
-                GenericTypeName = genericTypeName,
-                EventInstance = fieldValue,
-            });
+            if (GUILayout.Button("Invoke(参数)", GUILayout.Height(24))) Invoke(e.Instance, value);
         }
+        if (!supported) EditorGUILayout.HelpBox("该事件参数类型没有可用的测试控件。", MessageType.Info);
     }
 
-    private static int GetSubscriberCount(object eventInstance)
+    private bool DrawTypedInput(EventFieldInfo e, out object value)
     {
-        if (eventInstance == null) return 0;
-        var prop = eventInstance.GetType().GetProperty("SubscriberCount", BindingFlags.Public | BindingFlags.Instance);
-        if (prop != null)
-            return (int)prop.GetValue(eventInstance);
-        return 0;
-    }
+        Type type = e.ArgumentType;
+        string key = e.DeclaringTypeName + "." + e.FieldName;
+        object current;
+        if (!inputValues.TryGetValue(key, out current) || current == null || current.GetType() != type)
+            current = type == typeof(string) ? "" : type.IsValueType ? Activator.CreateInstance(type) : null;
 
-    private static int GetInvokeCount(object eventInstance)
-    {
-        if (eventInstance == null) return 0;
-        var prop = eventInstance.GetType().GetProperty("InvokeCount", BindingFlags.Public | BindingFlags.Instance);
-        if (prop != null)
-            return (int)prop.GetValue(eventInstance);
-        return 0;
-    }
+        if (type == typeof(string)) current = EditorGUILayout.TextField("参数", (string)current);
+        else if (type == typeof(bool)) current = EditorGUILayout.Toggle("参数", (bool)current);
+        else if (type == typeof(int)) current = EditorGUILayout.IntField("参数", (int)current);
+        else if (type == typeof(long)) current = EditorGUILayout.LongField("参数", (long)current);
+        else if (type == typeof(float)) current = EditorGUILayout.FloatField("参数", (float)current);
+        else if (type == typeof(double)) current = EditorGUILayout.DoubleField("参数", (double)current);
+        else if (type == typeof(Vector2)) current = EditorGUILayout.Vector2Field("参数", (Vector2)current);
+        else if (type == typeof(Vector3)) current = EditorGUILayout.Vector3Field("参数", (Vector3)current);
+        else if (type == typeof(Color)) current = EditorGUILayout.ColorField("参数", (Color)current);
+        else if (type.IsEnum) current = EditorGUILayout.EnumPopup("参数", (Enum)current);
+        else { value = null; return false; }
 
-    private static IReadOnlyList<PMR_EventSubscriberInfo> GetSubscribers(object eventInstance)
-    {
-        if (eventInstance == null) return Array.Empty<PMR_EventSubscriberInfo>();
-        var method = eventInstance.GetType().GetMethod("GetSubscribers", BindingFlags.Public | BindingFlags.Instance);
-        return method?.Invoke(eventInstance, null) as IReadOnlyList<PMR_EventSubscriberInfo>
-               ?? Array.Empty<PMR_EventSubscriberInfo>();
+        inputValues[key] = current;
+        value = current;
+        return true;
     }
-
-    private void AllEventsClear()
+    private static void Invoke(object instance, object arg) { MethodInfo m = instance.GetType().GetMethod("Invoke"); if (m != null) m.Invoke(instance, arg == null ? null : new[] { arg }); }
+    private bool ShowScope(PMR_RegistrationScope s) { return PMR_DebugPanelUtility.MatchesScopeTab(scope, s == PMR_RegistrationScope.Scene, false); }
+    private bool MatchesScope(EventFieldInfo e) { if (scope == 0) return true; IReadOnlyList<PMR_EventSubscriberInfo> s = Subscribers(e.Instance); for (int i = 0; i < s.Count; i++) if (ShowScope(s[i].Scope)) return true; return false; }
+    private static string Describe(PMR_EventSubscriberInfo s) { string t = s.MethodName + " | Scope: " + PMR_DebugPanelUtility.GetScopeLabel(s.Scope == PMR_RegistrationScope.Scene, s.SceneName); if (s.Target != null) t += " | Target: " + s.Target; if (s.RemainingInvocations > 0) t += " | Remaining: " + s.RemainingInvocations; return t; }
+    private static int Count(object o, string p) { PropertyInfo x = o == null ? null : o.GetType().GetProperty(p); return x == null ? 0 : (int)x.GetValue(o); }
+    private static IReadOnlyList<PMR_EventSubscriberInfo> Subscribers(object o) { MethodInfo m = o == null ? null : o.GetType().GetMethod("GetSubscribers"); return m == null ? Array.Empty<PMR_EventSubscriberInfo>() : m.Invoke(o, null) as IReadOnlyList<PMR_EventSubscriberInfo> ?? Array.Empty<PMR_EventSubscriberInfo>(); }
+    private Type FindType(string name) { for (int i = 0; i < events.Count; i++) if (events[i].DeclaringTypeName == name) return events[i].DeclaringType; return null; }
+    private Texture2D GetScriptIcon(Type type)
     {
-        for (int i = 0; i < eventInfos.Count; i++)
+        if (type != null && PMR_DebugPanelUtility.TryLocateScript(type, scripts, out MonoScript script) && script != null)
         {
-            object instance = eventInfos[i].EventInstance;
-            if (instance == null) continue;
-
-            var method = instance.GetType().GetMethod("Clear", BindingFlags.Public | BindingFlags.Instance);
-            method?.Invoke(instance, null);
+            Texture2D icon = EditorGUIUtility.ObjectContent(script, typeof(MonoScript)).image as Texture2D;
+            if (icon != null) return icon;
         }
+        return EditorGUIUtility.FindTexture("cs Script Icon");
     }
+    private void ScanEvents() { events.Clear(); scripts.Clear(); IReadOnlyList<Assembly> asms = PMR_DebugPanelUtility.GetLoadedAssemblies(); for (int i = 0; i < asms.Count; i++) { if (PMR_DebugPanelUtility.IsSystemAssembly(asms[i])) continue; Type[] ts; try { ts = asms[i].GetTypes(); } catch (ReflectionTypeLoadException) { continue; } for (int j = 0; j < ts.Length; j++) ScanType(ts[j]); } }
+    private void ScanType(Type t) { if (t == null) return; FieldInfo[] fs = t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance); for (int i = 0; i < fs.Length; i++) { FieldInfo f = fs[i]; Type ft = f.FieldType; bool generic = ft.IsGenericType && ft.GetGenericTypeDefinition() == typeof(PMR_Event<>); if (ft != typeof(PMR_Event) && !generic) continue; events.Add(new EventFieldInfo { DeclaringTypeName = t.FullName ?? t.Name, DeclaringType = t, FieldName = f.Name, Generic = generic, GenericName = generic ? ft.GetGenericArguments()[0].Name : "", ArgumentType = generic ? ft.GetGenericArguments()[0] : null, Instance = f.IsStatic ? f.GetValue(null) : null }); } }
+    private void ClearEvents() { for (int i = 0; i < events.Count; i++) { object o = events[i].Instance; o?.GetType().GetMethod("Clear")?.Invoke(o, null); } }
 
-    private class EventFieldInfo
-    {
-        public string DeclaringTypeName;
-        public Type DeclaringType;
-        public string FieldName;
-        public bool IsGeneric;
-        public string GenericTypeName;
-        public object EventInstance;
-    }
+    public sealed class EventFieldInfo { public string DeclaringTypeName; public Type DeclaringType; public string FieldName; public bool Generic; public string GenericName; public Type ArgumentType; public object Instance; }
 }
