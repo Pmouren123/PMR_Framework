@@ -39,12 +39,20 @@ namespace PMR
     [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
     public sealed class RegisterCommandAttribute : Attribute
     {
-        public RegisterCommandAttribute(Type systemType)
+        public RegisterCommandAttribute(params Type[] systemTypes)
         {
-            SystemType = systemType;
+            SystemTypes = systemTypes ?? Array.Empty<Type>();
         }
 
-        public Type SystemType { get; }
+        /// <summary>
+        /// The host Systems for this Command. A separate Command instance is created for each host.
+        /// </summary>
+        public Type[] SystemTypes { get; }
+
+        /// <summary>
+        /// Backward-compatible access to the first host System.
+        /// </summary>
+        public Type SystemType => SystemTypes.Length > 0 ? SystemTypes[0] : null;
     }
 
     public enum PMR_ServiceLifetime

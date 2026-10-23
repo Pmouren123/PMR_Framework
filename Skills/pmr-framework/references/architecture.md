@@ -89,7 +89,7 @@ Important source files: `Base/Models/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, 
 
 ## Command Contract
 
-`BaseCommand` is a pure C# executable operation hosted by a `PMR_BaseSystem`. Tag a Command with `[RegisterCommand(typeof(HostSystem))]`. When that System instance is generated (framework factory, `CreateSystem`, or first register/init), the registry constructs the Command with its public parameterless constructor and hosts it on the System.
+`BaseCommand` is a pure C# executable operation hosted by a `PMR_BaseSystem`. Tag a Command with `[RegisterCommand(typeof(HostSystem))]`; the attribute also accepts multiple host types, for example `[RegisterCommand(typeof(FirstSystem), typeof(SecondSystem))]`. When each matching System instance is generated (framework factory, `CreateSystem`, or first register/init), the registry constructs a separate Command instance with its public parameterless constructor and hosts it on that System.
 
 - `ICommand` exposes `Execute` and `Undo`.
 - `BaseCommand` (with the `PMR_BaseCommand` naming alias) stores the owning `PMR_BaseSystem` and notifies `OnRegisterCommand`/`OnUnRegisterCommand`.

@@ -221,7 +221,7 @@ scene.DestroyModel<BattleModel>();
 
 ## Command
 
-Command 是纯 C# 操作，由一个 System 持有。使用 `[RegisterCommand]` 时，System 创建后框架会自动构造 Command：
+Command 是纯 C# 操作，由 System 持有。使用 `[RegisterCommand]` 时，System 创建后框架会自动构造 Command。一个 Command 也可以同时注册到多个 System：
 
 ```csharp
 using PMR_Command;
@@ -242,6 +242,15 @@ public sealed class AddCoinsCommand : BaseCommand
     }
 }
 ```
+
+多个 System 可以一次填写：
+
+```csharp
+[RegisterCommand(typeof(PlayerSystem), typeof(BattleSystem))]
+public sealed class AddCoinsCommand : BaseCommand { /* ... */ }
+```
+
+框架会为每个 System 实例分别创建并托管一个 Command 实例。
 
 在所属 System 中执行：
 

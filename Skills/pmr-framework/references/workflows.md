@@ -69,7 +69,7 @@ Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
 
 Use the System/Command split for business code: keep entry points and orchestration on the host System, keep one operation per Command, and keep persistent state on a Model. Do not move workflow logic into Models or unrelated MonoBehaviours.
 
-Tag a `BaseCommand` subclass with `[RegisterCommand(typeof(HostSystem))]`. Keep a public parameterless constructor. The host System `new`s the Command when that System instance is generated:
+Tag a `BaseCommand` subclass with `[RegisterCommand(typeof(HostSystem))]`. To bind the same Command type to multiple Systems, pass multiple types: `[RegisterCommand(typeof(CombatSystem), typeof(ReplaySystem))]`. Keep a public parameterless constructor. Each matching host System `new`s its own Command instance when that System instance is generated:
 
 ```csharp
 using PMR;

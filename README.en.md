@@ -65,7 +65,7 @@ With additive scenes, only the first `ScenesFramework` in each Unity Scene is ac
 
 Use a System for Unity lifecycle integration, a Model to remember data, a Command to encapsulate an operation, and an Event to notify others.
 
-`Command` binds to a System with `[RegisterCommand(typeof(HostSystem))]`. When that System is created, the framework `new`s the Command instance and the System hosts, looks up, and executes it. When the System is disposed or unregistered, remaining hosted Commands are unregistered automatically.
+`Command` binds to one or more Systems with `[RegisterCommand(typeof(HostSystem))]` or `[RegisterCommand(typeof(FirstSystem), typeof(SecondSystem))]`. When each System is created, the framework `new`s a separate Command instance for that System and hosts, looks up, and executes it. When the System is disposed or unregistered, remaining hosted Commands are unregistered automatically.
 
 ## 3. Complete Example: Player Coins
 

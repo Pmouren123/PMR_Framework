@@ -104,12 +104,6 @@ namespace PMR
         {
             if (attribute == null || !typeof(BaseCommand).IsAssignableFrom(type))
                 return;
-            if (attribute.SystemType == null || !typeof(PMR_BaseSystem).IsAssignableFrom(attribute.SystemType))
-            {
-                Debug.LogWarning(
-                    "[PMR] [RegisterCommand] requires a PMR_BaseSystem host type: " + type.FullName);
-                return;
-            }
             if (type.GetConstructor(Type.EmptyTypes) == null)
             {
                 Debug.LogWarning(
@@ -118,8 +112,26 @@ namespace PMR
             }
 
             Type commandType = type;
-            Type systemType = attribute.SystemType;
-            PMR_RuntimeRegistry.RegisterCommand(systemType, commandType, () => CreateCommand(commandType));
+            Type[] systemTypes = attribute.SystemTypes;
+            if (systemTypes == null || systemTypes.Length == 0)
+            {
+                Debug.LogWarning(
+                    "[PMR] [RegisterCommand] requires at least one PMR_BaseSystem host type: " + type.FullName);
+                return;
+            }
+
+            for (int i = 0; i < systemTypes.Length; i++)
+            {
+                Type systemType = systemTypes[i];
+                if (systemType == null || !typeof(PMR_BaseSystem).IsAssignableFrom(systemType))
+                {
+                    Debug.LogWarning(
+                        "[PMR] [RegisterCommand] requires PMR_BaseSystem host types: " + type.FullName);
+                    continue;
+                }
+
+                PMR_RuntimeRegistry.RegisterCommand(systemType, commandType, () => CreateCommand(commandType));
+            }
         }
 
         private static PMR_BaseModel CreateModel(Type type)
