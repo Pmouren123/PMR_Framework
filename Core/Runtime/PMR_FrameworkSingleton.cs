@@ -1,8 +1,28 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace PMR
 {
+    internal static class PMR_FrameworkSingletonRuntime
+    {
+        private static readonly List<Action> Resetters = new List<Action>();
+
+        internal static void Register(Action reset)
+        {
+            if (reset != null && !Resetters.Contains(reset))
+                Resetters.Add(reset);
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetAll()
+        {
+            for (int index = 0; index < Resetters.Count; index++)
+                Resetters[index]();
+        }
+    }
+
     /// <summary>
     /// Singleton base dedicated to the global PMR framework.
     /// The framework is always persistent and only the first instance is kept.
@@ -12,7 +32,12 @@ namespace PMR
     {
         private static T instance;
         private static bool isShuttingDown;
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+
+        static PMR_FrameworkSingleton()
+        {
+            PMR_FrameworkSingletonRuntime.Register(ResetStatics);
+        }
+
         private static void ResetStatics()
         {
             instance = null;

@@ -215,7 +215,9 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
 
                 if (GUILayout.Button("Undo", EditorStyles.miniButton, GUILayout.Width(52f)))
                     QueueCommand(host, command, input, true);
-                PMR_DebugPanelUtility.DrawScriptButton(command.GetType(), scriptCache, "PMR Command Panel");
+                if (command.GetType().IsDefined(typeof(RegisterCommandAttribute), false) &&
+                    PMR_DebugPanelUtility.TryLocateScript(command.GetType(), scriptCache, out _))
+                    PMR_DebugPanelUtility.DrawScriptButton(command.GetType(), scriptCache, "PMR Command Panel");
                 GUILayout.FlexibleSpace();
             }
         }

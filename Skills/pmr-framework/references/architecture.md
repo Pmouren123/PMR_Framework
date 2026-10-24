@@ -16,6 +16,8 @@ Each `ScenesFramework` is a scene-level entry. It owns Systems and Models for it
 
 `MainFrameWork.Ready` waits only for `MainFrameWork.IsInitialized`. It therefore signals that synchronous manager setup has started successfully, not that built-ins or all `IAsyncInitSystem` work are complete. Use `PMR_SystemMgr.IsAsyncInitializing` and `AsyncInitProgress`, or a project-owned barrier, when consumers require full asynchronous readiness.
 
+Unity runtime initialization attributes must be declared on non-generic types. `Core/Runtime/PMR_FrameworkSingleton.cs` keeps the `SubsystemRegistration` callback on `PMR_FrameworkSingletonRuntime`; each closed `PMR_FrameworkSingleton<T>` registers its static reset delegate once through its static constructor. Keep the delegate list across Play sessions so disabling Domain Reload still clears the cached instance and shutdown flag, without reflection or a concrete-subclass list.
+
 Primary sources:
 
 - `pmr_-framework/Core/Runtime/PMR_Framework.cs`
