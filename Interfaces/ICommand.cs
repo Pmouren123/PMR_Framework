@@ -9,4 +9,9 @@ namespace PMR_Command
         void Execute();
         void Undo();
     }
+
+    public interface ICommand<T> : ICommand
+    {
+        void Execute(T parameter);
+    }
 }

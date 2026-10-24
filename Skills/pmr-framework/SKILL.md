@@ -31,6 +31,10 @@ Work from the implementation in `pmr_-framework/`; treat `README.md` as orientat
 
 ## Verification
 
+For parameterized operations, use `BaseCommand<T>` and the host's `ExecuteCommand<TCommand, TParameter>(parameter)`; never invoke the generic base's parameterless Execute or assume execution registers a missing Command. Undo stays parameterless and uses state saved by the Command. See the [Command contract](references/architecture.md#command-contract) and [workflow](references/workflows.md#add-a-command).
+
+The System Panel loads registered Commands only for the selected runtime System, never while building the tree. Unsupported editor parameter types disable Execute, not Undo/Script or typed runtime execution; see the workflow for the supported inputs.
+
 - Re-read changed lifecycle paths and all call sites found by `rg`.
 - Check Unity console compilation after C# or `.asmdef` changes. If Unity MCP is available, refresh assets, inspect console errors, and run the relevant EditMode/PlayMode tests.
 - For persistence changes, round-trip representative data through every affected backend.

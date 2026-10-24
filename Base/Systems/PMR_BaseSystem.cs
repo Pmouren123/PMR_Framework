@@ -193,6 +193,13 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem
         command?.Execute();
     }
 
+    public void ExecuteCommand<TCommand, TParameter>(TParameter parameter)
+        where TCommand : class, ICommand<TParameter>
+    {
+        TCommand command = GetCommand<TCommand>();
+        command?.Execute(parameter);
+    }
+
     public void UndoCommand<T>() where T : class, ICommand
     {
         T command = GetCommand<T>();

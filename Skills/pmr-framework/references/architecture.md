@@ -91,15 +91,17 @@ Important source files: `Base/Models/PMR_BaseModel.cs`, `Interfaces/IModel.cs`, 
 
 `BaseCommand` is a pure C# executable operation hosted by a `PMR_BaseSystem`. Tag a Command with `[RegisterCommand(typeof(HostSystem))]`; the attribute also accepts multiple host types, for example `[RegisterCommand(typeof(FirstSystem), typeof(SecondSystem))]`. When each matching System instance is generated (framework factory, `CreateSystem`, or first register/init), the registry constructs a separate Command instance with its public parameterless constructor and hosts it on that System.
 
-- `ICommand` exposes `Execute` and `Undo`.
+- `ICommand` exposes `Execute()` and `Undo()`. `ICommand<T> : ICommand` adds `Execute(T parameter)`; Undo remains parameterless.
 - `BaseCommand` (with the `PMR_BaseCommand` naming alias) stores the owning `PMR_BaseSystem` and notifies `OnRegisterCommand`/`OnUnRegisterCommand`.
+- `BaseCommand<T> : BaseCommand, ICommand<T>` (alias `PMR_BaseCommand<T>`) requires a typed Execute implementation. Its sealed parameterless `Execute()` throws `InvalidOperationException` instead of substituting `default(T)`. Existing parameterless Commands continue to use `BaseCommand`.
 - One concrete Command type maps to one instance per System. A Command tagged to a base System type is also created for derived System instances.
-- Lookups (`GetCommand`/`TryGetCommand`/`HasCommand`) and `ExecuteCommand<T>`/`UndoCommand<T>` query that System only. Exact type wins, then the first assignable match in registration order.
+- Lookups (`GetCommand`/`TryGetCommand`/`HasCommand`) and `ExecuteCommand<T>`/`UndoCommand<T>` query that System only. Exact type wins, then the first assignable match in registration order. `ExecuteCommand<TCommand, TParameter>(TParameter parameter)` requires `TCommand : class, ICommand<TParameter>` and calls the registered instance's typed Execute directly, without reflection, implicit registration, or construction. Runtime callers may pass any parameter type; editor input support is not a runtime restriction.
+- Commands save the target, parameters, and other state needed by parameterless Undo themselves; the System does not maintain an undo history.
 - For an untagged Command that should be created on demand, the host System may call `RegisterCommand<T>()`; it reuses the existing instance or constructs and registers one missing instance. Directly executing `new T()` leaves the Command unmanaged and outside the System's ownership, lookup, callbacks, and disposal.
 - `DisposeSystem` unregisters remaining Commands after `OnDisposeSystem`.
 - Commands stay off the Framework managers. There is no `MainFrameWork.CreateCommand`.
 
-Important source files: `Base/Commands/PMR_BaseCommand.cs`, `Interfaces/ICommand.cs`, `Base/Systems/PMR_BaseSystem.cs`, `Core/Registry/PMR_RuntimeRegistry.cs`, and `AttributeRegistration/PMR_AttributeBootstrap.cs`.
+Important source files: [Command bases](../../../Base/Commands/PMR_BaseCommand.cs), [Command interfaces](../../../Interfaces/ICommand.cs), [System implementation](../../../Base/Systems/PMR_BaseSystem.cs), [runtime registry](../../../Core/Registry/PMR_RuntimeRegistry.cs), and [attribute bootstrap](../../../AttributeRegistration/PMR_AttributeBootstrap.cs).
 
 ## Event Contract
 

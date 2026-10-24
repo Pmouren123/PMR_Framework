@@ -227,18 +227,25 @@ Command 是纯 C# 操作，由 System 持有。使用 `[RegisterCommand]` 时，
 using PMR_Command;
 
 [RegisterCommand(typeof(PlayerSystem))]
-public sealed class AddCoinsCommand : BaseCommand
+public sealed class AddCoinsCommand : BaseCommand<int>
 {
-    public override void Execute()
+    private PlayerModel executedModel;
+    private int lastAmount;
+
+    public override void Execute(int parameter)
     {
         PlayerModel model = MainFrameWork.GetModel<PlayerModel>();
-        if (model != null) model.Coins += 100;
+        if (model == null) return;
+        executedModel = model;
+        lastAmount = parameter;
+        model.Coins += parameter;
     }
 
     public override void Undo()
     {
-        PlayerModel model = MainFrameWork.GetModel<PlayerModel>();
-        if (model != null) model.Coins -= 100;
+        if (executedModel == null) return;
+        executedModel.Coins -= lastAmount;
+        executedModel = null;
     }
 }
 ```
@@ -247,7 +254,7 @@ public sealed class AddCoinsCommand : BaseCommand
 
 ```csharp
 [RegisterCommand(typeof(PlayerSystem), typeof(BattleSystem))]
-public sealed class AddCoinsCommand : BaseCommand { /* ... */ }
+public sealed class AddCoinsCommand : BaseCommand<int> { /* ... */ }
 ```
 
 框架会为每个 System 实例分别创建并托管一个 Command 实例。
@@ -255,12 +262,15 @@ public sealed class AddCoinsCommand : BaseCommand { /* ... */ }
 在所属 System 中执行：
 
 ```csharp
-ExecuteCommand<AddCoinsCommand>();
+ExecuteCommand<AddCoinsCommand, int>(10);
 UndoCommand<AddCoinsCommand>();
-AddCoinsCommand command = RegisterCommand<AddCoinsCommand>();
 ```
 
 每个 System 对同一种具体 Command 只持有一个实例。不要在每次执行时直接 `new` 一个临时 Command；未注册实例没有 Owner，也不会参与 System 生命周期清理。
+
+Command 自行保存撤销所需的目标和执行状态；框架不会自动维护撤销历史。此示例只撤销最近一次成功执行，重复 Undo 不会再次扣除；多次执行的完整撤销需要 Command 自行保存历史。
+
+无参命令继续使用 `BaseCommand` 和 `ExecuteCommand<TCommand>()`。有参命令使用 `BaseCommand<T>`（或 `PMR_BaseCommand<T>` 别名），实现 `Execute(T parameter)`；`Undo()` 仍然无参。有参命令的无参 `Execute()` 会抛出 `InvalidOperationException`，不会用默认参数执行。两种 System 执行 API 都只查找已注册实例，不会自动创建；只有需要按需创建未标记的命令时，才显式调用 `RegisterCommand<TCommand>()`。
 
 ## Event
 
@@ -331,10 +341,12 @@ PMR_RuntimeRegistry.RegisterModel<PlayerModel>(PMR_RegistrationScope.Global);
 
 - `GameObject > PMR_Framework > MainFrameWork`：创建全局入口。
 - `GameObject > PMR_Framework > ScenesFramework`：创建场景入口。
-- `PMR_Framework/Debug/System Panel`：查看 Play Mode 中已注册的 System 和其 Command。
+- `PMR_Framework/Debug/System Panel`：Play Mode 下左侧点选一个运行时 System，右侧才读取并绘制该 System 已注册的 Command；未选择 System 或仅选择分类时不加载命令。保留 Global/Scene 分类、搜索、刷新、All/Global/Scene scope 筛选和可拖动分割线；选中 System 可用 Script/Object，命令行可用 Script/Execute/Undo。
 - `PMR_Framework > 模块 > 包管理器`：扫描、导入、更新和删除本地 PMR 模块。
 - `PMR_Framework > 模块 > 模块编辑器`：编辑模块配置、官方注册表和整合包。
 - `PMR_Framework > 模块 > 创建器`：生成模块工作区骨架。
+
+面板的泛型参数输入支持 `string`、`bool`、`int`、`long`、`float`、`double`、枚举、`Vector2`、`Vector3`、`Vector4`、`Vector2Int`、`Vector3Int`、`Color`、`Rect`、`Bounds`，以及 `UnityEngine.Object` 和其派生类型。其他参数类型显示不支持并禁用 Execute，Undo 和 Script 仍可用；运行时代码不受面板输入类型限制，可以传入任意 T。
 
 模块 JSON 的依赖关系属于编辑器侧包管理信息，不会改变运行时 System 的注册或启用。模块的运行时配置应由具体模块 System 或资源持有。
 

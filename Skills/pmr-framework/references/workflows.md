@@ -77,30 +77,39 @@ using PMR_Command;
 using PMR_Model;
 
 [RegisterCommand(typeof(CombatSystem))]
-public sealed class AddCoinsCommand : BaseCommand
+public sealed class AddCoinsCommand : BaseCommand<int>
 {
-    public override void Execute()
+    private PlayerProgressModel executedModel;
+    private int lastAmount;
+
+    public override void Execute(int parameter)
     {
         PlayerProgressModel player = MainFrameWork.GetModel<PlayerProgressModel>();
-        if (player != null)
-            player.Coins += 100;
+        if (player == null)
+            return;
+        executedModel = player;
+        lastAmount = parameter;
+        player.Coins += parameter;
     }
 
     public override void Undo()
     {
-        PlayerProgressModel player = MainFrameWork.GetModel<PlayerProgressModel>();
-        if (player != null)
-            player.Coins -= 100;
+        if (executedModel == null)
+            return;
+        executedModel.Coins -= lastAmount;
+        executedModel = null;
     }
 }
 ```
+
+The Command owns its undo state, including the affected Model. This example reverses only the latest successful execution and clears that state after Undo; maintain a history explicitly if multiple executions must be undone. The framework does not supply an undo stack.
 
 Execute it from the host System:
 
 ```csharp
 public void GrantCoins()
 {
-    ExecuteCommand<AddCoinsCommand>();
+    ExecuteCommand<AddCoinsCommand, int>(10);
 }
 ```
 
@@ -116,7 +125,7 @@ private AddCoinsCommand GetOrCreateAddCoinsCommand()
 
 public void GrantCoins()
 {
-    GetOrCreateAddCoinsCommand()?.Execute();
+    GetOrCreateAddCoinsCommand()?.Execute(10);
 }
 
 public void UndoGrantCoins()
@@ -127,7 +136,11 @@ public void UndoGrantCoins()
 
 Do not execute a raw `new AddCoinsCommand()` when the Command should belong to the System. An unmanaged instance has no `Owner`, is absent from `Commands`/`GetCommand`, does not receive registration callbacks, and is not cleaned up with the System. `RegisterCommand<T>()` requires a concrete `BaseCommand` with a public parameterless constructor. Tagged Commands are still created automatically by the registry and normally should not be registered again.
 
-While playing, `PMR_Framework/Debug/System Panel` shows runtime Systems on the left and each host System's registered Commands on the right. The divider is a single draggable line that changes the left column width. The Command row provides Script, Execute, and Undo buttons; the panel only invokes commands already registered on a live System. Scope filtering is limited to All, Global, and Scene.
+While playing, `PMR_Framework/Debug/System Panel` uses `PMR_SearchTreeEditorWindow`: select one runtime System in the left tree to read and draw only that System's registered Commands on the right. Building or refreshing the tree enumerates Systems without accessing their Commands; no System selection (including a selected category) means no Command loading. Keep Global/Scene groups, search, refresh, All/Global/Scene scope filtering, and the draggable divider. The selected System exposes Script/Object; each Command exposes Script/Execute/Undo.
+
+For generic Commands, the panel supports parameter inputs for `string`, `bool`, `int`, `long`, `float`, `double`, enums, `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int`, `Color`, `Rect`, `Bounds`, and `UnityEngine.Object` or derived types. Other types show an unsupported-input message and disable Execute only; Undo and Script remain available. Runtime code can still pass any T through `ExecuteCommand<TCommand, TParameter>(parameter)`. Do not fall back to parameterless Execute for generic Commands.
+
+Command buttons defer invocation until after GUI drawing and recheck that the host and Command are still registered. Verify these boundaries in [the System panel](../../../Editor/PMR_SystemRegister.cs) and [the shared tree window](../../../Editor/Toolkit/PMR_SearchTreeEditorWindow.cs).
 
 ## Add a Mailbox
 

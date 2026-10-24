@@ -2,346 +2,283 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using PMR;
+using PMR.Editor;
 using PMR_Command;
 using PMR_System;
 using UnityEditor;
 using UnityEngine;
 
-public class PMR_SystemRegister : EditorWindow
+public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.SystemEntry>
 {
-    private GUIStyle titleStyle;
-    private GUIStyle TitleStyle => titleStyle ?? (titleStyle = new GUIStyle(EditorStyles.boldLabel));
-
-    private readonly List<SystemEntry> entries = new List<SystemEntry>();
     private readonly Dictionary<Type, MonoScript> scriptCache = new Dictionary<Type, MonoScript>();
-
-    private Vector2 systemScrollPosition;
-    private Vector2 commandScrollPosition;
-    private float systemColumnWidth = 380f;
-    private bool resizingColumns;
-    private string searchFilter = string.Empty;
+    private readonly Dictionary<ICommand, CommandInput> commandInputs = new Dictionary<ICommand, CommandInput>();
+    private PMR_BaseSystem commandHost;
     private int scopeFilter;
+
+    protected override float MinimumLeftPaneWidth => 260f;
+    protected override float MinimumRightPaneWidth => 300f;
+    protected override bool ShowPingButton => false;
+    protected override bool ShowDeleteButton => false;
+    protected override float WindowHeaderHeight => 24f;
 
     [MenuItem("PMR_Framework/Debug/System Panel")]
     public static void Open()
     {
-        var window = GetWindow<PMR_SystemRegister>("System Panel");
-        window.Refresh();
-        window.Show();
+        GetWindow<PMR_SystemRegister>("System Panel").Show();
     }
 
-    private void OnEnable()
+    protected override void OnEnable()
     {
-        Refresh();
+        base.OnEnable();
         EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
     }
 
-    private void OnDisable()
+    protected override void OnDisable()
     {
         EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+        EditorApplication.delayCall -= RefreshAfterPlayModeChange;
+        commandInputs.Clear();
+        commandHost = null;
+        base.OnDisable();
+    }
+
+    private void OnInspectorUpdate()
+    {
+        if (Application.isPlaying)
+            Repaint();
     }
 
     private void OnPlayModeStateChanged(PlayModeStateChange state)
     {
-        EditorApplication.delayCall += () =>
-        {
-            if (this == null) return;
-            Refresh();
-            Repaint();
-        };
+        commandInputs.Clear();
+        commandHost = null;
+        EditorApplication.delayCall -= RefreshAfterPlayModeChange;
+        EditorApplication.delayCall += RefreshAfterPlayModeChange;
     }
 
-    private void OnGUI()
+    private void RefreshAfterPlayModeChange()
     {
-        DrawToolbar();
+        if (this != null)
+            ReloadTree();
+    }
 
-        List<SystemEntry> visible = entries.Where(MatchesSearch).ToList();
+    protected override void DrawWindowHeader(Rect rect)
+    {
+        GUILayout.BeginArea(rect, EditorStyles.toolbar);
         using (new EditorGUILayout.HorizontalScope())
         {
-            using (new EditorGUILayout.VerticalScope(GUILayout.Width(GetSystemColumnWidth()), GUILayout.ExpandHeight(true)))
+            int nextScope = GUILayout.Toolbar(scopeFilter, PMR_DebugPanelUtility.ScopeTabs,
+                EditorStyles.toolbarButton, GUILayout.Width(200f));
+            if (nextScope != scopeFilter)
             {
-                DrawColumnHeader("Runtime Systems", "当前运行时已注册的 System");
-                systemScrollPosition = EditorGUILayout.BeginScrollView(systemScrollPosition, GUILayout.ExpandHeight(true));
-                DrawSystemsColumn(visible);
-                EditorGUILayout.EndScrollView();
+                scopeFilter = nextScope;
+                ReloadTree();
             }
 
-            DrawColumnSplitter();
-
-            using (new EditorGUILayout.VerticalScope(GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true)))
-            {
-                DrawColumnHeader("Registered Commands", "按所属 System 查看已注册的 Command");
-                commandScrollPosition = EditorGUILayout.BeginScrollView(commandScrollPosition, GUILayout.ExpandHeight(true));
-                DrawCommandsColumn(visible);
-                EditorGUILayout.EndScrollView();
-            }
+            GUILayout.FlexibleSpace();
+            GUILayout.Label(Application.isPlaying
+                ? "Select a System to load its Commands"
+                : "Runtime systems are visible in Play Mode", EditorStyles.miniLabel);
         }
+        GUILayout.EndArea();
     }
 
-    private float GetSystemColumnWidth()
+    protected override IEnumerable<PMR_SearchTreeNode<SystemEntry>> BuildTree()
     {
-        float maxWidth = Mathf.Max(320f, position.width - 260f);
-        return Mathf.Clamp(systemColumnWidth, 260f, maxWidth);
-    }
+        PMR_SystemMgr manager = Application.isPlaying ? FindSystemManager() : null;
+        if (manager == null)
+            yield break;
 
-    private void DrawColumnSplitter()
-    {
-        Rect splitter = GUILayoutUtility.GetRect(2f, 2f, GUILayout.ExpandHeight(true));
-        EditorGUIUtility.AddCursorRect(splitter, MouseCursor.ResizeHorizontal);
-
-        EditorGUI.DrawRect(splitter, EditorGUIUtility.isProSkin
-            ? new Color(0.16f, 0.16f, 0.16f)
-            : new Color(0.72f, 0.72f, 0.72f));
-
-        Event current = Event.current;
-        if (current.type == EventType.MouseDown && current.button == 0 && splitter.Contains(current.mousePosition))
+        var groups = new Dictionary<string, PMR_SearchTreeNode<SystemEntry>>();
+        foreach (ISystem system in manager.Systems.OrderBy(system => system?.GetType().FullName))
         {
-            resizingColumns = true;
-            current.Use();
-        }
-        else if (resizingColumns && current.type == EventType.MouseDrag && current.button == 0)
-        {
-            systemColumnWidth = current.mousePosition.x;
-            Repaint();
-            current.Use();
-        }
-        else if (resizingColumns && current.type == EventType.MouseUp)
-        {
-            resizingColumns = false;
-            current.Use();
-        }
-    }
-
-    private void DrawColumnHeader(string title, string subtitle)
-    {
-        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-        EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
-        EditorGUILayout.LabelField(subtitle, EditorStyles.miniLabel);
-        EditorGUILayout.EndVertical();
-        EditorGUILayout.Space(2f);
-    }
-
-    private void DrawSystemsColumn(List<SystemEntry> visible)
-    {
-        bool drewAny = false;
-        if (Application.isPlaying)
-        {
-            PMR_SystemMgr manager = FindSystemManager();
-            foreach (SystemEntry entry in visible)
-                entry.RefreshRegistration(manager);
-
-            IEnumerable<SystemEntry> runtimeEntries = ApplyScopeFilter(visible.Where(entry => entry.Instance != null), true, true);
-            drewAny |= DrawGroup("Global", runtimeEntries.Where(entry => entry.Registration.Scope == PMR_RegistrationScope.Global));
-            foreach (var group in runtimeEntries
-                         .Where(entry => entry.Registration.Scope == PMR_RegistrationScope.Scene)
-                         .GroupBy(entry => PMR_DebugPanelUtility.NormalizeSceneName(entry.Registration.SceneName))
-                         .OrderBy(group => group.Key, StringComparer.Ordinal))
-                drewAny |= DrawGroup("Scene / " + group.Key, group);
-        }
-        else
-        {
-            EditorGUILayout.HelpBox("Runtime systems are visible in Play Mode.", MessageType.Info);
-            return;
-        }
-
-        if (!drewAny)
-            EditorGUILayout.HelpBox("No PMR_BaseSystem types match the current filter.", MessageType.Info);
-    }
-
-    private void DrawCommandsColumn(List<SystemEntry> visible)
-    {
-        if (!Application.isPlaying)
-        {
-            EditorGUILayout.HelpBox("Registered commands are visible in Play Mode.", MessageType.Info);
-            return;
-        }
-
-        PMR_SystemMgr manager = FindSystemManager();
-        foreach (SystemEntry entry in visible)
-            entry.RefreshRegistration(manager);
-
-        List<SystemEntry> systems = ApplyScopeFilter(visible.Where(entry => entry.Instance != null), true, true)
-            .Where(entry => entry.Instance is PMR_BaseSystem)
-            .OrderBy(entry => entry.Type.FullName)
-            .ToList();
-        bool drewAny = false;
-        foreach (SystemEntry entry in systems)
-        {
-            PMR_BaseSystem host = (PMR_BaseSystem)entry.Instance;
-            if (host.CommandCount == 0)
+            if (system == null || system is UnityEngine.Object destroyed && destroyed == null)
                 continue;
 
-            drewAny = true;
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField(entry.Type.Name, EditorStyles.boldLabel);
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.LabelField($"{host.CommandCount}", EditorStyles.miniBoldLabel, GUILayout.Width(24f));
-            EditorGUILayout.EndHorizontal();
-            for (int i = 0; i < host.Commands.Count; i++)
-            {
-                ICommand command = host.Commands[i];
-                if (command != null)
-                {
-                    EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-                    GUILayout.Label(command.GetType().Name, EditorStyles.miniLabel, GUILayout.ExpandWidth(true));
-                    EditorGUILayout.EndHorizontal();
+            PMR_SystemRegistrationInfo registration = manager.GetRegistration(system);
+            bool isScene = registration.Scope == PMR_RegistrationScope.Scene;
+            if (!PMR_DebugPanelUtility.MatchesScopeTab(scopeFilter, isScene, false))
+                continue;
 
-                    EditorGUILayout.BeginHorizontal();
-                    if (GUILayout.Button("执行", EditorStyles.miniButton, GUILayout.Width(38f)))
-                        InvokeCommand(command, false);
-                    if (GUILayout.Button("撤销", EditorStyles.miniButton, GUILayout.Width(38f)))
-                        InvokeCommand(command, true);
-                    PMR_DebugPanelUtility.DrawScriptButton(command.GetType(), scriptCache, "PMR Command Panel");
-                    GUILayout.FlexibleSpace();
-                    EditorGUILayout.EndHorizontal();
-                }
+            string sceneName = PMR_DebugPanelUtility.NormalizeSceneName(registration.SceneName);
+            string groupKey = isScene ? "scene:" + sceneName : "global";
+            if (!groups.TryGetValue(groupKey, out PMR_SearchTreeNode<SystemEntry> group))
+            {
+                group = PMR_SearchTreeNode<SystemEntry>.Group(groupKey, isScene ? "Scene / " + sceneName : "Global");
+                groups.Add(groupKey, group);
             }
-            EditorGUILayout.EndVertical();
+
+            Type type = system.GetType();
+            string identity = system is UnityEngine.Object unityObject
+                ? PMR_DebugPanelUtility.GetObjectId(unityObject)
+                : RuntimeHelpers.GetHashCode(system).ToString();
+            var entry = new SystemEntry(type, system, registration);
+            var node = PMR_SearchTreeNode<SystemEntry>.Item("system:" + type.AssemblyQualifiedName + ":" + identity,
+                (system.IsInitialized ? "[OK] " : "[  ] ") + type.Name, entry);
+            node.SearchText = type.FullName + " " + sceneName;
+            node.StatusText = "P" + system.Priority;
+            group.Add(node);
         }
 
-        if (!drewAny)
-            EditorGUILayout.HelpBox("No registered commands match the current filter.", MessageType.Info);
+        foreach (PMR_SearchTreeNode<SystemEntry> group in groups.Values.OrderBy(group => group.Key, StringComparer.Ordinal))
+            yield return group;
     }
 
-    private static void InvokeCommand(ICommand command, bool undo)
+    protected override void OnNodeSelected(PMR_SearchTreeNode<SystemEntry> node)
     {
-        if (command == null)
+        PMR_BaseSystem host = node?.Value?.Instance as PMR_BaseSystem;
+        if (ReferenceEquals(commandHost, host))
             return;
 
-        try
-        {
-            if (undo)
-                command.Undo();
-            else
-                command.Execute();
-        }
-        catch (Exception exception)
-        {
-            Debug.LogException(exception);
-        }
+        commandHost = host;
+        commandInputs.Clear();
     }
 
-    private void DrawToolbar()
+    protected override void DrawDetailsToolbar(PMR_SearchTreeNode<SystemEntry> node)
     {
-        EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
+        SystemEntry entry = node?.Value;
+        if (entry == null)
+            return;
 
-        if (DrawCompactSearchField())
-            Repaint();
-
-        scopeFilter = GUILayout.Toolbar(scopeFilter, PMR_DebugPanelUtility.ScopeTabs,
-            EditorStyles.toolbarButton, GUILayout.Width(200f));
-
-        if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(54f)))
-            Refresh();
-
-        EditorGUILayout.EndHorizontal();
-    }
-
-    private bool DrawCompactSearchField()
-    {
-        bool changed = false;
-        EditorGUI.BeginChangeCheck();
-        searchFilter = EditorGUILayout.TextField(searchFilter, EditorStyles.toolbarSearchField, GUILayout.MinWidth(80f));
-        changed |= EditorGUI.EndChangeCheck();
-
-        if (GUILayout.Button("X", EditorStyles.toolbarButton, GUILayout.Width(22f)))
-        {
-            if (!string.IsNullOrEmpty(searchFilter))
-                changed = true;
-            searchFilter = string.Empty;
-            GUI.FocusControl(null);
-        }
-
-        return changed;
-    }
-
-    private bool DrawGroup(string title, IEnumerable<SystemEntry> source)
-    {
-        List<SystemEntry> systems = source.OrderBy(entry => entry.Type.FullName).ToList();
-        if (systems.Count == 0)
-            return false;
-
-        EditorGUILayout.Space(2f);
-        EditorGUILayout.LabelField($"{title} ({systems.Count})", TitleStyle);
-
-        for (int i = 0; i < systems.Count; i++)
-            DrawEntry(systems[i]);
-
-        return true;
-    }
-
-    private void DrawEntry(SystemEntry entry)
-    {
-        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-        EditorGUILayout.BeginHorizontal();
-
-        string state = entry.Instance == null ? "[--]" : entry.Instance.IsInitialized ? "[OK]" : "[  ]";
-        EditorGUILayout.LabelField($"{state} {entry.Type.Name}", EditorStyles.boldLabel);
-
-        int priority = entry.Instance != null ? entry.Instance.Priority : entry.DeclaredPriority;
-        EditorGUILayout.LabelField($"P{priority}", EditorStyles.miniLabel, GUILayout.Width(28f));
-
-        GUILayout.FlexibleSpace();
         PMR_DebugPanelUtility.DrawScriptButton(entry.Type, scriptCache, "PMR System Panel");
-
         if (entry.Instance is MonoBehaviour behaviour && behaviour != null &&
-            GUILayout.Button("Object", EditorStyles.miniButton, GUILayout.Width(52f)))
+            GUILayout.Button("Object", EditorStyles.toolbarButton, GUILayout.Width(52f)))
         {
             Selection.activeGameObject = behaviour.gameObject;
             EditorGUIUtility.PingObject(behaviour.gameObject);
         }
-
-        EditorGUILayout.EndHorizontal();
-
-        EditorGUILayout.EndVertical();
     }
 
-    private bool MatchesSearch(SystemEntry entry)
+    protected override void DrawGroupEditor(PMR_SearchTreeNode<SystemEntry> group)
     {
-        if (string.IsNullOrEmpty(searchFilter))
-            return true;
-
-        return PMR_DebugPanelUtility.ContainsIgnoreCase(entry.Type.Name, searchFilter) ||
-               PMR_DebugPanelUtility.ContainsIgnoreCase(entry.Type.FullName, searchFilter);
+        EditorGUILayout.LabelField(group.DisplayName, EditorStyles.boldLabel);
+        EditorGUILayout.LabelField(group.Children.Count + " Systems");
+        EditorGUILayout.HelpBox("Select a System on the left to load its registered Commands.", MessageType.Info);
     }
 
-    private void Refresh()
+    protected override void DrawItemEditor(SystemEntry entry)
     {
-        entries.Clear();
-        scriptCache.Clear();
-
-        var registeredTypes = new HashSet<Type>();
         PMR_SystemMgr manager = Application.isPlaying ? FindSystemManager() : null;
-        if (manager != null)
+        PMR_BaseSystem host = entry.Instance as PMR_BaseSystem;
+        if (host == null || manager == null || !manager.IsRegistered(entry.Instance))
         {
-            foreach (ISystem system in manager.Systems)
+            commandInputs.Clear();
+            EditorGUILayout.HelpBox("This System is no longer available. Refresh the System list.", MessageType.Info);
+            return;
+        }
+
+        EditorGUILayout.LabelField("Registered Commands", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("Scope", PMR_DebugPanelUtility.GetScopeLabel(
+            entry.Registration.Scope == PMR_RegistrationScope.Scene, entry.Registration.SceneName));
+        EditorGUILayout.LabelField("State", host.IsInitialized ? "Initialized" : "Not initialized");
+        EditorGUILayout.LabelField("Count", host.CommandCount.ToString());
+        if (host.CommandCount == 0)
+        {
+            commandInputs.Clear();
+            EditorGUILayout.HelpBox("This System has no registered Commands.", MessageType.Info);
+            return;
+        }
+
+        foreach (ICommand stale in commandInputs.Keys.Where(command => !host.HasCommand(command)).ToArray())
+            commandInputs.Remove(stale);
+
+        IReadOnlyList<ICommand> commands = host.Commands;
+        for (int commandIndex = 0; commandIndex < commands.Count; commandIndex++)
+        {
+            ICommand command = commands[commandIndex];
+            if (command != null)
+                DrawCommand(host, command);
+        }
+    }
+
+    private void DrawCommand(PMR_BaseSystem host, ICommand command)
+    {
+        if (!commandInputs.TryGetValue(command, out CommandInput input))
+        {
+            input = new CommandInput(command.GetType());
+            commandInputs.Add(command, input);
+        }
+
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            EditorGUILayout.LabelField(command.GetType().Name, EditorStyles.boldLabel);
+            bool canExecute = input.ArgumentType == null || DrawArgument(input);
+            using (new EditorGUILayout.HorizontalScope())
             {
-                if (system == null) continue;
-                registeredTypes.Add(system.GetType());
-                entries.Add(new SystemEntry(system.GetType(), system, manager));
+                using (new EditorGUI.DisabledScope(!canExecute))
+                {
+                    if (GUILayout.Button("Execute", EditorStyles.miniButton, GUILayout.Width(62f)))
+                        QueueCommand(host, command, input, false);
+                }
+
+                if (GUILayout.Button("Undo", EditorStyles.miniButton, GUILayout.Width(52f)))
+                    QueueCommand(host, command, input, true);
+                PMR_DebugPanelUtility.DrawScriptButton(command.GetType(), scriptCache, "PMR Command Panel");
+                GUILayout.FlexibleSpace();
             }
         }
-
-        foreach (Type type in TypeCache.GetTypesDerivedFrom<PMR_BaseSystem>())
-        {
-            if (type.IsAbstract || type.IsGenericTypeDefinition) continue;
-            if (!registeredTypes.Contains(type))
-                entries.Add(new SystemEntry(type, null, manager));
-        }
     }
 
-    private IEnumerable<SystemEntry> ApplyScopeFilter(IEnumerable<SystemEntry> source, bool useRuntimeScope, bool isPlaying)
+    private static bool DrawArgument(CommandInput input)
     {
-        if (scopeFilter == PMR_DebugPanelUtility.ScopeTabAll)
-            return source;
+        Type type = input.ArgumentType;
+        EditorGUILayout.LabelField("Parameter type", type.FullName ?? type.Name);
+        if (!input.IsSupported)
+        {
+            EditorGUILayout.HelpBox("No parameter editor is available for this type. Execute it from code with a typed value.", MessageType.Info);
+            return false;
+        }
 
-        bool wantScene = scopeFilter == PMR_DebugPanelUtility.ScopeTabScene;
-        return source.Where(entry =>
-            useRuntimeScope
-                ? (entry.Registration.Scope == PMR_RegistrationScope.Scene) == wantScene
-                : (entry.DeclaredScope == PMR_RegistrationScope.Scene) == wantScene);
+        object value = input.Value;
+        if (type == typeof(string)) value = EditorGUILayout.TextField("Parameter", (string)value);
+        else if (type == typeof(bool)) value = EditorGUILayout.Toggle("Parameter", (bool)value);
+        else if (type == typeof(int)) value = EditorGUILayout.IntField("Parameter", (int)value);
+        else if (type == typeof(long)) value = EditorGUILayout.LongField("Parameter", (long)value);
+        else if (type == typeof(float)) value = EditorGUILayout.FloatField("Parameter", (float)value);
+        else if (type == typeof(double)) value = EditorGUILayout.DoubleField("Parameter", (double)value);
+        else if (type == typeof(Vector2)) value = EditorGUILayout.Vector2Field("Parameter", (Vector2)value);
+        else if (type == typeof(Vector3)) value = EditorGUILayout.Vector3Field("Parameter", (Vector3)value);
+        else if (type == typeof(Vector4)) value = EditorGUILayout.Vector4Field("Parameter", (Vector4)value);
+        else if (type == typeof(Vector2Int)) value = EditorGUILayout.Vector2IntField("Parameter", (Vector2Int)value);
+        else if (type == typeof(Vector3Int)) value = EditorGUILayout.Vector3IntField("Parameter", (Vector3Int)value);
+        else if (type == typeof(Color)) value = EditorGUILayout.ColorField("Parameter", (Color)value);
+        else if (type == typeof(Rect)) value = EditorGUILayout.RectField("Parameter", (Rect)value);
+        else if (type == typeof(Bounds)) value = EditorGUILayout.BoundsField("Parameter", (Bounds)value);
+        else if (type.IsEnum) value = EditorGUILayout.EnumPopup("Parameter", (Enum)value);
+        else value = EditorGUILayout.ObjectField("Parameter", value as UnityEngine.Object, type, true);
+
+        input.Value = value;
+        return true;
+    }
+
+    private void QueueCommand(PMR_BaseSystem host, ICommand command, CommandInput input, bool undo)
+    {
+        object argument = input.Value;
+        EditorApplication.delayCall += () =>
+        {
+            PMR_SystemMgr manager = Application.isPlaying ? FindSystemManager() : null;
+            if (this == null || host == null || manager == null || !manager.IsRegistered(host) || !host.HasCommand(command))
+                return;
+
+            try
+            {
+                if (undo)
+                    command.Undo();
+                else if (input.ExecuteMethod != null)
+                    input.ExecuteMethod.Invoke(command, new[] { argument });
+                else
+                    command.Execute();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception is TargetInvocationException invocation && invocation.InnerException != null
+                    ? invocation.InnerException : exception);
+            }
+
+            Repaint();
+        };
     }
 
     private static PMR_SystemMgr FindSystemManager()
@@ -354,38 +291,46 @@ public class PMR_SystemRegister : EditorWindow
         return framework != null ? framework.SystemMgr : null;
     }
 
-    private sealed class SystemEntry
+    private sealed class CommandInput
     {
-        public SystemEntry(Type type, ISystem instance, PMR_SystemMgr manager)
+        public CommandInput(Type commandType)
+        {
+            Type contract = commandType.GetInterfaces().FirstOrDefault(type =>
+                type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ICommand<>));
+            if (contract == null)
+                return;
+
+            ArgumentType = contract.GetGenericArguments()[0];
+            ExecuteMethod = contract.GetMethod(nameof(ICommand.Execute), new[] { ArgumentType });
+            IsSupported = ArgumentType == typeof(string) || ArgumentType == typeof(bool) ||
+                ArgumentType == typeof(int) || ArgumentType == typeof(long) ||
+                ArgumentType == typeof(float) || ArgumentType == typeof(double) ||
+                ArgumentType == typeof(Vector2) || ArgumentType == typeof(Vector3) || ArgumentType == typeof(Vector4) ||
+                ArgumentType == typeof(Vector2Int) || ArgumentType == typeof(Vector3Int) ||
+                ArgumentType == typeof(Color) || ArgumentType == typeof(Rect) || ArgumentType == typeof(Bounds) ||
+                ArgumentType.IsEnum || typeof(UnityEngine.Object).IsAssignableFrom(ArgumentType);
+            if (IsSupported)
+                Value = ArgumentType == typeof(string) ? string.Empty :
+                    ArgumentType.IsValueType ? Activator.CreateInstance(ArgumentType) : null;
+        }
+
+        public Type ArgumentType { get; }
+        public MethodInfo ExecuteMethod { get; }
+        public bool IsSupported { get; }
+        public object Value { get; set; }
+    }
+
+    public sealed class SystemEntry
+    {
+        public SystemEntry(Type type, ISystem instance, PMR_SystemRegistrationInfo registration)
         {
             Type = type;
             Instance = instance;
-            RefreshMetadata();
-            RefreshRegistration(manager);
+            Registration = registration;
         }
 
         public Type Type { get; }
         public ISystem Instance { get; }
-        public PMR_SystemRegistrationInfo Registration { get; private set; }
-        public PMR_RegistrationScope DeclaredScope { get; private set; }
-        public int DeclaredPriority { get; private set; }
-        public bool HasDeclaredScopeAttribute { get; private set; }
-
-        public void RefreshRegistration(PMR_SystemMgr manager)
-        {
-            Registration = Instance != null && manager != null
-                ? manager.GetRegistration(Instance)
-                : new PMR_SystemRegistrationInfo(PMR_RegistrationScope.Global, string.Empty);
-        }
-
-        private void RefreshMetadata()
-        {
-            PMR_SystemScopeAttribute scopeAttribute = Type.GetCustomAttribute<PMR_SystemScopeAttribute>(true);
-            PMR_SystemOrderAttribute orderAttribute = Type.GetCustomAttribute<PMR_SystemOrderAttribute>(true);
-
-            HasDeclaredScopeAttribute = scopeAttribute != null;
-            DeclaredScope = scopeAttribute != null ? scopeAttribute.Scope : PMR_RegistrationScope.Global;
-            DeclaredPriority = orderAttribute != null ? orderAttribute.Priority : 0;
-        }
+        public PMR_SystemRegistrationInfo Registration { get; }
     }
 }

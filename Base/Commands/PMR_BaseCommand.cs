@@ -1,3 +1,5 @@
+using System;
+
 namespace PMR_Command
 {
     /// <summary>
@@ -41,10 +43,25 @@ namespace PMR_Command
         protected virtual void OnUnRegisterCommand(PMR_BaseSystem system) { }
     }
 
+    public abstract class BaseCommand<T> : BaseCommand, ICommand<T>
+    {
+        public abstract void Execute(T parameter);
+
+        public sealed override void Execute()
+        {
+            throw new InvalidOperationException(
+                $"Command '{GetType().Name}' requires a parameter. Use Execute(T parameter) instead.");
+        }
+    }
+
     /// <summary>
     /// PMR-prefixed alias for projects that follow the framework type naming convention.
     /// </summary>
     public abstract class PMR_BaseCommand : BaseCommand
+    {
+    }
+
+    public abstract class PMR_BaseCommand<T> : BaseCommand<T>
     {
     }
 }
