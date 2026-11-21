@@ -7,6 +7,7 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | `skill-bus` | Classifying a PMR task, locating Skills, or updating routing | The target Skill is already explicitly selected and no catalog change is needed | `Skills/skill-bus/SKILL.md` |
 | `pmr-framework` | Reading or changing core PMR lifecycle, Model/System/Event, scenes, registration, configuration, or cross-module integration | Work is wholly owned by one installed optional module | `Skills/pmr-framework/SKILL.md` |
 | `pmr-editor-toolkit` | Building or refactoring PMR inspectors, hierarchical editor sections, or searchable tree-detail editor windows | Runtime UI, module behavior, or structured automation | `Skills/pmr-editor-toolkit/SKILL.md` |
+| `pmr-behavior-tree` | Behavior-tree nodes, per-agent execution, blackboards, actions or UI Toolkit/GraphView tree editing | UI panels, unrelated graph tools or game-specific AI design alone | `Modules/pmr_-behavior-tree/Skills/pmr-behavior-tree/SKILL.md` |
 | `pmr-package-ai` | AI needs structured PMR package discovery, installation, import, catalog sync, or guarded uninstall | Manual package-manager window design or runtime module lifecycle work | `Skills/pmr-package-ai/SKILL.md` |
 | `pmr-debug-ai` | AI needs structured inspection of PMR Systems, events, or Models | Changing lifecycle/registration behavior or designing Debug editor windows | `Skills/pmr-debug-ai/SKILL.md` |
 | `pmr-project-matrix` | Working on installed PMR Project Matrix assets, typed columns, generated accessors, or the spreadsheet editor | Excel workbooks, Grid2D maps, or AI JSON automation only | `Modules/unity-project-matrix/Skills/pmr-project-matrix/SKILL.md` |
@@ -32,6 +33,7 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | Change framework scene ownership used by LocalNet | `pmr-framework`, then `pmr-local-net` |
 | Change framework System registration used by RoomNet | `pmr-framework`, then `pmr-room-net` |
 | Build an Inspector with tabs or a searchable asset tree editor | `pmr-editor-toolkit` |
+| Extend behavior-tree actions or the GraphView tree editor | `pmr-behavior-tree` |
 | Inspect or install PMR module packages through AI | `pmr-package-ai` |
 | Inspect live Systems, events, or Models | `pmr-debug-ai` |
 | Inspect or update the PMR panel registry through AI | `pmr-ui-ai` |

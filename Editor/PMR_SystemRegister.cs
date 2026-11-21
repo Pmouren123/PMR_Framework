@@ -21,7 +21,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
     protected override float MinimumRightPaneWidth => 300f;
     protected override bool ShowPingButton => false;
     protected override bool ShowDeleteButton => false;
-    protected override float WindowHeaderHeight => 24f;
+    protected override float WindowHeaderHeight => 90f;
 
     [MenuItem("PMR_Framework/Debug/System Panel")]
     public static void Open()
@@ -32,6 +32,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
     protected override void OnEnable()
     {
         base.OnEnable();
+        minSize = new Vector2(640f, 360f);
         EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
     }
 
@@ -66,7 +67,9 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
 
     protected override void DrawWindowHeader(Rect rect)
     {
-        GUILayout.BeginArea(rect, EditorStyles.toolbar);
+        PMR_DebugPanelUtility.DrawHeader(new Rect(rect.x, rect.y, rect.width, 64f),
+            "Systems & Commands", "Inspect runtime systems · test registered commands");
+        GUILayout.BeginArea(new Rect(rect.x, rect.y + 66f, rect.width, 24f), EditorStyles.toolbar);
         using (new EditorGUILayout.HorizontalScope())
         {
             int nextScope = GUILayout.Toolbar(scopeFilter, PMR_DebugPanelUtility.ScopeTabs,
@@ -78,7 +81,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
             }
 
             GUILayout.FlexibleSpace();
-            GUILayout.Label(Application.isPlaying
+            if (rect.width > 760f) GUILayout.Label(Application.isPlaying
                 ? "Select a System to load its Commands"
                 : "Runtime systems are visible in Play Mode", EditorStyles.miniLabel);
         }
@@ -116,7 +119,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
                 : RuntimeHelpers.GetHashCode(system).ToString();
             var entry = new SystemEntry(type, system, registration);
             var node = PMR_SearchTreeNode<SystemEntry>.Item("system:" + type.AssemblyQualifiedName + ":" + identity,
-                (system.IsInitialized ? "[OK] " : "[  ] ") + type.Name, entry);
+                "[" + (system is PMR_BaseSystem host ? host.CommandCount : 0) + "] " + type.Name, entry);
             node.SearchText = type.FullName + " " + sceneName;
             node.StatusText = "P" + system.Priority;
             group.Add(node);
@@ -169,11 +172,26 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
             return;
         }
 
-        EditorGUILayout.LabelField("Registered Commands", EditorStyles.boldLabel);
-        EditorGUILayout.LabelField("Scope", PMR_DebugPanelUtility.GetScopeLabel(
-            entry.Registration.Scope == PMR_RegistrationScope.Scene, entry.Registration.SceneName));
-        EditorGUILayout.LabelField("State", host.IsInitialized ? "Initialized" : "Not initialized");
-        EditorGUILayout.LabelField("Count", host.CommandCount.ToString());
+        EditorGUILayout.Space(8);
+        using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
+        {
+            GUILayout.Label(entry.Type.Name, PMR_DebugPanelUtility.HeadingStyle);
+            GUILayout.Label(PMR_DebugPanelUtility.GetScopeLabel(
+                entry.Registration.Scope == PMR_RegistrationScope.Scene, entry.Registration.SceneName),
+                PMR_DebugPanelUtility.CaptionStyle);
+            using (new EditorGUI.DisabledScope(true))
+                EditorGUILayout.ObjectField("挂载对象", host.gameObject, typeof(GameObject), true);
+            GUILayout.Label("层级路径：" + GetHierarchyPath(host.transform),
+                EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.Space(6);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                PMR_DebugPanelUtility.DrawBadge(host.IsInitialized ? "Initialized" : "Registered", host.IsInitialized);
+                PMR_DebugPanelUtility.DrawBadge(host.CommandCount + " commands");
+                GUILayout.FlexibleSpace();
+            }
+        }
+        PMR_DebugPanelUtility.DrawSection("Commands", "Select parameters, then execute an operation or undo its saved state.");
         if (host.CommandCount == 0)
         {
             commandInputs.Clear();
@@ -193,6 +211,14 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
         }
     }
 
+    private static string GetHierarchyPath(Transform target)
+    {
+        var names = new Stack<string>();
+        for (Transform current = target; current != null; current = current.parent)
+            names.Push(current.name);
+        return string.Join("/", names);
+    }
+
     private void DrawCommand(PMR_BaseSystem host, ICommand command)
     {
         if (!commandInputs.TryGetValue(command, out CommandInput input))
@@ -201,19 +227,32 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
             commandInputs.Add(command, input);
         }
 
-        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
         {
-            EditorGUILayout.LabelField(command.GetType().Name, EditorStyles.boldLabel);
-            bool canExecute = input.ArgumentType == null || DrawArgument(input);
+            GUILayout.Label(input.Title, PMR_DebugPanelUtility.HeadingStyle);
+            if (input.Title != command.GetType().Name)
+                GUILayout.Label(command.GetType().Name, PMR_DebugPanelUtility.CaptionStyle);
+            PMR_DebugPanelUtility.DrawTags(input.Tags);
+            if (!string.IsNullOrWhiteSpace(input.Instruction))
+                GUILayout.Label(input.Instruction, EditorStyles.wordWrappedLabel);
+            EditorGUILayout.Space(8);
+            bool canExecute = DrawCommandFields(command, input);
+            if (input.ArgumentType != null)
+                canExecute &= DrawArgument(input);
+            EditorGUILayout.Space(8);
             using (new EditorGUILayout.HorizontalScope())
             {
                 using (new EditorGUI.DisabledScope(!canExecute))
                 {
-                    if (GUILayout.Button("Execute", EditorStyles.miniButton, GUILayout.Width(62f)))
+                    Color previous = GUI.backgroundColor;
+                    GUI.backgroundColor = EditorGUIUtility.isProSkin ? new Color(.35f, .65f, .95f) : new Color(.65f, .82f, 1f);
+                    bool execute = GUILayout.Button(new GUIContent("Execute", "Execute this command using the parameter above"), GUILayout.Width(92f), GUILayout.Height(26f));
+                    GUI.backgroundColor = previous;
+                    if (execute)
                         QueueCommand(host, command, input, false);
                 }
 
-                if (GUILayout.Button("Undo", EditorStyles.miniButton, GUILayout.Width(52f)))
+                if (GUILayout.Button(new GUIContent("Undo", "Call the command's own Undo implementation"), GUILayout.Width(64f), GUILayout.Height(26f)))
                     QueueCommand(host, command, input, true);
                 if (command.GetType().IsDefined(typeof(RegisterCommandAttribute), false) &&
                     PMR_DebugPanelUtility.TryLocateScript(command.GetType(), scriptCache, out _))
@@ -226,33 +265,70 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
     private static bool DrawArgument(CommandInput input)
     {
         Type type = input.ArgumentType;
-        EditorGUILayout.LabelField("Parameter type", type.FullName ?? type.Name);
+        GUILayout.Label("PARAMETER · " + (type.FullName ?? type.Name), PMR_DebugPanelUtility.CaptionStyle);
         if (!input.IsSupported)
         {
             EditorGUILayout.HelpBox("No parameter editor is available for this type. Execute it from code with a typed value.", MessageType.Info);
             return false;
         }
 
-        object value = input.Value;
-        if (type == typeof(string)) value = EditorGUILayout.TextField("Parameter", (string)value);
-        else if (type == typeof(bool)) value = EditorGUILayout.Toggle("Parameter", (bool)value);
-        else if (type == typeof(int)) value = EditorGUILayout.IntField("Parameter", (int)value);
-        else if (type == typeof(long)) value = EditorGUILayout.LongField("Parameter", (long)value);
-        else if (type == typeof(float)) value = EditorGUILayout.FloatField("Parameter", (float)value);
-        else if (type == typeof(double)) value = EditorGUILayout.DoubleField("Parameter", (double)value);
-        else if (type == typeof(Vector2)) value = EditorGUILayout.Vector2Field("Parameter", (Vector2)value);
-        else if (type == typeof(Vector3)) value = EditorGUILayout.Vector3Field("Parameter", (Vector3)value);
-        else if (type == typeof(Vector4)) value = EditorGUILayout.Vector4Field("Parameter", (Vector4)value);
-        else if (type == typeof(Vector2Int)) value = EditorGUILayout.Vector2IntField("Parameter", (Vector2Int)value);
-        else if (type == typeof(Vector3Int)) value = EditorGUILayout.Vector3IntField("Parameter", (Vector3Int)value);
-        else if (type == typeof(Color)) value = EditorGUILayout.ColorField("Parameter", (Color)value);
-        else if (type == typeof(Rect)) value = EditorGUILayout.RectField("Parameter", (Rect)value);
-        else if (type == typeof(Bounds)) value = EditorGUILayout.BoundsField("Parameter", (Bounds)value);
-        else if (type.IsEnum) value = EditorGUILayout.EnumPopup("Parameter", (Enum)value);
-        else value = EditorGUILayout.ObjectField("Parameter", value as UnityEngine.Object, type, true);
-
-        input.Value = value;
+        input.Value = DrawParameterValue("Parameter", type, input.Value);
         return true;
+    }
+
+    private static bool DrawCommandFields(ICommand command, CommandInput input)
+    {
+        bool supported = true;
+        foreach (FieldInfo field in input.Fields)
+        {
+            CommandParameterAttribute attribute = field.GetCustomAttribute<CommandParameterAttribute>();
+            string label = string.IsNullOrWhiteSpace(attribute.Label)
+                ? ObjectNames.NicifyVariableName(field.Name) : attribute.Label;
+            if (field.IsInitOnly || !IsSupportedParameterType(field.FieldType))
+            {
+                EditorGUILayout.HelpBox(label + ": the field must be writable and use a supported parameter type.", MessageType.Info);
+                supported = false;
+                continue;
+            }
+
+            EditorGUI.BeginChangeCheck();
+            object value = DrawParameterValue(label, field.FieldType, field.GetValue(command));
+            if (EditorGUI.EndChangeCheck())
+                field.SetValue(command, value);
+        }
+        return supported;
+    }
+
+    private static bool IsSupportedParameterType(Type type)
+    {
+        return type == typeof(string) || type == typeof(bool) ||
+            type == typeof(int) || type == typeof(long) || type == typeof(float) || type == typeof(double) ||
+            type == typeof(Vector2) || type == typeof(Vector3) || type == typeof(Vector4) ||
+            type == typeof(Vector2Int) || type == typeof(Vector3Int) ||
+            type == typeof(Color) || type == typeof(Rect) || type == typeof(Bounds) ||
+            type.IsEnum || typeof(UnityEngine.Object).IsAssignableFrom(type);
+    }
+
+    private static object DrawParameterValue(string label, Type type, object value)
+    {
+        if (type == typeof(string)) value = EditorGUILayout.TextField(label, (string)value ?? string.Empty);
+        else if (type == typeof(bool)) value = EditorGUILayout.Toggle(label, (bool)value);
+        else if (type == typeof(int)) value = EditorGUILayout.IntField(label, (int)value);
+        else if (type == typeof(long)) value = EditorGUILayout.LongField(label, (long)value);
+        else if (type == typeof(float)) value = EditorGUILayout.FloatField(label, (float)value);
+        else if (type == typeof(double)) value = EditorGUILayout.DoubleField(label, (double)value);
+        else if (type == typeof(Vector2)) value = EditorGUILayout.Vector2Field(label, (Vector2)value);
+        else if (type == typeof(Vector3)) value = EditorGUILayout.Vector3Field(label, (Vector3)value);
+        else if (type == typeof(Vector4)) value = EditorGUILayout.Vector4Field(label, (Vector4)value);
+        else if (type == typeof(Vector2Int)) value = EditorGUILayout.Vector2IntField(label, (Vector2Int)value);
+        else if (type == typeof(Vector3Int)) value = EditorGUILayout.Vector3IntField(label, (Vector3Int)value);
+        else if (type == typeof(Color)) value = EditorGUILayout.ColorField(label, (Color)value);
+        else if (type == typeof(Rect)) value = EditorGUILayout.RectField(label, (Rect)value);
+        else if (type == typeof(Bounds)) value = EditorGUILayout.BoundsField(label, (Bounds)value);
+        else if (type.IsEnum) value = EditorGUILayout.EnumPopup(label, (Enum)value);
+        else value = EditorGUILayout.ObjectField(label, value as UnityEngine.Object, type, true);
+
+        return value;
     }
 
     private void QueueCommand(PMR_BaseSystem host, ICommand command, CommandInput input, bool undo)
@@ -297,6 +373,23 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
     {
         public CommandInput(Type commandType)
         {
+            var fields = new List<FieldInfo>();
+            for (Type current = commandType; current != null; current = current.BaseType)
+            {
+                fields.InsertRange(0, current.GetFields(BindingFlags.Instance | BindingFlags.Public |
+                    BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                    .Where(field => field.IsDefined(typeof(CommandParameterAttribute), false))
+                    .OrderBy(field => field.MetadataToken));
+            }
+            Fields = fields.ToArray();
+            CommandInstructionAttribute instruction = commandType.GetCustomAttribute<CommandInstructionAttribute>(true);
+            Title = string.IsNullOrWhiteSpace(instruction?.Title) ? commandType.Name : instruction.Title;
+            Instruction = instruction?.Instruction;
+            Tags = string.Join(" / ", commandType.GetCustomAttributes<CommandTagAttribute>(true)
+                .Select(attribute => attribute.Tag)
+                .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                .Distinct());
+
             Type contract = commandType.GetInterfaces().FirstOrDefault(type =>
                 type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ICommand<>));
             if (contract == null)
@@ -304,18 +397,16 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
 
             ArgumentType = contract.GetGenericArguments()[0];
             ExecuteMethod = contract.GetMethod(nameof(ICommand.Execute), new[] { ArgumentType });
-            IsSupported = ArgumentType == typeof(string) || ArgumentType == typeof(bool) ||
-                ArgumentType == typeof(int) || ArgumentType == typeof(long) ||
-                ArgumentType == typeof(float) || ArgumentType == typeof(double) ||
-                ArgumentType == typeof(Vector2) || ArgumentType == typeof(Vector3) || ArgumentType == typeof(Vector4) ||
-                ArgumentType == typeof(Vector2Int) || ArgumentType == typeof(Vector3Int) ||
-                ArgumentType == typeof(Color) || ArgumentType == typeof(Rect) || ArgumentType == typeof(Bounds) ||
-                ArgumentType.IsEnum || typeof(UnityEngine.Object).IsAssignableFrom(ArgumentType);
+            IsSupported = IsSupportedParameterType(ArgumentType);
             if (IsSupported)
                 Value = ArgumentType == typeof(string) ? string.Empty :
                     ArgumentType.IsValueType ? Activator.CreateInstance(ArgumentType) : null;
         }
 
+        public FieldInfo[] Fields { get; }
+        public string Title { get; }
+        public string Instruction { get; }
+        public string Tags { get; }
         public Type ArgumentType { get; }
         public MethodInfo ExecuteMethod { get; }
         public bool IsSupported { get; }

@@ -7,6 +7,75 @@ using UnityEngine;
 
 internal static class PMR_DebugPanelUtility
 {
+    private static GUIStyle cardStyle;
+    private static GUIStyle headingStyle;
+    private static GUIStyle captionStyle;
+    private static GUIStyle tagStyle;
+    private static bool styledForDark;
+
+    private static void EnsureStyles()
+    {
+        if (cardStyle != null && styledForDark == EditorGUIUtility.isProSkin) return;
+        styledForDark = EditorGUIUtility.isProSkin;
+        cardStyle = new GUIStyle(EditorStyles.helpBox)
+        {
+            padding = new RectOffset(12, 12, 10, 10),
+            margin = new RectOffset(0, 0, 4, 8)
+        };
+        headingStyle = new GUIStyle(EditorStyles.boldLabel) { fontSize = 15, wordWrap = true };
+        captionStyle = new GUIStyle(EditorStyles.wordWrappedMiniLabel);
+        captionStyle.normal.textColor = styledForDark ? new Color(.64f, .68f, .73f) : new Color(.35f, .39f, .44f);
+        tagStyle = new GUIStyle(EditorStyles.helpBox)
+        {
+            fontSize = 10, wordWrap = true,
+            padding = new RectOffset(7, 7, 4, 4), margin = new RectOffset(0, 0, 4, 5)
+        };
+        tagStyle.normal.textColor = styledForDark ? new Color(.48f, .77f, 1f) : new Color(.12f, .36f, .6f);
+    }
+
+    public static GUIStyle CardStyle { get { EnsureStyles(); return cardStyle; } }
+    public static GUIStyle HeadingStyle { get { EnsureStyles(); return headingStyle; } }
+    public static GUIStyle CaptionStyle { get { EnsureStyles(); return captionStyle; } }
+
+    public static void DrawHeader(Rect rect, string title, string subtitle)
+    {
+        EnsureStyles();
+        EditorGUI.DrawRect(rect, styledForDark ? new Color(.15f, .17f, .20f) : new Color(.88f, .91f, .95f));
+        EditorGUI.DrawRect(new Rect(rect.x, rect.y, 3f, rect.height), new Color(.25f, .6f, .9f));
+        GUI.Label(new Rect(rect.x + 14, rect.y + 9, rect.width - 108, 23), title, headingStyle);
+        GUI.Label(new Rect(rect.x + 14, rect.y + 35, rect.width - 28, 20), subtitle, captionStyle);
+        Rect stateRect = new Rect(rect.xMax - 88, rect.y + 12, 76, 20);
+        GUI.Label(stateRect, Application.isPlaying ? "●  LIVE" : "○  EDIT", EditorStyles.centeredGreyMiniLabel);
+    }
+
+    public static void DrawHeader(string title, string subtitle)
+    {
+        DrawHeader(GUILayoutUtility.GetRect(0f, 64f, GUILayout.ExpandWidth(true)), title, subtitle);
+    }
+
+    public static void DrawBadge(string text, bool active = false)
+    {
+        Color previous = GUI.contentColor;
+        if (active) GUI.contentColor = EditorGUIUtility.isProSkin ? new Color(.55f, .86f, .68f) : new Color(.12f, .45f, .24f);
+        GUILayout.Label(text, EditorStyles.miniButton, GUILayout.ExpandWidth(false), GUILayout.Height(20));
+        GUI.contentColor = previous;
+    }
+
+    public static void DrawTags(string tags)
+    {
+        if (string.IsNullOrWhiteSpace(tags)) return;
+        EnsureStyles();
+        GUILayout.Label(tags, tagStyle);
+    }
+
+    public static void DrawSection(string title, string detail = null)
+    {
+        EditorGUILayout.Space(8);
+        EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
+        if (!string.IsNullOrEmpty(detail)) GUILayout.Label(detail, CaptionStyle);
+        EditorGUILayout.Space(4);
+    }
+
     public const int ScopeTabAll = 0;
     public const int ScopeTabGlobal = 1;
     public const int ScopeTabScene = 2;

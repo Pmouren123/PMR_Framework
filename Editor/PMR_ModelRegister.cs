@@ -8,8 +8,7 @@ using UnityEngine;
 
 public class PMR_ModelRegister : EditorWindow
 {
-    private GUIStyle titleStyle;
-    private GUIStyle TitleStyle => titleStyle ?? (titleStyle = new GUIStyle(EditorStyles.boldLabel) { richText = true });
+    private readonly Dictionary<Type, MonoScript> scriptCache = new Dictionary<Type, MonoScript>();
 
     private readonly Dictionary<string, bool> expandedModels = new Dictionary<string, bool>();
     private Vector2 scrollPosition;
@@ -25,6 +24,7 @@ public class PMR_ModelRegister : EditorWindow
 
     private void OnEnable()
     {
+        minSize = new Vector2(560f, 360f);
         EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
     }
 
@@ -44,9 +44,11 @@ public class PMR_ModelRegister : EditorWindow
 
     private void OnGUI()
     {
+        PMR_DebugPanelUtility.DrawHeader("Models", "Inspect ownership · expand a model to view its live data");
         DrawToolbar();
 
         scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
+        EditorGUILayout.BeginVertical(EditorStyles.inspectorDefaultMargins);
 
         string scope = ScopeFilterName();
         List<PMR_DebugModelItem> items = PMR_DebugInspector.CollectModels(
@@ -91,6 +93,7 @@ public class PMR_ModelRegister : EditorWindow
                 EditorGUILayout.HelpBox("No PMR_BaseModel types match the current filter.", MessageType.Info);
         }
 
+        EditorGUILayout.EndVertical();
         EditorGUILayout.EndScrollView();
     }
 
@@ -118,7 +121,7 @@ public class PMR_ModelRegister : EditorWindow
             return false;
 
         EditorGUILayout.Space(3f);
-        EditorGUILayout.LabelField($"<color=#FF9800>{title} ({models.Count})</color>", TitleStyle);
+        PMR_DebugPanelUtility.DrawSection(title, models.Count + " models");
 
         for (int i = 0; i < models.Count; i++)
             DrawEntry(models[i]);
@@ -128,34 +131,35 @@ public class PMR_ModelRegister : EditorWindow
 
     private void DrawEntry(PMR_DebugModelItem item)
     {
-        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+        EditorGUILayout.BeginVertical(PMR_DebugPanelUtility.CardStyle);
         EditorGUILayout.BeginHorizontal();
 
-        string state = !item.present ? "[--]" : item.initialized ? "[OK]" : "[  ]";
         bool expanded = false;
         expandedModels.TryGetValue(item.id, out expanded);
-        bool nextExpanded = EditorGUILayout.Foldout(expanded, $"{state} {item.typeName}", true);
+        bool nextExpanded = EditorGUILayout.Foldout(expanded, item.typeName, true, EditorStyles.foldoutHeader);
         if (nextExpanded != expanded)
             expandedModels[item.id] = nextExpanded;
 
-        EditorGUILayout.LabelField(
+        EditorGUILayout.EndHorizontal();
+        EditorGUILayout.Space(6f);
+        EditorGUILayout.BeginHorizontal();
+        PMR_DebugPanelUtility.DrawBadge(
             item.present ? (item.initialized ? "Initialized" : "Registered") : "Definition",
-            GUILayout.Width(90f));
-        EditorGUILayout.LabelField($"Data: {item.dataCount}", GUILayout.Width(70f));
+            item.present && item.initialized);
+        PMR_DebugPanelUtility.DrawBadge($"Data: {item.dataCount}");
         GUILayout.FlexibleSpace();
 
-        var scripts = new Dictionary<Type, MonoScript>();
-        PMR_DebugPanelUtility.DrawScriptButton(FindModelType(item.fullName), scripts, "PMR Model Panel");
+        PMR_DebugPanelUtility.DrawScriptButton(FindModelType(item.fullName), scriptCache, "PMR Model Panel");
 
         EditorGUILayout.EndHorizontal();
 
         string runtimeScope = PMR_DebugPanelUtility.GetScopeLabel(item.scope == "scene", item.sceneName);
-        EditorGUILayout.LabelField(
+        GUILayout.Label(
             item.present
                 ? $"Runtime: {runtimeScope} | Declared: {FormatDeclaredOwner(item.declaredOwner)}"
                 : $"Declared: {FormatDeclaredOwner(item.declaredOwner)}",
-            EditorStyles.miniLabel);
-        EditorGUILayout.LabelField(item.fullName, EditorStyles.miniLabel);
+            PMR_DebugPanelUtility.CaptionStyle);
+        GUILayout.Label(item.fullName, PMR_DebugPanelUtility.CaptionStyle);
 
         if (nextExpanded)
             DrawDetails(item);
@@ -200,7 +204,7 @@ public class PMR_ModelRegister : EditorWindow
         for (int i = 0; i < fields.Count; i++)
         {
             PMR_DebugFieldItem field = fields[i];
-            EditorGUILayout.LabelField($"{field.name} : {field.type} = {field.value}", EditorStyles.miniLabel);
+            GUILayout.Label($"{field.name} : {field.type} = {field.value}", EditorStyles.wordWrappedLabel);
         }
 
         EditorGUI.indentLevel--;

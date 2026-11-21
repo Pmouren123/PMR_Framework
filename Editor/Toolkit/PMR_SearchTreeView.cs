@@ -35,6 +35,29 @@ namespace PMR.Editor
         public event Action<PMR_SearchTreeNode<T>> NodeSelected;
         public event Action<PMR_SearchTreeNode<T>> NodeDoubleClicked;
         public event Action<PMR_SearchTreeNode<T>> NodeContextClicked;
+        public Func<IReadOnlyList<PMR_SearchTreeNode<T>>, bool> CanDragNodes;
+        public Action<IReadOnlyList<PMR_SearchTreeNode<T>>> StartNodeDrag;
+        public Func<PMR_SearchTreeNode<T>, bool, DragAndDropVisualMode> DropOnNode;
+
+        protected override bool CanStartDrag(CanStartDragArgs args) => CanDragNodes?.Invoke(GetSelectedNodes()) ?? false;
+
+        protected override void SetupDragAndDrop(SetupDragAndDropArgs args)
+        {
+            var nodes = new List<PMR_SearchTreeNode<T>>();
+            foreach (int id in args.draggedItemIDs)
+            {
+                var node = GetNode(id);
+                if (node != null) nodes.Add(node);
+            }
+            if (CanDragNodes?.Invoke(nodes) == true) StartNodeDrag?.Invoke(nodes);
+        }
+
+        protected override DragAndDropVisualMode HandleDragAndDrop(DragAndDropArgs args)
+        {
+            if (args.dragAndDropPosition != DragAndDropPosition.UponItem || args.parentItem == null)
+                return DragAndDropVisualMode.Rejected;
+            return DropOnNode?.Invoke(GetNode(args.parentItem.id), args.performDrop) ?? DragAndDropVisualMode.Rejected;
+        }
 
         public int NodeCount => nodesById.Count;
 

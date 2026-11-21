@@ -140,7 +140,13 @@ While playing, `PMR_Framework/Debug/System Panel` uses `PMR_SearchTreeEditorWind
 
 For generic Commands, the panel supports parameter inputs for `string`, `bool`, `int`, `long`, `float`, `double`, enums, `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int`, `Color`, `Rect`, `Bounds`, and `UnityEngine.Object` or derived types. Other types show an unsupported-input message and disable Execute only; Undo and Script remain available. Runtime code can still pass any T through `ExecuteCommand<TCommand, TParameter>(parameter)`. Do not fall back to parameterless Execute for generic Commands.
 
+Optional editor metadata lives in the `PMR` namespace: `[CommandTag("tag")]` supports multiple inherited tags; `[CommandInstruction("title", "instruction")]` supplies an inherited title and testing help text, overridden by a derived class's attribute. The System Panel caches and displays this metadata per Command instance, falls back to the class name for a blank title, and skips blank tags/instructions. These attributes do not register or execute Commands; continue to use `[RegisterCommand]` for automatic hosting.
+
+Mark writable instance fields with `[PMR.CommandParameter]` or `[PMR.CommandParameter("Target")]` to expose them in the System Panel, including private fields declared by base Commands. Supported field types match generic parameter inputs; `GameObject`, Component, and asset references use an ObjectField that accepts scene objects. Edits write directly to the hosted Command instance and parameterless `Execute()` can read those fields. Generic Commands still require their typed parameter. Readonly or unsupported marked fields disable Execute with a diagnostic. This is editor parameter binding, not Unity scene/asset persistence: values last only for the Command instance's lifetime and are lost when it is recreated or the domain reloads.
+
 Command buttons defer invocation until after GUI drawing and recheck that the host and Command are still registered. Verify these boundaries in [the System panel](../../../Editor/PMR_SystemRegister.cs) and [the shared tree window](../../../Editor/Toolkit/PMR_SearchTreeEditorWindow.cs).
+
+The selected System's summary shows its attached GameObject as a read-only object field and its full hierarchy path. The toolbar's Object button selects and pings that same GameObject; this display does not reassign or move the System component.
 
 ## Add a Mailbox
 

@@ -239,6 +239,9 @@ namespace PMR.Editor
 
         /// <summary>Add custom entries to an item's context menu.</summary>
         protected virtual void BuildItemContextMenu(GenericMenu menu, PMR_SearchTreeNode<T> node) { }
+        protected virtual bool CanStartItemDrag(IReadOnlyList<PMR_SearchTreeNode<T>> nodes) => false;
+        protected virtual void StartItemDrag(IReadOnlyList<PMR_SearchTreeNode<T>> nodes) { }
+        protected virtual DragAndDropVisualMode HandleItemDrop(PMR_SearchTreeNode<T> target, bool performDrop) => DragAndDropVisualMode.Rejected;
 
         protected virtual bool ConfirmDeleteItem(T item)
         {
@@ -259,6 +262,9 @@ namespace PMR.Editor
             treeView.NodeSelected += SetSelectedNode;
             treeView.NodeDoubleClicked += HandleNodeDoubleClicked;
             treeView.NodeContextClicked += ShowNodeContextMenu;
+            treeView.CanDragNodes = CanStartItemDrag;
+            treeView.StartNodeDrag = StartItemDrag;
+            treeView.DropOnNode = HandleItemDrop;
         }
 
         private void DrawLeftToolbar(Rect rect)

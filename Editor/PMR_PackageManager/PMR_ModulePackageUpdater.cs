@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace PMR.Editor
 {
@@ -18,9 +22,48 @@ namespace PMR.Editor
     /// <summary>Checks Git-backed packages and applies an explicitly requested update.</summary>
     public static class PMR_ModulePackageUpdater
     {
+        private static readonly ConcurrentDictionary<string, object> GitCacheLocks =
+            new ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+
         public static PMR_ModulePackageUpdateResult Check(PMR_ModulePackageInfo localPackage)
         {
-            var result = new PMR_ModulePackageUpdateResult
+            if (!TryPrepareCheck(localPackage, out PMR_ModulePackageUpdateResult result, out var source))
+                return result;
+
+            GitFetchResult fetched = FetchSource(source);
+            return CompleteCheck(localPackage, source, result, fetched);
+        }
+
+        /// <summary>
+        /// Starts on the Unity editor thread and resumes there to read module metadata.
+        /// Only the Git fetch/clone runs on a worker; no Unity or package-reader API
+        /// is accessed by that worker. The synchronous Check API remains available.
+        /// </summary>
+        public static async Task<PMR_ModulePackageUpdateResult> CheckAsync(PMR_ModulePackageInfo localPackage)
+        {
+            if (SynchronizationContext.Current == null)
+            {
+                return new PMR_ModulePackageUpdateResult
+                {
+                    Error = "CheckAsync must start on the Unity editor synchronization context."
+                };
+            }
+
+            // GetGitCachePath accesses Application.dataPath, so prepare before Task.Run.
+            if (!TryPrepareCheck(localPackage, out PMR_ModulePackageUpdateResult result, out var source))
+                return result;
+
+            GitFetchResult fetched = await Task.Run(() => FetchSource(source)).ConfigureAwait(true);
+            return CompleteCheck(localPackage, source, result, fetched);
+        }
+
+        private static bool TryPrepareCheck(
+            PMR_ModulePackageInfo localPackage,
+            out PMR_ModulePackageUpdateResult result,
+            out PMR_ModulePackageSourceStore.GitSource source)
+        {
+            source = null;
+            result = new PMR_ModulePackageUpdateResult
             {
                 LocalVersion = localPackage != null ? localPackage.Version : string.Empty
             };
@@ -28,30 +71,55 @@ namespace PMR.Editor
             if (localPackage == null)
             {
                 result.Error = "Package is empty.";
-                return result;
+                return false;
             }
 
             result.GitUrl = GetGitUrl(localPackage);
             if (string.IsNullOrWhiteSpace(result.GitUrl))
             {
                 result.Error = "Package has no Git source.";
-                return result;
+                return false;
             }
 
-            var source = new PMR_ModulePackageSourceStore.GitSource
+            source = new PMR_ModulePackageSourceStore.GitSource
             {
                 gitUrl = result.GitUrl,
                 cachePath = PMR_ModulePackageSourceStore.GetGitCachePath(result.GitUrl)
             };
+            return true;
+        }
 
-            if (!PMR_ModulePackageGit.PullOrClone(source, out string output))
+        private static object GetCacheLock(PMR_ModulePackageSourceStore.GitSource source)
+        {
+            string cachePath = Path.GetFullPath(source.cachePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return GitCacheLocks.GetOrAdd(cachePath, _ => new object());
+        }
+
+        private static GitFetchResult FetchSource(PMR_ModulePackageSourceStore.GitSource source)
+        {
+            // Shared by Check and CheckAsync, preventing concurrent Git processes
+            // from changing one cache checkout or contending on .git/index.lock.
+            lock (GetCacheLock(source))
+            {
+                bool succeeded = PMR_ModulePackageGit.PullOrClone(source, out string output);
+                return new GitFetchResult { Succeeded = succeeded, Output = output ?? string.Empty };
+            }
+        }
+
+        private static PMR_ModulePackageUpdateResult CompleteCheck(
+            PMR_ModulePackageInfo localPackage,
+            PMR_ModulePackageSourceStore.GitSource source,
+            PMR_ModulePackageUpdateResult result,
+            GitFetchResult fetched)
+        {
+            result.GitOutput = fetched.Output;
+
+            if (!fetched.Succeeded)
             {
                 result.Error = "Failed to fetch the Git source.";
-                result.GitOutput = output ?? string.Empty;
                 return result;
             }
 
-            result.GitOutput = output ?? string.Empty;
             string workingPath = PMR_ModulePackageGit.GetWorkingPath(source);
             var remoteSource = new PMR_ModulePackageSource
             {
@@ -74,6 +142,12 @@ namespace PMR.Editor
             result.UpdateAvailable = CompareVersions(result.RemoteVersion, result.LocalVersion) > 0;
             result.Succeeded = true;
             return result;
+        }
+
+        private struct GitFetchResult
+        {
+            public bool Succeeded;
+            public string Output;
         }
 
         private static PMR_ModulePackageInfo FindMatching(

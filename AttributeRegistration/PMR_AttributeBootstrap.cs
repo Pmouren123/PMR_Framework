@@ -22,10 +22,13 @@ namespace PMR
 
         private static void Apply()
         {
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            for (int i = 0; i < assemblies.Length; i++)
+#if UNITY_6000_6_OR_NEWER
+            var assemblies = UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
+#else
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+#endif
+            foreach (Assembly assembly in assemblies)
             {
-                Assembly assembly = assemblies[i];
                 if (!ShouldScan(assembly))
                     continue;
 

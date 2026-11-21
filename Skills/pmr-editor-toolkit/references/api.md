@@ -38,6 +38,8 @@ Section levels are `Primary`, `Secondary`, and `Tertiary`. They add indentation 
 
 ## Search Tree Window
 
+Drag and drop is opt-in: override `CanStartItemDrag(nodes)`, `StartItemDrag(nodes)` and `HandleItemDrop(target, performDrop)`. The shared tree forwards drag initiation and drops onto nodes; it rejects between-row/background drops. The consumer owns payloads, hover validation and mutation. Defer rebuilding the tree until after the drop event finishes. Default consumers remain unable to drag/drop.
+
 The common case is a ScriptableObject asset browser. Asset GUIDs make stable node keys.
 
 ```csharp

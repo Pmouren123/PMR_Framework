@@ -55,6 +55,47 @@ namespace PMR
         public Type SystemType => SystemTypes.Length > 0 ? SystemTypes[0] : null;
     }
 
+    /// <summary>Optional display tag for a Command in the editor System Panel.</summary>
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = true)]
+    public sealed class CommandTagAttribute : Attribute
+    {
+        public CommandTagAttribute(string tag)
+        {
+            Tag = tag ?? string.Empty;
+        }
+
+        public string Tag { get; }
+    }
+
+    /// <summary>
+    /// Exposes an instance field as an editable Command parameter in the System Panel.
+    /// Values belong to the live Command instance; this does not persist them to a scene or asset.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field, Inherited = true, AllowMultiple = false)]
+    public sealed class CommandParameterAttribute : Attribute
+    {
+        public CommandParameterAttribute(string label = null)
+        {
+            Label = label;
+        }
+
+        public string Label { get; }
+    }
+
+    /// <summary>Optional title and testing instructions for a Command in the editor System Panel.</summary>
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
+    public sealed class CommandInstructionAttribute : Attribute
+    {
+        public CommandInstructionAttribute(string title, string instruction)
+        {
+            Title = title ?? string.Empty;
+            Instruction = instruction ?? string.Empty;
+        }
+
+        public string Title { get; }
+        public string Instruction { get; }
+    }
+
     public enum PMR_ServiceLifetime
     {
         Singleton,

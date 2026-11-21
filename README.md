@@ -227,6 +227,8 @@ Command 是纯 C# 操作，由 System 持有。使用 `[RegisterCommand]` 时，
 using PMR_Command;
 
 [RegisterCommand(typeof(PlayerSystem))]
+[CommandTag("资源")]
+[CommandInstruction("增加金币", "填写金币数量后点击 Execute；Undo 撤销最近一次成功执行。")]
 public sealed class AddCoinsCommand : BaseCommand<int>
 {
     private PlayerModel executedModel;
@@ -249,6 +251,8 @@ public sealed class AddCoinsCommand : BaseCommand<int>
     }
 }
 ```
+
+`CommandTag` 和 `CommandInstruction` 位于 `PMR` 命名空间，仅提供编辑器显示元数据，不改变注册或执行行为。运行时打开 `PMR_Framework/Debug/System Panel` 并选中宿主 System，命令卡片会显示标签、标题和说明。`CommandTag` 可重复添加；两种特性均可继承，派生类的 `CommandInstruction` 覆盖基类说明。未填写标题时显示命令类名，未添加特性的命令保持原有显示。
 
 多个 System 可以一次填写：
 

@@ -20,11 +20,11 @@ public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.Ev
     protected override float MinimumRightPaneWidth => 360f;
     protected override bool ShowPingButton => false;
     protected override bool ShowDeleteButton => false;
-    protected override float WindowHeaderHeight => 24f;
+    protected override float WindowHeaderHeight => 90f;
 
     protected override void OnEnable()
     {
-        base.OnEnable(); EditorApplication.update += UpdateWindow; EditorApplication.playModeStateChanged += PlayModeChanged;
+        base.OnEnable(); minSize = new Vector2(640f, 360f); EditorApplication.update += UpdateWindow; EditorApplication.playModeStateChanged += PlayModeChanged;
     }
     protected override void OnDisable()
     {
@@ -35,8 +35,9 @@ public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.Ev
 
     protected override void DrawWindowHeader(Rect rect)
     {
-        GUILayout.BeginArea(rect, EditorStyles.toolbar); EditorGUILayout.BeginHorizontal();
-        GUILayout.Label("事件统计", EditorStyles.boldLabel, GUILayout.Width(70));
+        PMR_DebugPanelUtility.DrawHeader(new Rect(rect.x, rect.y, rect.width, 64f),
+            "Events", "Inspect subscriptions · invoke events with typed parameters");
+        GUILayout.BeginArea(new Rect(rect.x, rect.y + 66f, rect.width, 24f), EditorStyles.toolbar); EditorGUILayout.BeginHorizontal();
         int nextScope = GUILayout.Toolbar(scope, PMR_DebugPanelUtility.ScopeTabs, EditorStyles.toolbarButton, GUILayout.Width(180));
         if (nextScope != scope) { scope = nextScope; ReloadTree(); }
         GUILayout.FlexibleSpace();
@@ -81,25 +82,34 @@ public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.Ev
     protected override void DrawItemEditor(EventFieldInfo e)
     {
         if (e == null) return;
-        EditorGUILayout.LabelField(e.FieldName, EditorStyles.boldLabel);
+        EditorGUILayout.Space(8);
+        using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
+        {
+        GUILayout.Label(e.FieldName, PMR_DebugPanelUtility.HeadingStyle);
         EditorGUILayout.LabelField("EventCenter", e.DeclaringTypeName);
         EditorGUILayout.BeginHorizontal();
         EditorGUILayout.LabelField("Type", e.Generic ? "PMR_Event<" + e.GenericName + ">" : "PMR_Event");
         PMR_DebugPanelUtility.DrawScriptButton(e.DeclaringType, scripts, "PMR Event Panel"); EditorGUILayout.EndHorizontal();
+        }
         EditorGUILayout.Space(6);
         DrawInputTest(e);
         EditorGUILayout.Space(6);
         if (!Application.isPlaying || e.Instance == null) { EditorGUILayout.HelpBox("Event statistics are available while playing.", MessageType.Info); return; }
         IReadOnlyList<PMR_EventSubscriberInfo> subs = Subscribers(e.Instance);
-        EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
-        EditorGUILayout.LabelField("Subscribers", Count(e.Instance, "SubscriberCount").ToString()); EditorGUILayout.LabelField("Invokes", Count(e.Instance, "InvokeCount").ToString());
+        EditorGUILayout.BeginHorizontal(PMR_DebugPanelUtility.CardStyle);
+        PMR_DebugPanelUtility.DrawBadge(Count(e.Instance, "SubscriberCount") + " subscribers", true);
+        PMR_DebugPanelUtility.DrawBadge(Count(e.Instance, "InvokeCount") + " invokes");
+        GUILayout.FlexibleSpace();
         EditorGUILayout.EndHorizontal();
-        for (int i = 0; i < subs.Count; i++) if (ShowScope(subs[i].Scope)) EditorGUILayout.LabelField(Describe(subs[i]), EditorStyles.miniLabel);
+        PMR_DebugPanelUtility.DrawSection("Subscribers");
+        for (int i = 0; i < subs.Count; i++) if (ShowScope(subs[i].Scope))
+            using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
+                GUILayout.Label(Describe(subs[i]), EditorStyles.wordWrappedLabel);
     }
 
     private void DrawInputTest(EventFieldInfo e)
     {
-        EditorGUILayout.LabelField("输入测试", EditorStyles.boldLabel);
+        PMR_DebugPanelUtility.DrawSection("Test Event", "Invoke this event directly to inspect listener behavior.");
         if (!Application.isPlaying || e.Instance == null) { EditorGUILayout.HelpBox("请进入 Play Mode 后测试事件。", MessageType.Info); return; }
         if (!e.Generic)
         {

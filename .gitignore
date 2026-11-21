@@ -69,12 +69,6 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+# Keep installed PMR modules visible to the project's Git repository.
 /Modules
 
-#PMR
-/Modules
-
-!/Modules/
-/Modules/*
-!/Modules/pmr_-storage/
-!/Modules/pmr_-storage.meta
