@@ -17,7 +17,8 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | `pmr-excel` | Working on installed PMR Excel ScriptableObject export/import or workbook format | General spreadsheets or runtime serialization | `Modules/pmr_-excel/Skills/pmr-excel/SKILL.md` |
 | `pmr-local-net` | Working on installed PMR LocalNet host/client, transport, rooms, synchronized objects, RPC, or SyncVar | Remote HTTP/WebSocket clients, or PMR RoomNet TCP rooms | `Modules/pmr_-local-net/Skills/pmr-local-net/SKILL.md` |
 | `pmr-net` | Working on installed PMR Net remote HTTP or WebSocket clients | LAN multiplayer, RoomNet rooms, RPC, or synchronized objects | `Modules/pmr_-net/Skills/pmr-net/SKILL.md` |
-| `pmr-room-net` | Working on PMR RoomNet rooms, UDP LAN search, PunchSystem NAT traversal, Steam lobby/P2P docking, mock Host/Client tests, host/client, RoomRegister, state sync, spawn, NetworkTransform, NetworkAnimator, SyncVar, or tagged RPCs | Remote HTTP/WebSocket clients, or core lifecycle without this module | `Modules/pmr_-room-net/Skills/pmr-room-net/SKILL.md` |
+| `pmr-room-net` | Working on PMR RoomNet rooms, UDP LAN search, PunchSystem NAT traversal, external transport providers, mock Host/Client tests, host/client, RoomRegister, state sync, spawn, NetworkTransform, NetworkAnimator, SyncVar, or tagged RPCs | Remote HTTP/WebSocket clients, or core lifecycle without this module | `Modules/pmr_-room-net/Skills/pmr-room-net/SKILL.md` |
+| `pmr-steam-net` | SteamNet lobby/P2P, Steamworks.NET login/service/editor, Steam adapters and loopback | LAN rooms, RPC, spawn or sync alone | `Modules/pmr_-steam-net/Skills/pmr-steam-net/SKILL.md` |
 | `pmr-storage` | Working on installed PMR Storage providers, paths, backends, or persistence behavior | Generic Unity serialization outside PMR Storage | `Modules/pmr_-storage/Skills/pmr-storage/SKILL.md` |
 | `pmr-ui` | Working on installed PMR UI runtime managers, panels, layers, pooling, sorting, or editor tools | Structured panel-database automation only | `Modules/pmr_-ui/Skills/pmr-ui/SKILL.md` |
 | `pmr-ui-ai` | AI needs structured PMR panel discovery, validation, worker-thread Prefab scan JSON, UIKit generate/attach, registration, updates, or safe unregistration | General PMR UI implementation or manual EditorWindow design | `Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md` |
@@ -30,7 +31,9 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | Add a new PMR System | `pmr-framework` |
 | Diagnose LocalNet synchronization | `pmr-local-net` |
 | Diagnose RoomNet connection, register, or state sync | `pmr-room-net` |
-| Add RoomNet NAT punch or Steam docking | `pmr-room-net` |
+| Add RoomNet NAT punch | `pmr-room-net` |
+| Change Steam lobby/P2P or Steamworks.NET integration | `pmr-steam-net` |
+| Change provider contracts across RoomNet and SteamNet | `pmr-room-net`, then `pmr-steam-net` |
 | Change framework scene ownership used by LocalNet | `pmr-framework`, then `pmr-local-net` |
 | Change framework System registration used by RoomNet | `pmr-framework`, then `pmr-room-net` |
 | Build an Inspector with tabs or a searchable asset tree editor | `pmr-editor-toolkit` |

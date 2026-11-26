@@ -1,4 +1,4 @@
-﻿{
+{
     "protocol": "com.pmr.framework.package-registry",
     "protocolVersion": "1.3.0",
     "displayName": "PMR Official Registry",
@@ -92,8 +92,8 @@
             "summary": "局域网房间、NAT 穿透与状态同步。",
             "description": "",
             "descriptionParagraphs": [
-                "PMR RoomNet 用 UDP 广播搜房，对局默认走可靠 UDP，可选 TCP 或 Steam P2P。PunchSystem 负责 STUN、打洞和 Steam 大厅对接。",
-                "业务代码通过 PMR_RoomNet 开房、进房、生成玩家和同步。需要改端口、人数或预制体时，用 GameObject/PMR_Framework/RoomNet/挂到 MainFrameWork 或 挂到 ScenesFramework。"
+                "RoomNet 提供 LAN 搜房、可靠 UDP/TCP 房间、STUN、成员、生成、RPC 与状态同步。",
+                "Steam 大厅/P2P 及 Steamworks.NET 接入由依赖 RoomNet 的 PMR SteamNet 提供；RoomNet 通过通用 Provider 接口接入扩展。"
             ],
             "documentationUrl": "",
             "codeType": "",
@@ -103,6 +103,38 @@
             "gitUrl": "https://gitee.com/PXY2333/pmr_-room-net.git",
             "gitPath": "",
             "dependencies": [],
+            "tags": [],
+            "images": [],
+            "enabled": true
+        },
+        {
+            "id": "pmr-steam-net",
+            "moduleId": "PMR.SteamNet",
+            "registryId": "PMR.SteamNet",
+            "packageName": "",
+            "displayName": "PMR SteamNet",
+            "version": "0.1.0",
+            "scope": "",
+            "summary": "依赖 RoomNet 的 Steam 大厅与 P2P 联机扩展。",
+            "description": "",
+            "descriptionParagraphs": [
+                "提供 Steam Provider、P2P Transport、Steamworks.NET 服务与登录面板，复用 RoomNet 的房间、成员和同步。",
+                "必需依赖 PMR.RoomNet；Steamworks.NET 为 SDK 适配程序集的外部依赖。"
+            ],
+            "documentationUrl": "",
+            "codeType": "PMR.PMR_SteamPunchProvider",
+            "codeAssembly": "PMR.SteamNet",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/pmr_-steam-net",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-steam_-net.git",
+            "gitPath": "",
+            "dependencies": [
+                {
+                    "id": "PMR.RoomNet",
+                    "version": "0.1.0",
+                    "optional": false
+                }
+            ],
             "tags": [],
             "images": [],
             "enabled": true
