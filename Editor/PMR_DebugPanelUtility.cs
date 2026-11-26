@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using UnityEditor;
+using CompilationPipeline = UnityEditor.Compilation.CompilationPipeline;
 using UnityEngine;
 
 internal static class PMR_DebugPanelUtility
@@ -161,10 +164,57 @@ internal static class PMR_DebugPanelUtility
                 }
             }
 
-            cache[type] = script;
+            // Plain C# Commands can share a file with their System, so GetClass()
+            // and filename searches alone cannot locate them.
+            if (script == null)
+                script = LocateDeclaredScript(type);
+
+            if (script != null)
+                cache[type] = script;
         }
 
         return script != null;
+    }
+
+    private static MonoScript LocateDeclaredScript(Type type)
+    {
+        string typeName = type.Name.Split('`')[0];
+        string declaration = @"\b(?:class|struct|interface|enum|record)\s+" + Regex.Escape(typeName) + @"\b";
+        string namespacePattern = string.IsNullOrEmpty(type.Namespace) ? null :
+            @"\bnamespace\s+" + Regex.Escape(type.Namespace) + @"\s*[{;]";
+        MonoScript match = null;
+        foreach (UnityEditor.Compilation.Assembly assembly in CompilationPipeline.GetAssemblies())
+        {
+            if (assembly.name != type.Assembly.GetName().Name)
+                continue;
+
+            foreach (string path in assembly.sourceFiles)
+            {
+                if (!File.Exists(path))
+                    continue;
+                string source = File.ReadAllText(path);
+                if (source.IndexOf(typeName, StringComparison.Ordinal) < 0)
+                    continue;
+                // Ignore declarations mentioned only in comments or string literals.
+                source = Regex.Replace(source,
+                    "//[^\r\n]*|/\\*[\\s\\S]*?\\*/|@\"(?:\"\"|[^\"])*\"|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'", " ");
+                if (!Regex.IsMatch(source, declaration) ||
+                    namespacePattern != null && !Regex.IsMatch(source, namespacePattern))
+                    continue;
+
+                string assetPath = FileUtil.GetProjectRelativePath(path.Replace('\\', '/'));
+                if (string.IsNullOrEmpty(assetPath))
+                    assetPath = path.Replace('\\', '/');
+                MonoScript candidate = AssetDatabase.LoadAssetAtPath<MonoScript>(assetPath);
+                if (candidate == null)
+                    continue;
+                // Never choose an arbitrary file when declarations are ambiguous.
+                if (match != null && match != candidate)
+                    return null;
+                match = candidate;
+            }
+        }
+        return match;
     }
 
     public static bool DrawSearchField(ref string searchFilter)

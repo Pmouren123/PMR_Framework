@@ -45,7 +45,7 @@
     "includeState": {
       "type": "boolean",
       "default": false,
-      "description": "Include fields, data-store entries, or event subscribers."
+      "description": "Include fields, Model public properties and data-store entries, or event subscribers."
     },
     "registeredOnly": {
       "type": "boolean",

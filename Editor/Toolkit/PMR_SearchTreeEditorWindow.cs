@@ -75,6 +75,15 @@ namespace PMR.Editor
         /// <summary>Optional full-width header above the split panes, such as a tab bar.</summary>
         protected virtual void DrawWindowHeader(Rect rect) { }
 
+        /// <summary>Apply a query from a detail-pane shortcut using the normal tree search.</summary>
+        protected void SetSearchText(string query)
+        {
+            EnsureTree();
+            searchText = query ?? string.Empty;
+            treeView.searchString = searchText;
+            Repaint();
+        }
+
         protected virtual void OnEnable()
         {
             minSize = new Vector2(480f, 280f);

@@ -1,248 +1,225 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Globalization;
 using PMR.Editor;
 using PMR_Model;
 using UnityEditor;
 using UnityEngine;
 
-public class PMR_ModelRegister : EditorWindow
+public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
 {
-    private readonly Dictionary<Type, MonoScript> scriptCache = new Dictionary<Type, MonoScript>();
-
-    private readonly Dictionary<string, bool> expandedModels = new Dictionary<string, bool>();
-    private Vector2 scrollPosition;
-    private string searchFilter = string.Empty;
-    private int scopeFilter;
+    private const double RefreshInterval = 0.5d;
+    private readonly HashSet<string> expandedPaths = new HashSet<string>();
+    private List<PMR_DebugModelItem> models = new List<PMR_DebugModelItem>();
+    private List<PMR_ModelValueNode> valueRows;
+    private string selectedModelId;
+    private double nextRefreshTime;
 
     [MenuItem("PMR_Framework/Debug/Model Panel")]
     public static void Open()
     {
-        var window = GetWindow<PMR_ModelRegister>("Model Panel");
-        window.Show();
+        GetWindow<PMR_ModelRegister>("Model Panel").Show();
     }
 
-    private void OnEnable()
+    protected override float MinimumLeftPaneWidth => 220f;
+    protected override float MinimumRightPaneWidth => 340f;
+    protected override float WindowHeaderHeight => 64f;
+    protected override bool ShowPingButton => false;
+    protected override bool ShowDeleteButton => false;
+    protected override bool ShowDefaultContextItemsForMultiSelection => false;
+
+    protected override void OnEnable()
     {
-        minSize = new Vector2(560f, 360f);
+        base.OnEnable();
+        minSize = new Vector2(640f, 360f);
         EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
     }
 
-    private void OnDisable()
+    protected override void OnDisable()
     {
         EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+        valueRows = null;
+        base.OnDisable();
+    }
+
+    private void OnFocus()
+    {
+        ReloadTree();
+    }
+
+    private void OnInspectorUpdate()
+    {
+        if (focusedWindow != this || !Application.isPlaying ||
+            EditorApplication.timeSinceStartup < nextRefreshTime)
+            return;
+
+        nextRefreshTime = EditorApplication.timeSinceStartup + RefreshInterval;
+        List<PMR_DebugModelItem> current = CollectLiveModels();
+        // Value changes invalidate only the selected snapshot; keep tree selection and scroll stable.
+        valueRows = null;
+        if (HasModelListChanged(current))
+            ReloadTree();
+        Repaint();
     }
 
     private void OnPlayModeStateChanged(PlayModeStateChange state)
     {
+        models.Clear();
+        valueRows = null;
         EditorApplication.delayCall += () =>
         {
-            if (this == null) return;
-            Repaint();
+            if (this != null)
+                ReloadTree();
         };
     }
 
-    private void OnGUI()
+    protected override void DrawWindowHeader(Rect rect)
     {
-        PMR_DebugPanelUtility.DrawHeader("Models", "Inspect ownership · expand a model to view its live data");
-        DrawToolbar();
+        string subtitle = Application.isPlaying
+            ? "选择 Model 查看当前值，展开对象、列表或字典后读取内容"
+            : "运行后显示已实例化的 Model";
+        PMR_DebugPanelUtility.DrawHeader(rect, "Models", subtitle);
+    }
 
-        scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
-        EditorGUILayout.BeginVertical(EditorStyles.inspectorDefaultMargins);
-
-        string scope = ScopeFilterName();
-        List<PMR_DebugModelItem> items = PMR_DebugInspector.CollectModels(
-            scope, null, searchFilter, false, false, PMR_DebugInspector.MaxLimit);
-
-        if (scopeFilter == PMR_DebugPanelUtility.ScopeTabEnabled)
+    protected override IEnumerable<PMR_SearchTreeNode<PMR_DebugModelItem>> BuildTree()
+    {
+        models = CollectLiveModels();
+        valueRows = null;
+        nextRefreshTime = EditorApplication.timeSinceStartup + RefreshInterval;
+        var groups = new SortedDictionary<string, PMR_SearchTreeNode<PMR_DebugModelItem>>(StringComparer.Ordinal);
+        foreach (PMR_DebugModelItem model in models)
         {
-            items = items.Where(item => item.present && item.initialized).ToList();
-            if (!Application.isPlaying)
-                items.Clear();
-        }
-
-        bool drewAny = false;
-        if (Application.isPlaying)
-        {
-            IEnumerable<PMR_DebugModelItem> runtimeItems = items.Where(item => item.present);
-            drewAny |= DrawGroup("Global", runtimeItems.Where(item => item.scope == "global"));
-            foreach (var group in runtimeItems
-                         .Where(item => item.scope == "scene")
-                         .GroupBy(item => PMR_DebugPanelUtility.NormalizeSceneName(item.sceneName))
-                         .OrderBy(group => group.Key, StringComparer.Ordinal))
+            string key = model.scope == "scene" ? "scene:" + model.sceneName : "global";
+            if (!groups.TryGetValue(key, out PMR_SearchTreeNode<PMR_DebugModelItem> group))
             {
-                drewAny |= DrawGroup("Scene / " + group.Key, group);
+                string label = PMR_DebugPanelUtility.GetScopeLabel(model.scope == "scene", model.sceneName);
+                group = PMR_SearchTreeNode<PMR_DebugModelItem>.Group(key, label);
+                groups.Add(key, group);
             }
-        }
-        else
-        {
-            EditorGUILayout.HelpBox(
-                "Models are grouped by Global / Scene owner. Runtime instances are visible only in Play Mode.",
-                MessageType.Info);
-            drewAny |= DrawGroup("Global Definitions", items.Where(item => item.scope == "global"));
-            drewAny |= DrawGroup("Scene Definitions", items.Where(item => item.scope == "scene"));
+
+            string displayName = string.IsNullOrEmpty(model.alias) ? model.typeName : model.alias;
+            var node = PMR_SearchTreeNode<PMR_DebugModelItem>.Item(model.id, displayName, model);
+            node.SearchText = model.alias + " " + string.Join(" ", model.tags) + " " + model.fullName + " " + model.sceneName;
+            PMR_RegistrationMetadata.AddItem(group, model.tags, node);
         }
 
-        if (!drewAny)
+        if (groups.Count == 0)
+            yield return PMR_SearchTreeNode<PMR_DebugModelItem>.Group("empty", "No live Models");
+        foreach (var group in groups.Values)
+            yield return group;
+    }
+
+    protected override void OnNodeSelected(PMR_SearchTreeNode<PMR_DebugModelItem> node)
+    {
+        string id = node?.Value?.id;
+        if (selectedModelId != id)
+            expandedPaths.Clear();
+        selectedModelId = id;
+        valueRows = null;
+    }
+
+    protected override void DrawGroupEditor(PMR_SearchTreeNode<PMR_DebugModelItem> group)
+    {
+        EditorGUILayout.LabelField(group.Children.Count == 0 ? "暂无已实例化的 Model" : "选择 Model 查看数据");
+    }
+
+    protected override void DrawItemEditor(PMR_DebugModelItem summary)
+    {
+        if (valueRows == null)
         {
-            if (scopeFilter == PMR_DebugPanelUtility.ScopeTabEnabled && !Application.isPlaying)
-                EditorGUILayout.HelpBox("Enabled only shows initialized models in Play Mode.", MessageType.Info);
-            else if (scopeFilter == PMR_DebugPanelUtility.ScopeTabEnabled)
-                EditorGUILayout.HelpBox("No initialized models match the current filter.", MessageType.Info);
+            PMR_BaseModel model = PMR_DebugInspector.FindLiveModel(summary.id);
+            if (model == null)
+            {
+                EditorGUILayout.LabelField("实例已释放");
+                return;
+            }
+            valueRows = PMR_ModelValueNode.CreateModelRows(model);
+        }
+        var ancestors = new List<object>();
+        foreach (PMR_ModelValueNode row in valueRows)
+            DrawValue(row, summary.id + "/" + row.Name, ancestors);
+    }
+
+    private void DrawValue(PMR_ModelValueNode node, string path, List<object> ancestors)
+    {
+        string label = PMR_ModelValueNode.TypeLabel(node.ValueType) + " " + node.Name;
+        var content = new GUIContent(label, node.Error ?? label);
+        if (node.IsExpandable)
+        {
+            bool expanded = expandedPaths.Contains(path);
+            bool next = EditorGUILayout.Foldout(expanded, content, true);
+            if (next) expandedPaths.Add(path);
+            else expandedPaths.Remove(path);
+            if (!next) return;
+
+            object target = node.GetValue();
+            EditorGUI.indentLevel++;
+            if (node.Error != null) EditorGUILayout.LabelField(new GUIContent("读取失败", node.Error));
+            else if (target == null) EditorGUILayout.LabelField("null");
+            else if (ancestors.Exists(parent => ReferenceEquals(parent, target))) EditorGUILayout.LabelField("↻");
             else
-                EditorGUILayout.HelpBox("No PMR_BaseModel types match the current filter.", MessageType.Info);
-        }
-
-        EditorGUILayout.EndVertical();
-        EditorGUILayout.EndScrollView();
-    }
-
-    private void DrawToolbar()
-    {
-        EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-
-        if (PMR_DebugPanelUtility.DrawSearchField(ref searchFilter))
-            Repaint();
-
-        GUILayout.FlexibleSpace();
-        scopeFilter = GUILayout.Toolbar(
-            scopeFilter, PMR_DebugPanelUtility.ScopeTabsWithEnabled, EditorStyles.toolbarButton, GUILayout.Width(280f));
-
-        if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(60f)))
-            Repaint();
-
-        EditorGUILayout.EndHorizontal();
-    }
-
-    private bool DrawGroup(string title, IEnumerable<PMR_DebugModelItem> source)
-    {
-        List<PMR_DebugModelItem> models = source.OrderBy(item => item.fullName).ToList();
-        if (models.Count == 0)
-            return false;
-
-        EditorGUILayout.Space(3f);
-        PMR_DebugPanelUtility.DrawSection(title, models.Count + " models");
-
-        for (int i = 0; i < models.Count; i++)
-            DrawEntry(models[i]);
-
-        return true;
-    }
-
-    private void DrawEntry(PMR_DebugModelItem item)
-    {
-        EditorGUILayout.BeginVertical(PMR_DebugPanelUtility.CardStyle);
-        EditorGUILayout.BeginHorizontal();
-
-        bool expanded = false;
-        expandedModels.TryGetValue(item.id, out expanded);
-        bool nextExpanded = EditorGUILayout.Foldout(expanded, item.typeName, true, EditorStyles.foldoutHeader);
-        if (nextExpanded != expanded)
-            expandedModels[item.id] = nextExpanded;
-
-        EditorGUILayout.EndHorizontal();
-        EditorGUILayout.Space(6f);
-        EditorGUILayout.BeginHorizontal();
-        PMR_DebugPanelUtility.DrawBadge(
-            item.present ? (item.initialized ? "Initialized" : "Registered") : "Definition",
-            item.present && item.initialized);
-        PMR_DebugPanelUtility.DrawBadge($"Data: {item.dataCount}");
-        GUILayout.FlexibleSpace();
-
-        PMR_DebugPanelUtility.DrawScriptButton(FindModelType(item.fullName), scriptCache, "PMR Model Panel");
-
-        EditorGUILayout.EndHorizontal();
-
-        string runtimeScope = PMR_DebugPanelUtility.GetScopeLabel(item.scope == "scene", item.sceneName);
-        GUILayout.Label(
-            item.present
-                ? $"Runtime: {runtimeScope} | Declared: {FormatDeclaredOwner(item.declaredOwner)}"
-                : $"Declared: {FormatDeclaredOwner(item.declaredOwner)}",
-            PMR_DebugPanelUtility.CaptionStyle);
-        GUILayout.Label(item.fullName, PMR_DebugPanelUtility.CaptionStyle);
-
-        if (nextExpanded)
-            DrawDetails(item);
-
-        EditorGUILayout.EndVertical();
-    }
-
-    private void DrawDetails(PMR_DebugModelItem summary)
-    {
-        if (!summary.present)
-        {
-            EditorGUILayout.LabelField("No live instance. Enter Play Mode and create the Model to inspect state.",
-                EditorStyles.miniLabel);
+            {
+                ancestors.Add(target);
+                List<PMR_ModelValueNode> children = node.GetChildren();
+                foreach (PMR_ModelValueNode child in children)
+                    DrawValue(child, path + "/" + child.Name.Length + ":" + child.Name, ancestors);
+                if (node.Error != null) EditorGUILayout.LabelField(new GUIContent("读取失败", node.Error));
+                else if (children.Count == 0) EditorGUILayout.LabelField("空");
+                ancestors.RemoveAt(ancestors.Count - 1);
+            }
+            EditorGUI.indentLevel--;
             return;
         }
 
-        List<PMR_DebugModelItem> detailed = PMR_DebugInspector.CollectModels(
-            "all", summary.sceneName, null, true, true, PMR_DebugInspector.MaxLimit);
-        PMR_DebugModelItem item = detailed.Find(candidate => candidate.id == summary.id);
-        if (item == null)
+        object current = node.GetValue();
+        if (!node.IsEditable || node.Error != null)
         {
-            EditorGUILayout.LabelField("Live state is unavailable.", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(content, new GUIContent(node.Error == null
+                ? PMR_ModelValueNode.FormatSimple(current) : "读取失败", node.Error));
             return;
         }
 
-        EditorGUI.indentLevel++;
-        DrawFieldGroup("Fields", item.fields);
-        DrawFieldGroup("Data Store", item.data);
-        EditorGUI.indentLevel--;
+        EditorGUI.BeginChangeCheck();
+        object edited = DrawEditableValue(content, node.ValueType, current);
+        if (EditorGUI.EndChangeCheck()) node.SetValue(edited);
     }
 
-    private static void DrawFieldGroup(string title, List<PMR_DebugFieldItem> fields)
+    private static object DrawEditableValue(GUIContent label, Type type, object value)
     {
-        EditorGUILayout.LabelField($"{title} ({(fields != null ? fields.Count : 0)})", EditorStyles.miniBoldLabel);
-        if (fields == null || fields.Count == 0)
-        {
-            EditorGUILayout.LabelField("None", EditorStyles.miniLabel);
-            return;
-        }
-
-        EditorGUI.indentLevel++;
-        for (int i = 0; i < fields.Count; i++)
-        {
-            PMR_DebugFieldItem field = fields[i];
-            GUILayout.Label($"{field.name} : {field.type} = {field.value}", EditorStyles.wordWrappedLabel);
-        }
-
-        EditorGUI.indentLevel--;
+        if (type == typeof(string)) return EditorGUILayout.TextField(label, (string)value ?? string.Empty);
+        if (type == typeof(bool)) return EditorGUILayout.Toggle(label, (bool)value);
+        if (type == typeof(int)) return EditorGUILayout.IntField(label, (int)value);
+        if (type == typeof(long)) return EditorGUILayout.LongField(label, (long)value);
+        if (type == typeof(float)) return EditorGUILayout.FloatField(label, (float)value);
+        if (type == typeof(double)) return EditorGUILayout.DoubleField(label, (double)value);
+        if (type.IsEnum) return type.IsDefined(typeof(FlagsAttribute), false)
+            ? EditorGUILayout.EnumFlagsField(label, (Enum)value) : EditorGUILayout.EnumPopup(label, (Enum)value);
+        if (type == typeof(Vector2)) return EditorGUILayout.Vector2Field(label, (Vector2)value);
+        if (type == typeof(Vector3)) return EditorGUILayout.Vector3Field(label, (Vector3)value);
+        if (type == typeof(Vector4)) return EditorGUILayout.Vector4Field(label, (Vector4)value);
+        if (type == typeof(Vector2Int)) return EditorGUILayout.Vector2IntField(label, (Vector2Int)value);
+        if (type == typeof(Vector3Int)) return EditorGUILayout.Vector3IntField(label, (Vector3Int)value);
+        if (type == typeof(Color)) return EditorGUILayout.ColorField(label, (Color)value);
+        string text = EditorGUILayout.DelayedTextField(label, PMR_ModelValueNode.FormatSimple(value));
+        try { return Convert.ChangeType(text, type, CultureInfo.InvariantCulture); }
+        catch (FormatException) { return value; }
+        catch (OverflowException) { return value; }
     }
-
-    private string ScopeFilterName()
+    private static List<PMR_DebugModelItem> CollectLiveModels()
     {
-        if (scopeFilter == PMR_DebugPanelUtility.ScopeTabGlobal)
-            return "global";
-        if (scopeFilter == PMR_DebugPanelUtility.ScopeTabScene)
-            return "scene";
-        return "all";
+        return Application.isPlaying
+            ? PMR_DebugInspector.CollectModels("all", null, null, false, true, PMR_DebugInspector.MaxLimit)
+            : new List<PMR_DebugModelItem>();
     }
 
-    private static Type FindModelType(string fullName)
+    private bool HasModelListChanged(List<PMR_DebugModelItem> current)
     {
-        if (string.IsNullOrEmpty(fullName))
-            return null;
-
-        foreach (Type type in TypeCache.GetTypesDerivedFrom<PMR_BaseModel>())
-        {
-            if (type != null && type.FullName == fullName)
-                return type;
-        }
-
-        return null;
+        if (current.Count != models.Count)
+            return true;
+        for (int i = 0; i < current.Count; i++)
+            if (current[i].id != models[i].id || current[i].initialized != models[i].initialized)
+                return true;
+        return false;
     }
 
-    private static string FormatDeclaredOwner(string declaredOwner)
-    {
-        if (string.IsNullOrEmpty(declaredOwner))
-            return "Global";
-        if (declaredOwner.StartsWith("scene:"))
-        {
-            string scene = declaredOwner.Substring("scene:".Length);
-            return PMR_DebugPanelUtility.GetSceneScopeLabel(scene);
-        }
-
-        return "Global";
-    }
 }

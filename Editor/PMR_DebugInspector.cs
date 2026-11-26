@@ -181,10 +181,12 @@ namespace PMR.Editor
         }
 
         public static List<PMR_DebugModelItem> CollectModels(
-            string scope, string scene, string query, bool includeState, bool registeredOnly, int limit)
+            string scope, string scene, string query, bool includeState, bool registeredOnly, int limit,
+            string id = null)
         {
             var items = new List<PMR_DebugModelItem>();
             var seen = new HashSet<Type>();
+            var instances = new Dictionary<string, object>();
             PMR_ModelMgr manager = FindModelManager();
             Dictionary<Type, MonoScript> scripts = includeState ? new Dictionary<Type, MonoScript>() : null;
 
@@ -198,9 +200,12 @@ namespace PMR.Editor
                     Type type = model.GetType();
                     seen.Add(type);
                     PMR_SystemRegistrationInfo registration = manager.GetRegistration(model);
-                    PMR_DebugModelItem item = ToModelItem(type, model, registration, includeState, scripts);
-                    if (MatchesModel(item, scope, scene, query))
+                    PMR_DebugModelItem item = ToModelItem(type, model, registration);
+                    if (MatchesModel(item, scope, scene, query) && MatchesModelId(item, id))
+                    {
                         items.Add(item);
+                        instances[item.id] = model;
+                    }
                 }
             }
 
@@ -212,8 +217,8 @@ namespace PMR.Editor
                         continue;
 
                     PMR_DebugModelItem item = ToModelItem(
-                        type, null, ReadDeclaredModelRegistration(type), includeState, scripts);
-                    if (MatchesModel(item, scope, scene, query))
+                        type, null, ReadDeclaredModelRegistration(type));
+                    if (MatchesModel(item, scope, scene, query) && MatchesModelId(item, id))
                         items.Add(item);
                 }
             }
@@ -221,7 +226,38 @@ namespace PMR.Editor
             items.Sort(CompareModels);
             if (items.Count > limit)
                 items.RemoveRange(limit, items.Count - limit);
+
+            // Read values only after identity, filters and limit have selected the requested Models.
+            if (includeState)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    PMR_DebugModelItem item = items[i];
+                    if (!instances.TryGetValue(item.id, out object instance))
+                        continue;
+                    item.scriptPath = LocateScriptPath(instance.GetType(), scripts);
+                    CollectFields(instance, item.fields);
+                    CollectModelProperties(instance, item.properties);
+                    CollectDataStore(instance as PMR_BaseModel, item.data);
+                }
+            }
             return items;
+        }
+
+        private static bool MatchesModelId(PMR_DebugModelItem item, string id)
+        {
+            return string.IsNullOrWhiteSpace(id) || MatchesId(id, item.id, item.typeName, item.fullName, item.alias);
+        }
+
+        public static PMR_BaseModel FindLiveModel(string id)
+        {
+            PMR_ModelMgr manager = FindModelManager();
+            if (manager == null) return null;
+            foreach (object model in manager.GetAllModels())
+                if (model is PMR_BaseModel live &&
+                    BuildModelId(model.GetType(), manager.GetRegistration(model), true) == id)
+                    return live;
+            return null;
         }
 
         public static List<string> CollectSceneKeys()
@@ -278,6 +314,8 @@ namespace PMR.Editor
             {
                 id = BuildSystemId(type, registration),
                 typeName = type.Name,
+                alias = PMR_RegistrationMetadata.Get(type).Alias,
+                tags = new List<string>(PMR_RegistrationMetadata.Get(type).Tags),
                 fullName = type.FullName ?? type.Name,
                 assembly = type.Assembly.GetName().Name,
                 scope = ScopeName(registration.Scope),
@@ -334,15 +372,15 @@ namespace PMR.Editor
         private static PMR_DebugModelItem ToModelItem(
             Type type,
             object instance,
-            PMR_SystemRegistrationInfo registration,
-            bool includeState,
-            Dictionary<Type, MonoScript> scripts)
+            PMR_SystemRegistrationInfo registration)
         {
             RegisterModelAttribute registerAttribute = type.GetCustomAttribute<RegisterModelAttribute>(true);
             var item = new PMR_DebugModelItem
             {
                 id = BuildModelId(type, registration, instance != null),
                 typeName = type.Name,
+                alias = PMR_RegistrationMetadata.Get(type).Alias,
+                tags = new List<string>(PMR_RegistrationMetadata.Get(type).Tags),
                 fullName = type.FullName ?? type.Name,
                 assembly = type.Assembly.GetName().Name,
                 scope = ScopeName(registration.Scope),
@@ -356,16 +394,6 @@ namespace PMR.Editor
                 initialized = instance is PMR_BaseModel model && model.IsInitialized,
                 dataCount = instance is PMR_BaseModel dataModel ? dataModel.DataCount : 0
             };
-
-            if (includeState)
-            {
-                item.scriptPath = LocateScriptPath(type, scripts);
-                if (instance != null)
-                {
-                    CollectFields(instance, item.fields);
-                    CollectDataStore(instance as PMR_BaseModel, item.data);
-                }
-            }
 
             return item;
         }
@@ -521,6 +549,35 @@ namespace PMR.Editor
             }
         }
 
+        private static void CollectModelProperties(object instance, List<PMR_DebugFieldItem> properties)
+        {
+            PropertyInfo[] members = instance.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public);
+            for (int i = 0; i < members.Length && properties.Count < MaxFields; i++)
+            {
+                PropertyInfo property = members[i];
+                if (property.DeclaringType == typeof(PMR_BaseModel) ||
+                    property.GetGetMethod() == null || property.GetIndexParameters().Length != 0)
+                    continue;
+
+                string value;
+                try
+                {
+                    value = FormatValue(property.GetValue(instance));
+                }
+                catch (Exception exception)
+                {
+                    value = "<" + (exception.InnerException ?? exception).GetType().Name + ">";
+                }
+
+                properties.Add(new PMR_DebugFieldItem
+                {
+                    name = property.Name,
+                    type = DescribeType(property.PropertyType),
+                    value = value
+                });
+            }
+        }
+
         private static void CollectDataStore(PMR_BaseModel model, List<PMR_DebugFieldItem> data)
         {
             if (model == null || data == null)
@@ -570,7 +627,8 @@ namespace PMR.Editor
                 return false;
             if (!MatchesScene(scene, registrationScope, item.sceneName))
                 return false;
-            return ContainsQuery(query, item.id, item.typeName, item.fullName, item.gameObjectName, item.sceneName);
+            return ContainsQuery(query, item.id, item.typeName, item.fullName, item.gameObjectName, item.sceneName,
+                item.alias, string.Join(" ", item.tags));
         }
 
         private static bool MatchesEvent(
@@ -612,7 +670,8 @@ namespace PMR.Editor
                 return false;
             if (!MatchesScene(scene, registrationScope, item.sceneName))
                 return false;
-            return ContainsQuery(query, item.id, item.typeName, item.fullName, item.sceneName, item.declaredOwner);
+            return ContainsQuery(query, item.id, item.typeName, item.fullName, item.sceneName, item.declaredOwner,
+                item.alias, string.Join(" ", item.tags));
         }
 
         private static IReadOnlyList<PMR_EventSubscriberInfo> ReadSubscribers(object eventInstance)

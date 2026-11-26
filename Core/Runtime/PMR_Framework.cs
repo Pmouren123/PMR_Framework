@@ -15,6 +15,7 @@ namespace PMR
         private PMR_ModelMgr modelManager;
         private PMR_SystemMgr systemManager;
         private PMR_ServiceContainer serviceContainer;
+        private CLIRunTimeCore cli;
         private readonly Dictionary<ulong, PMR_SceneRuntime> runtimesByScene =
             new Dictionary<ulong, PMR_SceneRuntime>();
         private readonly Dictionary<string, PMR_SceneRuntime> runtimesByKey =
@@ -28,6 +29,7 @@ namespace PMR
         internal PMR_ModelMgr ModelMgr => modelManager;
         public PMR_SystemMgr SystemMgr => systemManager;
         public PMR_ServiceContainer Services => serviceContainer;
+        public CLIRunTimeCore CLI => cli;
         public IReadOnlyCollection<PMR_SceneRuntime> SceneRuntimes => runtimesByScene.Values;
         public PMR_SceneRuntime ActiveSceneRuntime => PMR_SceneRuntime.Current;
         public ScenesFramework ActiveSceneFramework => ActiveSceneRuntime as ScenesFramework;
@@ -154,6 +156,8 @@ namespace PMR
 
             systemManager = new PMR_SystemMgr();
             serviceContainer.RegisterInstance(systemManager);
+            cli = new CLIRunTimeCore(this);
+            serviceContainer.RegisterInstance(cli);
             systemManager.Initialize(true);
 
             isInitialized = true;
@@ -266,6 +270,8 @@ namespace PMR
                 runtimesByKey.Clear();
             }
 
+            cli?.Dispose();
+            cli = null;
             systemManager?.Dispose();
             modelManager?.Clear();
             serviceContainer?.Clear();

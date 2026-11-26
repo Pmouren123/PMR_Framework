@@ -4,6 +4,21 @@ using UnityEngine;
 
 namespace PMR
 {
+    /// <summary>Panel item name, independent of registration and CLI invocation names.</summary>
+    public abstract class PMR_AliasAttribute : Attribute
+    {
+        protected PMR_AliasAttribute(string alias) { Alias = alias ?? string.Empty; }
+        public string Alias { get; }
+    }
+
+    /// <summary>Panel folder path, ordered from outermost to innermost.</summary>
+    public abstract class PMR_TagAttribute : Attribute
+    {
+        protected PMR_TagAttribute(params string[] tags) { Tags = tags ?? Array.Empty<string>(); }
+        public string[] Tags { get; }
+        public string Tag => Tags.Length > 0 ? Tags[0] : string.Empty;
+    }
+
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     public sealed class RegisterSystemAttribute : Attribute
     {
@@ -37,7 +52,7 @@ namespace PMR
     }
 
     [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
-    public sealed class RegisterCommandAttribute : Attribute
+    public class RegisterCommandAttribute : Attribute
     {
         public RegisterCommandAttribute(params Type[] systemTypes)
         {
@@ -55,16 +70,46 @@ namespace PMR
         public Type SystemType => SystemTypes.Length > 0 ? SystemTypes[0] : null;
     }
 
-    /// <summary>Optional display tag for a Command in the editor System Panel.</summary>
-    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = true)]
-    public sealed class CommandTagAttribute : Attribute
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
+    public sealed class SystemAliasAttribute : PMR_AliasAttribute
     {
-        public CommandTagAttribute(string tag)
-        {
-            Tag = tag ?? string.Empty;
-        }
+        public SystemAliasAttribute(string alias) : base(alias) { }
+    }
 
-        public string Tag { get; }
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
+    public sealed class SystemTagAttribute : PMR_TagAttribute
+    {
+        public SystemTagAttribute(params string[] tags) : base(tags) { }
+    }
+
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
+    public sealed class ModelAliasAttribute : PMR_AliasAttribute
+    {
+        public ModelAliasAttribute(string alias) : base(alias) { }
+    }
+
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
+    public sealed class ModelTagAttribute : PMR_TagAttribute
+    {
+        public ModelTagAttribute(params string[] tags) : base(tags) { }
+    }
+
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
+    public sealed class CommandAliasAttribute : PMR_AliasAttribute
+    {
+        public CommandAliasAttribute(string alias) : base(alias) { }
+    }
+
+    /// <summary>Hides a Command from the editor System Panel without changing runtime hosting.</summary>
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
+    public sealed class HideCommandInPanelAttribute : Attribute
+    {
+    }
+
+    [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = true)]
+    public sealed class CommandTagAttribute : PMR_TagAttribute
+    {
+        public CommandTagAttribute(params string[] tags) : base(tags) { }
     }
 
     /// <summary>
@@ -86,6 +131,8 @@ namespace PMR
     [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
     public sealed class CommandInstructionAttribute : Attribute
     {
+        public CommandInstructionAttribute(string instruction) : this(string.Empty, instruction) { }
+
         public CommandInstructionAttribute(string title, string instruction)
         {
             Title = title ?? string.Empty;

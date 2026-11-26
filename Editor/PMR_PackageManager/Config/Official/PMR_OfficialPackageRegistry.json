@@ -1,4 +1,4 @@
-{
+﻿{
     "protocol": "com.pmr.framework.package-registry",
     "protocolVersion": "1.3.0",
     "displayName": "PMR Official Registry",
@@ -127,32 +127,6 @@
             "type": "local",
             "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Storage",
             "gitUrl": "https://gitee.com/PXY2333/pmr_-storage.git",
-            "gitPath": "",
-            "dependencies": [],
-            "tags": [],
-            "images": [],
-            "enabled": true
-        },
-        {
-            "id": "pmr-save-file-system",
-            "moduleId": "PMR.SaveFileSystem",
-            "registryId": "PMR.SaveFileSystem",
-            "packageName": "",
-            "displayName": "PMR Save File System",
-            "version": "0.1.0",
-            "scope": "",
-            "summary": "可视化存档结构与区块管理。",
-            "description": "",
-            "descriptionParagraphs": [
-                "基于 Odin 的可视化存档结构编辑器：可配置存档结构，支持值 / 对象 / 数组 / 字典 / 树 / 键值对多种结构。",
-                "按区块分多文件存储在 persistentDataPath，支持初始化默认值与整库 / 分组 / 区块 / 单路径四种粒度的重置；运行时代码按 \"blockId:path\" 直接读写。"
-            ],
-            "documentationUrl": "",
-            "codeType": "PMR.SaveFileSystem.PMR_SaveSystem",
-            "codeAssembly": "PMRSaveFileSystem",
-            "type": "local",
-            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_SaveFileSystemMaster",
-            "gitUrl": "https://gitee.com/alanfevm/pmr_-save-file-system-master",
             "gitPath": "",
             "dependencies": [],
             "tags": [],

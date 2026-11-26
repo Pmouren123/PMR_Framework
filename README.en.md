@@ -4,209 +4,384 @@
 
 <h1 align="center">PMR Framework</h1>
 
-<p align="center"><strong>v2.0.0</strong></p>
-
-<p align="center"><strong>Per Moudule Revolution</strong></p>
-
-<p align="center">A modular core runtime framework for Unity</p>
+<p align="center"><strong>v2.0.0</strong> · Unity core runtime framework</p>
 
 <p align="center">
-  <a href="./README.md"><img src="https://img.shields.io/badge/简体中文-555555?style=flat-square" alt="简体中文"></a>
-  <a href="./README.en.md" aria-current="page"><img src="https://img.shields.io/badge/English-Current-2F81F7?style=flat-square" alt="English (current language)"></a>
+  <a href="./README.md">简体中文</a> · <a href="./README.en.md" aria-current="page">English</a>
 </p>
 
-PMR Framework is a Unity core runtime framework for managing game systems, game data, commands, events, and scene lifecycles.
+PMR Framework manages Systems, Models, Commands, Events, and scene lifecycles. This README covers the core runtime, built-in CLI, and core editor tools.
 
-For a typical project, remember four things:
+## Navigation
 
-1. Place a `MainFrameWork` in the startup scene.
-2. Put business logic in `PMR_BaseSystem` subclasses.
-3. Put game state in `PMR_BaseModel` subclasses.
-4. Encapsulate reusable operations in `BaseCommand` subclasses and tag them with `[RegisterCommand(typeof(HostSystem))]`. The host System `new`s those Command instances when it is created.
+| Task | Start here |
+| --- | --- |
+| Set up the framework | [Getting started](#getting-started) |
+| Choose ownership and initialization/disposal boundaries | [Core objects and lifecycle](#lifecycle) |
+| Choose a Command base and understand registration/Undo | [Commands](#commands) |
+| Name and categorize System, Model, and Command panel items | [Panel names and folders](#panel-metadata) |
+| Inspect and edit live Model data | [Model debugging](#model-debugging) |
+| Implement and invoke CliCommand reversal | [Undoing a CliCommand](#cli-undo) |
+| Register console commands and use tags/paged help | [CLI](#cli) |
+| Use events, routing, services, and mailboxes | [Other core capabilities](#core-utilities) |
+| Find debugging tools and source | [Core editor tools](#editor-tools), [Source and documentation](#source) |
+| Diagnose lookup, CLI, and Undo failures | [FAQ](#faq) |
 
-These base classes are provided by the framework. Write project-specific logic and state in your own subclasses rather than modifying the framework base classes. For example: `PlayerSystem : PMR_BaseSystem`, `PlayerModel : PMR_BaseModel`, and `AddCoinsCommand : BaseCommand`.
+<a id="getting-started"></a>
 
-## 1. Getting Started
+## Getting started
 
-### Add the global entry point
+### 1. Dependencies and entry point
 
-In Unity, choose:
+Place the framework directory under your Unity project's `Assets`, preserving `.meta` files. The current [PMRFramework.asmdef](PMRFramework.asmdef) references `Unity.Addressables` and `Unity.ResourceManager`; install Addressables through Unity Package Manager first. Business assemblies reference `PMRFramework`; editor integrations reference `PMRFrameworkEditor`.
 
-`GameObject > PMR_Framework > MainFrameWork`
+In the startup scene, choose `GameObject > PMR_Framework > MainFrameWork`. Keep one global entry point; it persists across scenes.
 
-Use only one in the entire project. It persists across scenes.
+### 2. Define state and a business entry point
 
-### Manage scene-owned objects (optional)
-
-If a scene has its own Systems or Models, choose the following in that scene:
-
-`GameObject > PMR_Framework > ScenesFramework`
-
-Systems and Models registered with that `ScenesFramework` are automatically cleaned up when the scene unloads.
-
-### Scene GameObject routing (optional)
-
-Add `SceneGameObjectRouter` to any GameObject in the target scene. It automatically registers with the framework in its own Unity Scene, without requiring the same GameObject or an explicit registration call. Without a scene framework it stays unregistered and never creates one. Each framework accepts at most one Router; additional Routers are rejected.
-
-Drag same-scene objects into the Inspector to generate `FrameworkKey/root/child` routes, or edit custom aliases. Inactive objects are supported. Routes are case-sensitive; duplicate keys, destroyed targets, and cross-scene references resolve to null.
-
-Use `scene.Router(route)` / `GetGameObject` / `TryGetGameObject` to query, `RegisterGameObject` to add, `UpdateGameObject` to replace a target, `UnregisterGameObject` to remove, and `ClearGameObjects` to clear mappings. These operations never create, destroy, or move targets. `GameObjectRouter` exposes `ISceneGameObjectRouter`; `HasRouter` checks availability. Without a Router, queries return null, mutations return false, and clearing is a no-op.
-
-With additive scenes, only the first `ScenesFramework` in each Unity Scene is accepted; later frameworks in that same Scene are ignored with a warning, while frameworks in different Scenes coexist. `ScenesFramework.Current` / `ActiveSceneFramework` returns the first accepted framework without an additional warning. Use `ScenesFramework.GetSceneFrameworks()` / `MainFrameWork.Current.SceneFrameworks` to select from the list explicitly. Router registration always stays within its own Unity Scene, regardless of this convenience lookup.
-
-## 2. Four Core Concepts
-
-| Type | Responsibility | Common examples |
-| --- | --- | --- |
-| `System` | Execute logic and integrate with Unity's lifecycle | Combat, input, timers, quests |
-| `Model` | Store state; data only | Player coins, level progress, inventory |
-| `Command` | Encapsulate a directly executable operation | Change data, submit a request, trigger an action |
-| `Event` | Notify listeners of state changes | Coins changed, quest completed |
-
-Use a System for Unity lifecycle integration, a Model to remember data, a Command to encapsulate an operation, and an Event to notify others.
-
-`Command` binds to one or more Systems with `[RegisterCommand(typeof(HostSystem))]` or `[RegisterCommand(typeof(FirstSystem), typeof(SecondSystem))]`. When each System is created, the framework `new`s a separate Command instance for that System and hosts, looks up, and executes it. When the System is disposed or unregistered, remaining hosted Commands are unregistered automatically.
-
-## 3. Complete Example: Player Coins
-
-This example demonstrates a common global player-data workflow: register a Model by attribute and modify its data through a System.
-
-### PlayerModel.cs
+Save these as separate `PlayerModel.cs` and `PlayerSystem.cs` files in your project's business directory:
 
 ```csharp
 using PMR;
 using PMR_Model;
 
-[System.Serializable]
 [RegisterModel(FrameworkType.Main)]
 public sealed class PlayerModel : PMR_BaseModel
 {
     public int Coins;
-    public int Level = 1;
 }
 ```
-
-The framework creates `PMR_BaseModel` subclasses directly. For a regular class, keep a public parameterless constructor.
-
-### PlayerSystem.cs
 
 ```csharp
 using PMR;
 
+[RegisterSystem(FrameworkType.Main)]
 public sealed class PlayerSystem : PMR_BaseSystem
 {
-    private PlayerModel player;
-
-    protected override void OnInitSystem()
+    public bool TryAdjustCoins(int amount)
     {
-        player = MainFrameWork.GetModel<PlayerModel>();
+        var model = MainFrameWork.GetModel<PlayerModel>();
+        if (model == null) return false;
+
+        long next = (long)model.Coins + amount;
+        if (next < 0 || next > int.MaxValue) return false;
+        model.Coins = (int)next;
+        return true;
     }
-
-    public void AddCoins(int amount)
-    {
-        player.Coins += amount;
-    }
 }
 ```
 
-### Register with MainFrameWork or ScenesFramework
-
-A `System` is a `MonoBehaviour` registered as a component; a `Model` is a regular C# object registered through framework APIs. Their registration mechanisms differ.
-
-#### Global Systems
-
-1. Create a `MainFrameWork` in the scene: `GameObject > PMR_Framework > MainFrameWork`.
-2. Attach `PlayerSystem` to the `MainFrameWork` GameObject or one of its children.
-
-Register explicitly in the component's own lifecycle. Registration may happen before `MainFrameWork` initializes; the framework queues the request and calls `OnInitSystem` after initialization. Global Systems persist across scenes.
+The framework creates attributed types automatically. After initialization, query and call the System:
 
 ```csharp
-private void Awake()
-{
-    PMR_Framework.RegisterSystem(FrameworkType.Main, this);
-}
-
-PlayerSystem playerSystem = PMR_Framework.GetSystem<PlayerSystem>();
+var player = MainFrameWork.GetSystem<PlayerSystem>();
+bool succeeded = player != null && player.TryAdjustCoins(100);
 ```
 
-Alternatively, annotate the class. Types with `[RegisterSystem]` are created automatically at startup; `GetSystem` them and do not call `CreateSystem` or place the component by hand:
+<a id="lifecycle"></a>
+
+## Core objects and lifecycle
+
+### Responsibilities
+
+| Object | Responsibility | Usage |
+| --- | --- | --- |
+| `System` | Business entry points, orchestration, dependencies, Unity lifecycle | Derive from `PMR_BaseSystem` |
+| `Model` | Business state | Derive from `PMR_BaseModel`; retain a public parameterless constructor |
+| `Command` | One executable operation and its reversal receipts | Hosted by a System |
+| `Event` | State-change notifications | Consumers read authoritative state from Models |
+
+Systems may compose Commands. Models do not orchestrate workflows. Commands are plain C# objects; each host owns a separate instance.
+
+### Global and Scene ownership
+
+| Scope | Owner | Registration example | Disposal |
+| --- | --- | --- | --- |
+| Global | `MainFrameWork` | `[RegisterSystem(FrameworkType.Main)]` | Global framework shutdown |
+| Scene | The scene's `ScenesFramework` | `[RegisterSystem(FrameworkType.Scene, "BattleRoom")]` | Owning scene exit |
+
+Models use the matching `[RegisterModel(...)]`. For scene ownership, choose `GameObject > PMR_Framework > ScenesFramework` in that scene, set its `Framework Key`, and use the same key in registration attributes.
+
+- `MainFrameWork.GetSystem/GetModel` defaults to Global; `scene.GetSystem/GetModel` queries only that owner's scene. Queries do not fall back across scopes.
+- Each Unity Scene accepts at most one `ScenesFramework`. Additive scenes can each have one; concurrent entries should have unique Framework Keys.
+- `ScenesFramework.Current` returns the first matching entry across loaded scenes, which need not belong to Unity's active scene. Select explicitly through `ScenesFramework.GetSceneFrameworks()` or `MainFrameWork.Current.SceneFrameworks`.
+
+### Lookup, creation, and destruction
 
 ```csharp
-[RegisterSystem(FrameworkType.Main)]
+var system = MainFrameWork.GetSystem<PlayerSystem>();
+MainFrameWork.TryGetModel(out PlayerModel model);
+bool registered = MainFrameWork.HasSystem<PlayerSystem>();
+
+// Initializes only an existing match; does not create a missing object.
+var ready = MainFrameWork.GetSystem<PlayerSystem>(initializeIfNeeded: true);
 ```
 
-Pre-place the component on `MainFrameWork` when it needs serialized configuration.
+| Operation | Contract |
+| --- | --- |
+| `Get` / `TryGet` | Query by default; missing objects return `null` / `false` |
+| `Has` | Check registration without initialization |
+| `Create` / `TryCreate` | Explicitly create untagged types; fail if already present in the target scope |
+| `DestroyModel<T>()` | Destroy through the owning `MainFrameWork` or `ScenesFramework` |
 
-#### Scene Systems
+Do not `Create` types already tagged with `[RegisterSystem]` / `[RegisterModel]`. A Model constructed directly with `new` is unmanaged.
 
-1. Create a `ScenesFramework` in the target scene: `GameObject > PMR_Framework > ScenesFramework`.
-2. Set a unique `Framework Key` in its Inspector, such as `BattleRoom`.
-3. Attach the scene System to any GameObject in that scene, including child objects, and register it with the same key.
+### Initialization and updates
 
-Explicit scene System registration:
+System hooks are `OnRegisterSystem`, `OnInitSystem`, `OnDisposeSystem`, `OnUnregisterSystem`, and `OnSceneRuntimeDestroying`. Models can override `OnInitModel` and `OnDisposeModel`. Clean up subscriptions and owned resources at the matching disposal boundary.
+
+| Interface | Callback |
+| --- | --- |
+| `IUpdateSystem` | `OnSystemUpdate()` |
+| `ILateUpdateSystem` | `OnSystemLateUpdate()` |
+| `IFixedUpdateSystem` | `OnSystemFixedUpdate()` |
+| `IAsyncInitSystem` | `OnAsyncInit()` |
+
+Lower `Priority` values run first; ties follow registration order. `MainFrameWork.Ready` means synchronous framework setup is complete. Check `PMR_SystemMgr.IsAsyncInitializing` / `AsyncInitProgress`, or a project readiness signal, for asynchronous initialization.
+
+<a id="commands"></a>
+
+## Commands
+
+### Choosing BaseCommand or CliCommand
+
+`CliCommand<TSystem, TParameter>` derives from `PMR_BaseCommand<TParameter>`, which derives from `BaseCommand<TParameter>`. It adds result tracking, host validation, and reversal receipts to a normal Command. Business code can call it directly too.
+
+| Comparison | `BaseCommand` / `BaseCommand<T>` | `CliCommand<TSystem, TParameter>` |
+| --- | --- | --- |
+| Override | `void Execute()` / `void Execute(T)` | `bool OnExecute(TSystem, TParameter)` |
+| Business success | Implement `ICliCommandStatus` yourself | Tracks `LastSucceeded` automatically |
+| Host access | Cast/check `Owner` yourself | Supplies the typed System and checks initialization, registration, and ownership |
+| Undo | Implement `Undo()`; shared history also needs `ICliUndoSource` | Call `RegisterUndo(host => ...)` with this execution's reversal |
+| Typical use | Internal operations or custom execution-state handling | Parameterized operations needing shared results, host checks, and reversal receipts |
+
+Use `BaseCommand` for parameterless operations and `BaseCommand<T>` for ordinary parameterized operations. For tracked async work, use `AsyncCliCommand<TSystem, TParameter>` and implement `Task<bool> OnExecuteAsync(...)`. `PMR_BaseCommand` and `PMR_BaseCommand<T>` are naming aliases for the ordinary bases.
+
+**Inheritance determines capabilities. Registration attributes determine hosting and CLI exposure.**
+
+| Registration | Result |
+| --- | --- |
+| `[RegisterCommand(typeof(PlayerSystem))]` | Hosted by the System; callable by business code and System Panel |
+| `[RegisterCLICommand(typeof(PlayerSystem), "coins", "<amount>")]` | Hosted by the System and exposed to CLI |
+
+`BaseCommand` can also carry `[RegisterCLICommand]`. Deriving from `CliCommand` does not expose a command automatically. `[RegisterCLICommand]` includes host registration; do not add a second `[RegisterCommand]`. Text-to-parameter conversion belongs to the CLI invoker, not exclusively to the `CliCommand` base.
+
+### Hosting and business calls
+
+Declare each Command in its own same-named `.cs` file and retain a public parameterless constructor. The framework constructs one instance per host; a System holds one instance per concrete Command type. `[RegisterCommand(typeof(FirstSystem), typeof(SecondSystem))]` can target multiple hosts.
+
+Inside the hosting System, call the registered instance:
 
 ```csharp
-private void Awake()
-{
-    PMR_Framework.RegisterSystem(FrameworkType.Scene, "BattleRoom", this);
-}
+ExecuteCommand<AdjustCoinsCommand, int>(10);
+UndoCommand<AdjustCoinsCommand>();
 ```
 
-You can also specify the scene key with an attribute. Tagged scene Systems are created when the matching `ScenesFramework` enters; `GetSystem` them:
+The next section provides `AdjustCoinsCommand`. Lookup and execution do not create missing Commands. Call `RegisterCommand<TCommand>()` explicitly only for on-demand creation of untagged Commands; do not construct a temporary instance for every execution.
+
+Parameterized Commands require `Execute(T)`; their parameterless `Execute()` throws. Direct business calls do not automatically enter CLI/editor Undo history.
+
+### Undo and asynchronous boundaries
+
+- `BaseCommand.Undo()` owns its reversal behavior, state, and repeated-call protection. Systems do not maintain an Undo stack.
+- After successful mutation, `CliCommand` calls `RegisterUndo(...)` capturing the exact targets and actual deltas. Reversal is not automatic when no operation is registered.
+- CLI/editor history takes ownership of independent receipts through `ICliUndoSource.TakeUndo()`. Once handed over, undo through that channel; direct `UndoCommand` and channel history are separate reversal paths.
+- `AsyncCliCommand` tracks the whole async operation and rejects concurrent execution of the same instance. Business code still owns cancellation, compensation, permissions, and target-validity conditions.
+
+<a id="panel-metadata"></a>
+
+### Panel names and folders
+
+System, Command and Model use separate panel attributes; registration attributes control lifetime and hosting:
+
+| Type | Item name | Folder path |
+| --- | --- | --- |
+| System | `[SystemAlias("Player system")]` | `[SystemTag("Game", "Player")]` |
+| Model | `[ModelAlias("Round data")]` | `[ModelTag("Level", "Resources")]` |
+| Command | `[CommandAlias("Adjust wood")]` | `[CommandTag("GM", "Resources")]` |
+
+Place the attributes directly on the corresponding class:
 
 ```csharp
-[RegisterSystem(FrameworkType.Scene, "BattleRoom")]
-```
+using PMR;
+using PMR_Model;
 
-When the scene unloads, Systems registered under that key are unregistered and destroyed. Retrieve them through the corresponding scene entry point:
-
-```csharp
-ScenesFramework scene = ScenesFramework.Current;
-PlayerSystem sceneSystem = scene.GetSystem<PlayerSystem>();
-```
-
-`ScenesFramework.Current` is a convenience reference to the current scene entry point. When multiple scenes are loaded simultaneously, retain and use the appropriate `ScenesFramework` instance.
-
-#### Model registration
-
-Types with `[RegisterModel]` are created automatically when their owner starts. `GetModel` them; do not call `CreateModel`:
-
-```csharp
 [RegisterModel(FrameworkType.Main)]
-public sealed class PlayerModel : PMR_BaseModel { }
-
-PlayerModel globalModel = MainFrameWork.GetModel<PlayerModel>();
-
-[RegisterModel(FrameworkType.Scene, "BattleRoom")]
-public sealed class BattleModel : PMR_BaseModel { }
-
-ScenesFramework scene = ScenesFramework.Current;
-BattleModel sceneModel = scene.GetModel<BattleModel>();
+[ModelAlias("Round data")]
+[ModelTag("Level", "Resources")]
+public sealed class RoundModel : PMR_BaseModel
+{
+    public int Wood { get; set; } = 100;
+}
 ```
 
-Use `CreateModel<T>()` only for types without the attribute. `CreateModel` fails when the owner already has that Model.
+The Model Panel displays `Level / Resources / Round data` under the Global owner group. The two display attributes alone never create or initialize a Model.
 
-If you already have a Model instance, you can also register it explicitly:
+`XXAlias("Name")` names the panel item/file-style node. `XXTag("Outer", "Inner")` defines its folder path, for example `GM / Resources / Adjust wood`. These attributes do not rename files on disk. Without an alias, panels show the type name; without tags, items sit directly under their framework owner. Search includes both. The Model Panel lists live instances and reads current values on selection and expansion.
+
+CLI `Aliases` still supplies executable alternate command names, and `RegisterCLICommand.Tag` still groups CLI help. Both are independent of panel attributes.
+
+These specialized attributes are in `PMR`:
+
+| Attribute | Purpose |
+| --- | --- |
+| `[CommandInstruction("Instructions")]` | Command instructions; `CommandAlias` names the panel item |
+| `[HideCommandInPanel]` | Hide the card without changing runtime invocation |
+| `[CommandParameter("Target")]` | Expose writable instance fields, including private/inherited fields, as panel inputs |
+
+`CommandParameter` edits affect the current instance, not saved scenes/assets. Alias and folder path independently use the nearest nonblank declaration in the type hierarchy. Folder order and repeated levels are preserved; blank entries are skipped. The two-argument `CommandInstruction` title remains a fallback when no `CommandAlias` is set.
+
+<a id="cli"></a>
+
+## CLI
+
+### Register a command
+
+Save this as `AdjustCoinsCommand.cs`, reusing the quick-start `PlayerSystem`:
 
 ```csharp
-PMR_Framework.RegisterModel(FrameworkType.Main, model);
-PMR_Framework.RegisterModel(FrameworkType.Scene, "BattleRoom", sceneModel);
+using PMR;
+
+[RegisterCLICommand(typeof(PlayerSystem), "coins", "<amount>", Tag = "Player",
+    Aliases = new[] { "金币" })]
+public sealed class AdjustCoinsCommand : CliCommand<PlayerSystem, int>
+{
+    protected override bool OnExecute(PlayerSystem system, int amount)
+    {
+        var target = MainFrameWork.GetModel<PlayerModel>();
+        if (!system.TryAdjustCoins(amount)) return false;
+
+        // Register this execution's reversal; the callback does not run yet.
+        RegisterUndo(host =>
+        {
+            // Check that the original Model is still the target when undoing.
+            if (!ReferenceEquals(MainFrameWork.GetModel<PlayerModel>(), target))
+                return false;
+
+            // Reverse this delta without overwriting changes made afterward.
+            return host.TryAdjustCoins(-amount);
+        });
+        return true;
+    }
+}
 ```
 
-The same Model type can have one global instance and multiple scene instances at the same time. These instances are independent.
+The example reverses this execution's delta and checks that the same Model still exists. Real operations should also validate their round, target, and permission conditions.
 
-### Call from Unity scripts
+The three required registration arguments are host type, command name, and hint. The optional `Tag` (also accepted as the fourth positional argument) groups CLI help; the query panel's folders use the separate `CommandTag` attribute. `Aliases` provides alternate invocation names. Names omit `/`; CLI tags use one token without whitespace or a leading slash, and cannot be numeric page tokens.
 
-Retrieve and call a global System from another script:
+<a id="cli-undo"></a>
+
+### Undoing a CliCommand
+
+**After a successful mutation in `OnExecute`, register the reversal with `RegisterUndo(...)`, then invoke Undo through the original calling channel.** In the example, `host.TryAdjustCoins(-amount)` performs the reversal; the base does not infer it automatically.
+
+#### 1. Implement the reversal
+
+`RegisterUndo` accepts a `Func<TSystem, bool>` callback. `host` is the original host, validated at Undo time. Captured `target` and `amount` identify this execution's target and delta.
+
+- Register after successful mutation, then return `true` from `OnExecute`. Returning `false` or throwing clears this execution's receipt.
+- Callback returns `true`: reversal completed; the receipt is consumed, preventing repeated application.
+- Callback returns `false`: current conditions reject reversal, such as coins already spent or a replaced target. CLI keeps the record for a later retry.
+- One execution has one pending receipt. Calling `RegisterUndo` again replaces the earlier callback. Put multiple reversal steps in one callback and ensure a failed attempt cannot leave a partial reversal.
+
+The base seals the `Execute` and `Undo` entry points. Normally, implement `OnExecute` and register the callback without overriding `Undo()`.
+
+#### 2. Undo from CLI or the editor
+
+In the same CLI console, enter:
+
+```text
+/gm -1
+/coins 10
+/undo
+```
+
+After `/coins 10` succeeds, CLI takes ownership of its receipt. `/undo` invokes the registered callback and removes the 10 coins added by that operation. The console and System Panel also offer latest-operation Undo buttons using the same editor history.
+
+For the default runtime CLI's code entry point, undo through the same core:
 
 ```csharp
-PlayerSystem player = MainFrameWork.GetSystem<PlayerSystem>();
-player.AddCoins(100);
+var cli = PMR_Framework.Instance.CLI;
+cli.Dispatch("/gm -1"); // Requires authority on the current runtime channel.
+CliExecutionResult execution = cli.Dispatch("/coins 10");
+if (execution.Succeeded)
+{
+    CliExecutionResult reversal = cli.Undo();
+}
 ```
 
-## 4. Event Notifications (Optional)
+This is a synchronous example. Wait for asynchronous execution to finish before undoing it. The default runtime channel's `cli.Undo()` does not reverse editor-channel commands.
 
-Events only carry notifications; data still belongs in Models. Organize events by feature in static classes:
+#### 3. Undo from direct business calls
+
+When bypassing CLI/editor history, use paired System calls after the framework and host are ready:
+
+```csharp
+var system = MainFrameWork.GetSystem<PlayerSystem>();
+system.ExecuteCommand<AdjustCoinsCommand, int>(10);
+system.UndoCommand<AdjustCoinsCommand>();
+```
+
+The default `OnUndo` invokes the callback still held by the Command. This path retains only the current receipt that has not been transferred, without multi-step history; the next execution clears or replaces it. If CLI/editor history executed the operation, that channel already owns the receipt, so undo through that channel.
+
+Override `protected override bool OnUndo(PlayerSystem system)` when extending direct-call reversal. However, **CLI history invokes the receipt created by `RegisterUndo` directly, bypassing `OnUndo`**. Overriding only `OnUndo` without registering a receipt does not enable `/undo`.
+
+### Query and execute
+
+Enter Play Mode and open `PMR_Framework > Debug > PMR CLI`:
+
+```text
+/gm -1
+/help
+/Player Help
+/coins 10
+/undo
+```
+
+| Input | Purpose |
+| --- | --- |
+| `/help`, `/help 2` | Top-level menu/page; 10 entries per page |
+| `/Player Help`, `/Player Help 2` | Expand the Player folder/page |
+| `/help Player 2` | Equivalent category query |
+| `/gm -1`, `/gm 0` | Enable/disable this channel's privileged dispatch |
+| `/undo` | Reverse this channel's latest successful operation |
+| `/clear` | Clear the current console transcript |
+
+Help, Tab completion, and query panels show only registered, initialized hosts in scope and hide empty folders. Help and completion additionally apply session authority filtering. Tags do not change invocation names: use `/coins 10`. Direct invocation of an unavailable command never creates its host.
+
+The default scope includes Global Systems and Scene Systems in Unity's active scene. Runtime authority defaults to `Debug.isDebugBuild` and can be changed through `RuntimeAuthority`; `/gm -1` enables dispatch only when that predicate permits it. Business permission checks and argument validation remain the Command/System's responsibility.
+
+### Core API and results
+
+The framework creates and owns `PMR_Framework.Instance.CLI`, disposing it before Systems. Reuse that instance:
+
+```csharp
+var cli = PMR_Framework.Instance.CLI;
+CliExecutionResult result = cli.Dispatch("/help");
+string[] suggestions = cli.Suggestions("/co");
+```
+
+`Output` delivers text; `Logged` delivers typed logs. Business operations can call `CliOutput.TryWrite(message, level)` to route feedback to the invoking CLI channel; `true` means the channel accepted it.
+
+`Dispatch` returns a stable result object that async execution updates in place. Check `Completed` before `Code`, `HasBusinessResult`, and `BusinessSucceeded`:
+
+- `SUCCEEDED`: the Command reports business success.
+- `INVOKED`: invocation completed without business status; this does not prove business success.
+- `HOST_UNAVAILABLE`, `AUTHORITY_REQUIRED`, `INVALID_ARGUMENT`: host, authority, or parameter requirements failed.
+- `BUSY`: an operation is still running.
+
+The default invoker supports one primitive numeric, bool, char, enum, or string parameter, or one writable `CommandParameter` field on a parameterless Command. Implement `ICliArgumentCommand` for custom syntax; inside `CliCommand`, route it through `ExecuteWith(...)` to retain validation and result tracking.
+
+Each channel retains up to 200 output entries and five successful operations. Undo targets only the latest record. Failures and help do not enter history. A successful operation without a receipt returns `UNDO_UNSUPPORTED` and cannot be skipped to reach older entries. Undo is rejected during async execution; failed reversal keeps the record.
+
+Editor CLI and System Panel share `CLIEditorCore.Shared`; the default runtime channel is separate. Reset/disposal invalidates stale feedback without rolling back committed business changes. See the [CLI reference](Skills/pmr-framework/references/cli.md) for advanced sessions and interfaces.
+
+<a id="core-utilities"></a>
+
+## Other core capabilities
+
+### Events
 
 ```csharp
 using PMR;
@@ -215,401 +390,109 @@ public static class PlayerEvents
 {
     public static readonly PMR_Event<int> CoinsChanged = new PMR_Event<int>();
 }
-
-PlayerEvents.CoinsChanged.Register(OnCoinsChanged);
-PlayerEvents.CoinsChanged.Invoke(100);
-PlayerEvents.CoinsChanged.UnRegister(OnCoinsChanged);
 ```
 
-Listeners that are not Unity objects must unsubscribe when their own lifecycle ends. Systems can do this in `OnDisposeSystem`.
+Subscribe with `Register(handler)` and unsubscribe with `UnRegister(handler)`. Events dispatch a snapshot and isolate individual listener exceptions. Ordinary C# listeners should explicitly unsubscribe at disposal. Models hold authoritative state; events carry notifications.
 
-## 5. Update Order
+### Scene object routing
 
-Implement these interfaces only for logic that needs framework-controlled update ordering:
+`SceneGameObjectRouter` registers with the accepted `ScenesFramework` in its own Unity Scene. Configure same-scene object routes/aliases in the Inspector, then query through `scene.Router(path)` or `scene.TryGetGameObject(path, out target)`.
 
-| Interface | Method | Purpose |
-| --- | --- | --- |
-| `IUpdateSystem` | `OnSystemUpdate()` | Regular frame updates |
-| `ILateUpdateSystem` | `OnSystemLateUpdate()` | LateUpdate phase |
-| `IFixedUpdateSystem` | `OnSystemFixedUpdate()` | Physics frame updates |
+Keys are case-sensitive. Duplicate keys, destroyed objects, and cross-scene targets resolve to null. Each scene owner accepts one Router. `RegisterGameObject`, `UpdateGameObject`, `UnregisterGameObject`, and `ClearGameObjects` change mappings only, without creating, moving, or destroying targets.
 
-Lower `Priority` values execute first. Systems with the same Priority execute in registration order. Systems that do not need per-frame execution do not need these interfaces.
+### Services and explicit registration
 
-## 6. Common APIs
+`PMR_ServiceContainer` provides service containers. `PMR_RuntimeRegistry` explicitly registers Systems, Models, services, injection, and flow metadata. Custom startup registrations must precede `MainFrameWork.Awake`.
 
-### Ownership boundaries and explicit lazy initialization
+Attribute bootstrapping in `AttributeRegistration/` writes declarations to the runtime registry. `Base/`, `Core/`, `Interfaces/`, and `Utilities/` keep core runtime code reflection-free; attribute discovery and CLI conversion live outside these directories.
 
-Global and Scene are separate ownership domains. Default `MainFrameWork` APIs address Global objects only; APIs on a specific `ScenesFramework` instance address only that scene's objects. Scene queries never fall back to Global or search other scenes. The same type can have independent instances in different domains.
+### Model key/value data and mailboxes
 
-- `GetSystem`, `GetModel`, `TryGetSystem`, and `TryGetModel` only query when no bool is passed; they do not initialize instances.
-- Only the overload with explicit `initializeIfNeeded: true` initializes an existing matched instance. Passing `false` is equivalent to omitting the parameter.
-- `HasSystem` and `HasModel` always check registration only, without initialization.
-- The bool does not create missing objects, start the framework, change ownership, or initialize same-type objects in other domains. A missing result returns `null` from `Get` and `false` from `TryGet`.
-- Explicit lifecycle initialization during startup, scene entry, and `CreateModel` is unchanged. This switch only controls initialization during lookup.
+Alongside business fields, Models offer `Set<T>`, `Get<T>`, `TryGet<T>`, `Remove`, and `ClearData`.
 
-```csharp
-MainFrameWork.GetSystem<PlayerSystem>();
-MainFrameWork.GetSystem<PlayerSystem>(initializeIfNeeded: true);
-MainFrameWork.TryGetModel(out PlayerModel globalModel, initializeIfNeeded: true);
-
-ScenesFramework scene = ScenesFramework.Current;
-scene.GetSystem<PlayerSystem>(initializeIfNeeded: true);
-scene.TryGetModel(out PlayerModel sceneModel, initializeIfNeeded: true);
-```
-
-With multiple loaded scenes, retain the corresponding `ScenesFramework` instance rather than inferring ownership from `Current`. Lower-level scope overloads require an explicit scene key; single-object Scene queries without a key never match an arbitrary scene.
-
-### Global Systems
-
-```csharp
-MainFrameWork.GetSystem<PlayerSystem>();
-MainFrameWork.TryGetSystem(out PlayerSystem player);
-MainFrameWork.HasSystem<PlayerSystem>();
-```
-
-Query scene Systems through their scene entry point:
-
-```csharp
-ScenesFramework scene = ScenesFramework.Current;
-scene.GetSystem<PlayerSystem>();
-scene.TryGetSystem(out PlayerSystem player);
-scene.HasSystem<PlayerSystem>();
-```
-
-### Models
-
-```csharp
-MainFrameWork.GetModel<PlayerModel>();
-MainFrameWork.TryGetModel(out PlayerModel player);
-MainFrameWork.HasModel<PlayerModel>();
-MainFrameWork.DestroyModel<PlayerModel>();
-```
-
-Types registered with `[RegisterModel]` are retrieved with `GetModel`. `CreateModel<T>()` is only for types without the attribute; `GetModel` queries an existing instance. Models must inherit from `PMR_BaseModel`.
-
-Scene Models use the same APIs:
-
-```csharp
-ScenesFramework scene = ScenesFramework.Current;
-scene.GetModel<PlayerModel>();
-scene.TryGetModel(out PlayerModel player);
-scene.HasModel<PlayerModel>();
-scene.DestroyModel<PlayerModel>();
-```
-
-### Commands
-
-Command APIs live in the `PMR_Command` namespace:
-
-- Derive business Commands from `BaseCommand` (or `PMR_BaseCommand`) and keep a public parameterless constructor.
-- Tag the Command class with `[RegisterCommand(typeof(HostSystem))]`.
-- When the host System is created, the framework `new`s the Command and attaches it to that System.
-- Call `ExecuteCommand<T>()` on the host System to execute, and `UndoCommand<T>()` to undo.
-
-```csharp
-using PMR;
-using PMR_Command;
-using PMR_Model;
-
-[RegisterCommand(typeof(PlayerSystem))]
-public sealed class AddCoinsCommand : BaseCommand
-{
-    public override void Execute()
-    {
-        PlayerModel player = MainFrameWork.GetModel<PlayerModel>();
-        if (player != null)
-            player.Coins += 100;
-    }
-
-    public override void Undo()
-    {
-        PlayerModel player = MainFrameWork.GetModel<PlayerModel>();
-        if (player != null)
-            player.Coins -= 100;
-    }
-}
-```
-
-```csharp
-public sealed class PlayerSystem : PMR_BaseSystem
-{
-    public void GrantCoins()
-    {
-        ExecuteCommand<AddCoinsCommand>();
-    }
-}
-```
-
-Each System hosts one instance per concrete Command type. Lookup and execution go through the System that hosts the Command.
-
-### Mailboxes
-
-Mailboxes hold items in delivery order and take them back in that same order. Own the instance on a System or any other caller; they do not register with `MainFrameWork`.
-
-Four mailbox types:
-
-| Type | Use |
+| Type | Purpose |
 | --- | --- |
-| `PMR_Mailbox<T>` | FIFO queue mailbox, optional capacity |
-| `PMR_SingleSlotMailbox<T>` | Single-slot mailbox, holds one item |
-| `PMR_ConcurrentMailbox<T>` | Thread-safe FIFO backed by `ConcurrentQueue<T>` |
-| `PMR_PooledMailbox` | Pooled mailbox that rents an inner FIFO mailbox per type |
-| `PMR_ShareBox` | Share box keyed by type plus id |
+| `PMR_Mailbox<T>` | FIFO; at capacity `Post` drops the oldest item, while `TryPost` rejects the new item |
+| `PMR_SingleSlotMailbox<T>` | Single slot; `Post` overwrites, while `TryPost` rejects an occupied slot |
+| `PMR_ConcurrentMailbox<T>` | Thread-safe FIFO |
+| `PMR_PooledMailbox` | Type-keyed pooled FIFOs, returning inner containers when empty |
+| `PMR_ShareBox` | Objects indexed by type and id |
 
-#### FIFO mailbox
+Callers own these containers; no framework registration is needed. See [Utilities](Utilities/) for APIs.
 
-```csharp
-var box = new PMR_Mailbox<int>();
-box.Post(1);
-box.Post(2);
+<a id="editor-tools"></a>
 
-if (box.TryPeek(out int next))
-{
-    // next == 1, still in the mailbox
-}
+## Core editor tools
 
-while (box.TryReceive(out int item))
-{
-    // yields 1, then 2
-}
-```
+| Menu | Purpose |
+| --- | --- |
+| `PMR_Framework > Debug > System Panel` | Select a runtime System to inspect Commands, enter parameters, and execute |
+| `PMR_Framework > Debug > Model Panel` | Inspect instantiated Models on demand and edit writable data |
+| `PMR_Framework > Debug > 事件统计` | Inspect events and listeners |
+| `PMR_Framework > Debug > PMR CLI` | Independent console: input, logs, detail copying, latest-operation Undo |
+| `PMR_Framework > Debug > PMR CLI 命令查询` | Independent query window: CommandTag folders, search, usage, hosts, and script location |
 
-Pass a capacity to cap length; `0` means unbounded:
+The console and query panel are independent windows that can be docked/resized separately. “填入 CLI” and command double-click prepare console input without executing. Closing either window does not dispose the shared session.
 
-```csharp
-var box = new PMR_Mailbox<int>(2);
-box.Post(1);
-box.Post(2);
-box.TryPost(3); // false, mailbox stays unchanged
-box.Post(3);    // drops the oldest value 1, then stores 3
-```
+System Panel loads Commands only after selecting a System. Commands use `CommandTag` folders, and their inputs are drawn only after expanding the folder. Systems expose Script/Object, Commands expose Script/Execute, and the top Undo button targets the shared editor history's latest operation. Script locates the source in Project.
 
-`Drain` takes every remaining item at once:
+System Panel command inputs support primitive numeric values, string, bool, enums, common Unity vector/geometry types, and `UnityEngine.Object` subclasses. Other types disable Execute with a diagnostic; runtime generic calls still accept their parameter type.
 
-```csharp
-using System.Collections.Generic;
+<a id="model-debugging"></a>
 
-var items = new List<int>();
-box.Drain(items);
-```
+### Model debugging
 
-#### Single-slot mailbox
+Enter Play Mode and open `PMR_Framework > Debug > Model Panel`. The tree lists only framework-owned Model instances, grouped by Global / Scene ownership and `ModelTag` folders, with `ModelAlias` item names.
 
-The slot holds one item. `Post` overwrites an occupied slot. `TryPost` fails when the slot is already occupied.
+- Select a Model to inspect current data. Rows show only type, name, and value.
+- Class objects, lists, and dictionaries start collapsed. Their getters and contents are read on expansion, including each nested level.
+- While focused, the window refreshes the selected Model's visible data every 0.5 seconds, without reading all Models every frame.
+- Edit writable scalar fields, properties, list elements, dictionary values, and Data entries directly. Class and collection references cannot be replaced; writable data inside them can be edited. Read-only members remain read-only.
 
-```csharp
-var slot = new PMR_SingleSlotMailbox<string>();
-slot.Post("a");
-slot.TryPost("b"); // false
-slot.Post("c");    // slot now holds "c"
+Edits immediately affect the live instance. Saving to disk still requires the application's persistence flow.
 
-slot.TryPeek(out string seen);    // seen == "c", still in the slot
-slot.TryReceive(out string got);  // got == "c", slot is empty
-```
-
-#### Thread-safe mailbox
-
-Use `PMR_ConcurrentMailbox<T>` when several threads post at the same time:
-
-```csharp
-var inbox = new PMR_ConcurrentMailbox<int>();
-inbox.Post(1);
-
-if (inbox.TryReceive(out int item))
-{
-    // handle item
-}
-```
-
-The API matches the FIFO mailbox: `Post`, `TryPost`, `TryReceive`, `TryPeek`, `Drain`, `Clear`. There is no capacity cap; `TryPost` always stores the item.
-
-#### Pooled mailbox
-
-One hub rents an inner FIFO mailbox per type. The first `Put<T>` takes a `PMR_Mailbox<T>` from `PMR_ObjectPool`. When that type is empty, the inner mailbox returns to the pool and later queries are empty.
-
-```csharp
-var box = new PMR_PooledMailbox();
-
-box.Put("hello");
-box.Put("world");
-box.Put(3);
-
-string text = box.Get<string>();  // "hello", leaves it in place
-text = box.Take<string>();        // "hello"
-text = box.Take<string>();        // "world"
-text = box.Take<string>();        // null, the string mailbox has been returned
-
-box.TryTake(out int n);           // n == 3
-box.Has<string>();                // false
-box.Count<int>();                 // 0
-```
-
-For reference types, empty `Get<T>()` / `Take<T>()` return `null`. Value types use `TryGet` / `TryTake`. `Clear()` returns every inner mailbox to the pool.
-
-Own it on a System and drain it each tick:
-
-```csharp
-public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
-{
-    private readonly PMR_PooledMailbox inbox = new PMR_PooledMailbox();
-
-    public void ReportHit(string targetId)
-    {
-        inbox.Put(targetId);
-    }
-
-    public void OnSystemUpdate()
-    {
-        while (inbox.TryTake(out string targetId))
-            HandleHit(targetId);
-    }
-
-    private void HandleHit(string targetId) { }
-}
-```
-
-#### Share box
-
-Use `PMR_ShareBox` when you need the exact item back by id. The first `Put<T>(id, item)` rents an inner dictionary for that type. After every id of that type is taken, the dictionary returns to the pool and later id queries are empty. Putting the same id again overwrites the stored item.
-
-```csharp
-var box = new PMR_ShareBox();
-box.Put("player", playerObject);
-box.Put("hud", hudObject);
-
-GameObject player = box.Get<GameObject>("player"); // still in the box
-player = box.Take<GameObject>("player");           // removes it
-player = box.Take<GameObject>("player");           // null
-
-box.Has<GameObject>("hud");                        // true
-box.Count<GameObject>();                           // 1
-```
-
-For reference types, a missing id makes `Get<T>(id)` / `Take<T>(id)` return `null`. Value types use `TryGet` / `TryTake`.
-
-## 7. Editor Tools
-
-Menu paths below retain their actual labels in the Unity Editor.
-
-### Package Manager
-
-Open:
-
-`PMR_Framework > 模块 > 包管理器`
-
-The Package Manager lets you browse and maintain PMR module packages, grouped by source:
-
-- Official modules
-- Local modules (official or owned)
-- My modules (modules already imported or created in the project)
-
-The toolbar and context menus provide these operations:
-
-- **Import from disk**: Select a module directory or a directory containing multiple modules. Modules are copied into `Assets/pmr_-framework/Modules/`.
-- **Import from Git**: Enter a Git URL or a `git clone` command. Unity-style `?path=` subdirectories and `#revision` suffixes are supported.
-- **Import bundle**: Import the Git modules listed in a bundle JSON under `Config/Bundles` in one step. Dependencies declared in the bundle are installed first.
-- **Sync**: Rescan module JSON files in the project and refresh the list.
-- **Check for updates**: Check remote module versions. Git modules also support pulling and updating.
-- **Delete local module**: Available for locally owned modules, not official modules. Deletion requires confirmation; if other modules depend on it, the confirmation also lists affected modules.
-
-The details pane has Overview, Dependencies, Package Info, and Actions sections. Each list row displays dependency status; filters let you show All, Installed, Installable, or Problematic modules.
-
-#### Module dependencies
-
-Modules can declare dependencies in their JSON:
+For Debugger API queries, list instances first, then use a returned `id` to read the target's current data:
 
 ```json
-"dependencies": [
-  { "id": "PMR.SaveFileSystem", "version": "0.1.0", "optional": true }
-]
+{"action":"list_models","registeredOnly":true,"includeState":false}
 ```
 
-- `id`: The dependency's module ID or registration ID.
-- `version`: The **minimum** required version. Leave empty to accept any installed version.
-- `optional`: When `true`, a missing dependency produces a warning but does not block installation.
-
-The Package Manager resolves transitive dependencies, flags missing modules, version mismatches, and dependency cycles, and lists each dependency's status in the details pane. After selecting a module:
-
-- **Install with dependencies**: Install dependencies in dependency order, then install the selected module.
-- **Install missing dependencies only**: Install only the dependencies currently missing for that module.
-
-Dependencies are editor-side package-management metadata. They do not change how runtime Systems are registered or enabled.
-
-The Package Manager primarily discovers, imports, and maintains modules. Detailed module configuration stays in JSON files inside each module directory. Select a module and use the Locate button to find its file.
-
-### Module Editor
-
-Open:
-
-`PMR_Framework > 模块 > 模块编辑器`
-
-This window edits module-related JSON in three tabs:
-
-- **Module configuration**: Lists direct workspaces under `Modules/` and recursively scans each workspace and its subfolders for module JSON. Edit display names, versions, framework versions, Git URLs, descriptions, and dependencies (module ID, minimum version, and optional status). IDs and code types remain read-only. You can also select a workspace or module JSON in the Project window and choose `Assets > PMR > 编辑模块配置`.
-- **Official modules**: Edits existing official registries under `Config/Official/`. Add or modify modules and their dependencies in the table; creating registry files is not supported.
-- **Module bundles**: Edits bundle JSON under `Config/Bundles/`. Each bundle has a name and a list of module names, Git URLs, and optional dependency IDs. After saving, import it directly from the Module Editor or Package Manager.
-
-### Create a module package
-
-Open:
-
-`PMR_Framework > 模块 > 创建器`
-
-Enter the module name, version, and description. The module ID, registration ID, display name, assembly name, and script names are aligned automatically with the module name. The framework version is filled with the current framework version; none of these fields need separate input. Click Generate Module Skeleton to create a workspace under `Assets/pmr_-framework/Modules/`:
-
-```text
-Assets/pmr_-framework/Modules/PMR_Inventory/
-├─ Editor/PMR_InventoryModule.cs
-├─ Editor/PMR_InventoryModuleEditor.cs
-├─ PMR.InventoryModule.json
-└─ README.md
+```json
+{"action":"get_model","id":"RoundModel@Global"}
 ```
 
-The generated files are:
+Call `PMR.Editor.PMR_DebugAI.Execute(requestJson)`. Lists return summaries by default; `includeState:true` reads matching results' data. `get_model` always reads the target's current fields, public readable properties, and Data entries. Queries select by identity, filters, and limit before reading state, and never create or initialize a Model. This API is read-only; edit values through the Model Panel. See the [Debug AI API](Skills/pmr-debug-ai/references/api.md) for the full protocol.
 
-- `PMR.InventoryModule.json`: Metadata and dependencies used by the Package Manager.
-- `PMR_InventoryModule.cs`: A starting point for the module metadata script.
-- `PMR_InventoryModuleEditor.cs`: An editor-window entry point you can extend.
-- `README.md`: Documentation for the module itself.
+<a id="source"></a>
 
-The creator generates an owned module by default. Open the Package Manager afterward to find it under My Modules.
+## Source and documentation
 
-### Create a module from the context menu
+| Directory | Contents |
+| --- | --- |
+| [Base](Base/) | System, Model, Command, Event, and related bases |
+| [Core](Core/) | Global/scene entry points, lifecycle, registration, and services |
+| [Interfaces](Interfaces/) | Object, update, and invocation contracts |
+| [Utilities](Utilities/) | Pools, collections, mailboxes, math, and diagnostics |
+| [AttributeRegistration](AttributeRegistration/) | Attribute registration bootstrap |
+| [CLIRunTimeCore](CLIRunTimeCore/) | CLI metadata, parsing, sessions, results, and reversal receipts |
+| [Editor](Editor/) | Core editor tools and CLI editor adapter |
+| [Skills](Skills/) | Task-oriented architecture and workflow references |
 
-In Unity's Project window, select `Modules` or one of its direct child folders, then choose:
+Runtime code belongs to `PMRFramework`; core editor code belongs to `PMRFrameworkEditor`. Read the [core architecture](Skills/pmr-framework/references/architecture.md), [development workflows](Skills/pmr-framework/references/workflows.md), and [CLI reference](Skills/pmr-framework/references/cli.md) for details. AI entry points are [AGENTS.md](AGENTS.md) and [Skill Bus](Skills/skill-bus/SKILL.md).
 
-`Assets > PMR > 创建PMR模块`
+<a id="faq"></a>
 
-Right-clicking `Modules/` opens the creator and generates a workspace directly beneath it. Right-clicking a direct child folder adds the same skeleton to that folder: JSON, module script, editor window, and README. Display names, assembly names, and script names follow the module name derived from the folder, and the framework version is filled automatically. Other contents of the folder remain unchanged. The Module Editor opens when generation finishes.
+## FAQ
 
-## 8. FAQ
+**Why does `GetSystem` / `GetModel` return null?** Check the entry point, registration, and matching Global/Scene owner. Queries never create missing objects or fall back across scopes.
 
-**Cannot retrieve a System?**
+**Why is async initialization still running after `Ready`?** `Ready` covers synchronous setup. Check async progress or a project readiness signal.
 
-Make sure the scene contains a `MainFrameWork`, your script inherits from `PMR_BaseSystem`, and you use the correct entry point. Use `MainFrameWork.GetSystem<T>()` for global Systems and `ScenesFramework.Current.GetSystem<T>()` for scene Systems.
+**Why is a command missing from CLI?** Check `[RegisterCLICommand]`, host registration/initialization, the active scene, and session authority. Deriving from `CliCommand` alone does not expose it. Unavailable hosts and empty folders are hidden.
 
-**Model creation fails?**
+**Why is Undo unsupported when `Undo()` is implemented?** Shared history needs an `ICliUndoSource` receipt per execution. Prefer `CliCommand` / `AsyncCliCommand` and call `RegisterUndo` after success. Overriding ordinary `BaseCommand.Undo()` does not generate that receipt.
 
-Make sure the type inherits from `PMR_BaseModel` and has a public parameterless constructor. `GetModel` only queries existing instances.
-
-**Data remains after a scene unloads?**
-
-Make sure the scene contains a `ScenesFramework`. Global Models and global Systems intentionally persist across scenes.
-
-## Directory Overview
-
-- `Base/`: Framework base types only, grouped into `Systems/`, `Models/`, `Commands/`, `Events/`, and `Singletons/`.
-- `Core/`: Framework entry points, scene management, registration, and lifecycle; ownership enums and registration information live in `Core/Registry/`.
-- `Interfaces/`: Core System, Model, Command, and update lifecycle contracts.
-- `Utilities/`: General-purpose tools, grouped into `Pooling/`, `Collections/`, `Math/`, and `Diagnostics/`.
-- `Modules/pmr_-room-net/Runtime/`: Networking capabilities. `Serialization/` owns binary readers/writers and network codecs; `Sync/` owns RPC, SyncVar, sync-collection and spawn-point contracts; `Transport/` owns transport types.
-- `Modules/pmr_-ui/Runtime/UISorting/`: UI sorting and `PMR_PanelLayer`, no longer part of core Base.
-- `Modules/pmr_-storage/Runtime/Contracts/`: Storage backend enums and interfaces, owned by the Storage module; its System and backend implementations live in the same module’s `Runtime/` directory.
-- `Editor/`: Unity editor tools.
-
-Module-specific protocols, enums, and helpers belong to their module. Core must not depend on networking, UI, or storage implementations. Network serialization resets through the generic `PMR_RuntimeRegistry.Resetting` event and Unity subsystem registration, not a direct core call.
-
-This reorganization preserves type names, namespaces, and existing `.meta` GUIDs without changing asmdef boundaries; folder ownership and assembly isolation are separate concerns. RoomNet and UI are separate Git workspaces, so their relocated files must be included when publishing those modules.
+**Why does an object survive scene unload?** Global objects persist across scenes. Only objects registered with the scene owner follow its disposal boundary; unmanaged MonoBehaviours are outside PMR ownership.
 
 ## License
 

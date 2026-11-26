@@ -22,6 +22,7 @@ namespace PMR
 
         private static void Apply()
         {
+            CliCommandCatalog.Clear();
 #if UNITY_6000_6_OR_NEWER
             var assemblies = UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
 #else
@@ -134,6 +135,8 @@ namespace PMR
                 }
 
                 PMR_RuntimeRegistry.RegisterCommand(systemType, commandType, () => CreateCommand(commandType));
+                if (attribute is RegisterCLICommandAttribute)
+                    CliCommandCatalog.Declare(commandType);
             }
         }
 

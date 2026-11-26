@@ -17,6 +17,21 @@ Work from the implementation in `pmr_-framework/`; treat `README.md` as orientat
 
 ## Framework Boundaries
 
+- System, Command and Model panel metadata uses separate `[SystemAlias]` / `[SystemTag]`, `[CommandAlias]` / `[CommandTag]`, and `[ModelAlias]` / `[ModelTag]` attributes. Alias names the item; Tag defines an ordered folder path (`[CommandTag("GM", "Resources")]`). Registration controls ownership only. CLI `Aliases` remains invocation names and `RegisterCLICommand.Tag` remains its independent help category. Editor consumers share `PMR_RegistrationMetadata`; see [registration metadata](references/workflows.md#registration-display-metadata).
+
+- Keep the framework's Chinese and English README files focused on core runtime and core editor capabilities, with matching navigation and Command/CLI guidance. Module installation, integration, and APIs belong in each module's own README. Built-in CLI runtime and its core editor windows remain framework documentation.
+
+- For reusable console commands and editor CLI work, read [PMR CLI](references/cli.md). Use `[RegisterCLICommand(typeof(HostSystem), "name", "hint")]` to combine hosting and CLI exposure. Obtain `CLIRunTimeCore` from the initialized framework; it owns creation and disposal. Keep registry resolution, invocation, session state and editor presentation separate.
+
+- CLI registration accepts an optional fourth `tag` argument or named `Tag` for menu folders. `/help [page]` and `/Tag Help [page]` paginate at 10 entries. Help, completion, editor folders and MCP lists show only ready hosts and omit empty categories; command execution names stay unchanged. See [PMR CLI](references/cli.md).
+
+- Prefer `CliCommand<TSystem, TParameter>` / `AsyncCliCommand<TSystem, TParameter>` for parameterized CLI business Commands: implement typed bool-returning execute hooks and register per-execution reversal with `RegisterUndo(host => ...)` and let the base track results, host validity and async completion. Business code retains authority checks, validation and Undo receipts. Existing Command interfaces remain supported; see [PMR CLI](references/cli.md).
+
+- For UI input glue, attach `CLIRuntimeHelper` (PMR.UI.CLI) and assign its UI references. It owns submission, completion/history and direct core calls; presentation code never configures CLI sessions or network context. Ordinary text/output have separate optional UnityEvents. All slash input is consumed locally even on failure. See [runtime UI integration](references/cli.md#connect-a-runtime-ui).
+
+- Prefer one Command class per same-named `.cs` file in the owning feature's `Commands/` directory. Avoid declaring Commands beside or inside a System or collecting concrete Commands in one file. Preserve namespaces, hosting, metadata, editor-only guards, and execution behavior when splitting; see [the Command workflow](references/workflows.md#add-a-command).
+- Design and preferably implement `Undo` alongside each new or changed `Execute`. Reversible operations should include working Undo in the same delivery, with successful-execution receipts and explicit history semantics. For genuinely irreversible operations, document the reason and recovery path rather than leaving a silent stub or claiming reversal; see [the Command workflow](references/workflows.md#add-a-command).
+
 - `Base/` contains only framework bases grouped by `Systems`, `Models`, `Commands`, `Events`, and `Singletons`. Registration scope/types belong in `Core/Registry`; generic pooling, collections, math, and diagnostics belong in the matching `Utilities` subfolder. Network codecs/protocols belong in RoomNet, UI sorting contracts in UI, and storage contracts in Storage. Move scripts with their `.meta` files and preserve GUIDs. Directory ownership does not imply an independent assembly: inspect asmdefs before making that claim.
 
 - Runtime framework code belongs in `pmr_-framework/Base`, `Core`, `Interfaces`, `Modules/*/Runtime`, or `Utilities`. Unity editor-only code belongs below an `Editor` directory and must not leak into `PMRFramework.asmdef`.
@@ -33,7 +48,7 @@ Work from the implementation in `pmr_-framework/`; treat `README.md` as orientat
 
 For parameterized operations, use `BaseCommand<T>` and the host's `ExecuteCommand<TCommand, TParameter>(parameter)`; never invoke the generic base's parameterless Execute or assume execution registers a missing Command. Undo stays parameterless and uses state saved by the Command. See the [Command contract](references/architecture.md#command-contract) and [workflow](references/workflows.md#add-a-command).
 
-The System Panel loads registered Commands only for the selected runtime System, never while building the tree. Unsupported editor parameter types disable Execute, not Undo/Script or typed runtime execution; see the workflow for the supported inputs.
+The System Panel loads registered Commands only for the selected runtime System, never while building the tree. Unsupported editor parameter types disable Execute; Script and the global latest-operation Undo remain available; see the workflow for the supported inputs.
 
 - Re-read changed lifecycle paths and all call sites found by `rg`.
 - Check Unity console compilation after C# or `.asmdef` changes. If Unity MCP is available, refresh assets, inspect console errors, and run the relevant EditMode/PlayMode tests.

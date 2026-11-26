@@ -55,6 +55,8 @@ namespace PMR.Editor
     {
         public string id;
         public string typeName;
+        public string alias;
+        public List<string> tags = new List<string>();
         public string fullName;
         public string assembly;
         public string scope;
@@ -111,6 +113,8 @@ namespace PMR.Editor
     {
         public string id;
         public string typeName;
+        public string alias;
+        public List<string> tags = new List<string>();
         public string fullName;
         public string assembly;
         public string scope;
@@ -121,6 +125,7 @@ namespace PMR.Editor
         public int dataCount;
         public string scriptPath;
         public List<PMR_DebugFieldItem> fields = new List<PMR_DebugFieldItem>();
+        public List<PMR_DebugFieldItem> properties = new List<PMR_DebugFieldItem>();
         public List<PMR_DebugFieldItem> data = new List<PMR_DebugFieldItem>();
     }
 
@@ -270,7 +275,7 @@ namespace PMR.Editor
                 "all", null, null, true, false, PMR_DebugInspector.MaxLimit);
             return FinishGet("get_system", FilterById(items, request.id, item => new[]
             {
-                item.id, item.typeName, item.fullName
+                item.id, item.typeName, item.fullName, item.alias
             }));
         }
 
@@ -325,10 +330,10 @@ namespace PMR.Editor
                 return Error("get_model", "id_required", "An exact model id, type name, or full name is required.");
 
             List<PMR_DebugModelItem> items = PMR_DebugInspector.CollectModels(
-                "all", null, null, true, false, PMR_DebugInspector.MaxLimit);
+                "all", null, null, true, true, PMR_DebugInspector.MaxLimit, request.id);
             return FinishGet("get_model", FilterById(items, request.id, item => new[]
             {
-                item.id, item.typeName, item.fullName
+                item.id, item.typeName, item.fullName, item.alias
             }));
         }
 

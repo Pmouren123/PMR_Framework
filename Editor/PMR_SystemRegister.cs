@@ -14,6 +14,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
 {
     private readonly Dictionary<Type, MonoScript> scriptCache = new Dictionary<Type, MonoScript>();
     private readonly Dictionary<ICommand, CommandInput> commandInputs = new Dictionary<ICommand, CommandInput>();
+    private readonly HashSet<string> expandedCommandFolders = new HashSet<string>();
     private PMR_BaseSystem commandHost;
     private int scopeFilter;
 
@@ -119,10 +120,9 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
                 : RuntimeHelpers.GetHashCode(system).ToString();
             var entry = new SystemEntry(type, system, registration);
             var node = PMR_SearchTreeNode<SystemEntry>.Item("system:" + type.AssemblyQualifiedName + ":" + identity,
-                "[" + (system is PMR_BaseSystem host ? host.CommandCount : 0) + "] " + type.Name, entry);
-            node.SearchText = type.FullName + " " + sceneName;
-            node.StatusText = "P" + system.Priority;
-            group.Add(node);
+                entry.DisplayName, entry);
+            node.SearchText = entry.Alias + " " + string.Join(" ", entry.Tags) + " " + type.FullName + " " + sceneName;
+            PMR_RegistrationMetadata.AddItem(group, entry.Tags, node);
         }
 
         foreach (PMR_SearchTreeNode<SystemEntry> group in groups.Values.OrderBy(group => group.Key, StringComparer.Ordinal))
@@ -137,6 +137,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
 
         commandHost = host;
         commandInputs.Clear();
+        expandedCommandFolders.Clear();
     }
 
     protected override void DrawDetailsToolbar(PMR_SearchTreeNode<SystemEntry> node)
@@ -157,7 +158,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
     protected override void DrawGroupEditor(PMR_SearchTreeNode<SystemEntry> group)
     {
         EditorGUILayout.LabelField(group.DisplayName, EditorStyles.boldLabel);
-        EditorGUILayout.LabelField(group.Children.Count + " Systems");
+        EditorGUILayout.LabelField(PMR_RegistrationMetadata.CountItems(group) + " Systems");
         EditorGUILayout.HelpBox("Select a System on the left to load its registered Commands.", MessageType.Info);
     }
 
@@ -175,7 +176,8 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
         EditorGUILayout.Space(8);
         using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
         {
-            GUILayout.Label(entry.Type.Name, PMR_DebugPanelUtility.HeadingStyle);
+            GUILayout.Label(entry.DisplayName, PMR_DebugPanelUtility.HeadingStyle);
+            GUILayout.Label(entry.Type.FullName, PMR_DebugPanelUtility.CaptionStyle);
             GUILayout.Label(PMR_DebugPanelUtility.GetScopeLabel(
                 entry.Registration.Scope == PMR_RegistrationScope.Scene, entry.Registration.SceneName),
                 PMR_DebugPanelUtility.CaptionStyle);
@@ -187,11 +189,20 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
             using (new EditorGUILayout.HorizontalScope())
             {
                 PMR_DebugPanelUtility.DrawBadge(host.IsInitialized ? "Initialized" : "Registered", host.IsInitialized);
-                PMR_DebugPanelUtility.DrawBadge(host.CommandCount + " commands");
+                PMR_DebugPanelUtility.DrawBadge(host.CommandCount + " registered commands");
                 GUILayout.FlexibleSpace();
             }
         }
         PMR_DebugPanelUtility.DrawSection("Commands", "Select parameters, then execute an operation or undo its saved state.");
+        var editorCli = CLIEditorCore.Shared;
+        editorCli.Refresh();
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            EditorGUILayout.LabelField("Undo " + (editorCli.Session?.UndoCount ?? 0) + "/5 · " + (editorCli.Session?.NextUndo ?? string.Empty));
+            using (new EditorGUI.DisabledScope(editorCli.Session == null || editorCli.Session.Busy || editorCli.Session.UndoCount == 0))
+                if (GUILayout.Button("撤销上一条", GUILayout.Width(100f)))
+                    EditorApplication.delayCall += () => { CLIEditorCore.Shared.Refresh(); CLIEditorCore.Shared.Session?.Undo(); Repaint(); };
+        }
         if (host.CommandCount == 0)
         {
             commandInputs.Clear();
@@ -199,16 +210,53 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
             return;
         }
 
-        foreach (ICommand stale in commandInputs.Keys.Where(command => !host.HasCommand(command)).ToArray())
+        foreach (ICommand stale in commandInputs.Keys.Where(command => !host.HasCommand(command) || !IsCommandVisible(command)).ToArray())
             commandInputs.Remove(stale);
 
         IReadOnlyList<ICommand> commands = host.Commands;
+        int visibleCount = commands.Count(IsCommandVisible);
+        EditorGUILayout.LabelField(visibleCount + " visible / " + (commands.Count - visibleCount) + " hidden",
+            EditorStyles.miniLabel);
+        if (visibleCount == 0)
+            EditorGUILayout.HelpBox("This System's Commands are internal and hidden from this panel.", MessageType.Info);
+        var commandRoot = PMR_SearchTreeNode<ICommand>.Group("commands", "Commands");
         for (int commandIndex = 0; commandIndex < commands.Count; commandIndex++)
         {
             ICommand command = commands[commandIndex];
-            if (command != null)
-                DrawCommand(host, command);
+            if (IsCommandVisible(command))
+            {
+                Type type = command.GetType();
+                PMR_RegistrationMetadata metadata = PMR_RegistrationMetadata.Get(type);
+                var item = PMR_SearchTreeNode<ICommand>.Item(type.AssemblyQualifiedName, metadata.DisplayName(type), command);
+                PMR_RegistrationMetadata.AddItem(commandRoot, metadata.Tags, item);
+            }
         }
+        DrawCommandFolders(host, commandRoot, "commands");
+    }
+
+    private void DrawCommandFolders(PMR_BaseSystem host, PMR_SearchTreeNode<ICommand> parent, string path)
+    {
+        foreach (PMR_SearchTreeNode<ICommand> node in parent.Children)
+        {
+            if (!node.IsGroup)
+            {
+                DrawCommand(host, node.Value);
+                continue;
+            }
+            string key = path + "/" + node.Key.Length + ":" + node.Key;
+            bool expanded = EditorGUILayout.Foldout(expandedCommandFolders.Contains(key), node.DisplayName, true);
+            if (expanded) expandedCommandFolders.Add(key);
+            else expandedCommandFolders.Remove(key);
+            if (!expanded) continue;
+            EditorGUI.indentLevel++;
+            DrawCommandFolders(host, node, key);
+            EditorGUI.indentLevel--;
+        }
+    }
+
+    private static bool IsCommandVisible(ICommand command)
+    {
+        return command != null && !command.GetType().IsDefined(typeof(HideCommandInPanelAttribute), true);
     }
 
     private static string GetHierarchyPath(Transform target)
@@ -229,10 +277,11 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
 
         using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
         {
-            GUILayout.Label(input.Title, PMR_DebugPanelUtility.HeadingStyle);
-            if (input.Title != command.GetType().Name)
-                GUILayout.Label(command.GetType().Name, PMR_DebugPanelUtility.CaptionStyle);
-            PMR_DebugPanelUtility.DrawTags(input.Tags);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(input.Title, PMR_DebugPanelUtility.HeadingStyle);
+                PMR_DebugPanelUtility.DrawScriptButton(command.GetType(), scriptCache, "PMR Command Panel");
+            }
             if (!string.IsNullOrWhiteSpace(input.Instruction))
                 GUILayout.Label(input.Instruction, EditorStyles.wordWrappedLabel);
             EditorGUILayout.Space(8);
@@ -249,14 +298,8 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
                     bool execute = GUILayout.Button(new GUIContent("Execute", "Execute this command using the parameter above"), GUILayout.Width(92f), GUILayout.Height(26f));
                     GUI.backgroundColor = previous;
                     if (execute)
-                        QueueCommand(host, command, input, false);
+                        QueueCommand(host, command, input);
                 }
-
-                if (GUILayout.Button(new GUIContent("Undo", "Call the command's own Undo implementation"), GUILayout.Width(64f), GUILayout.Height(26f)))
-                    QueueCommand(host, command, input, true);
-                if (command.GetType().IsDefined(typeof(RegisterCommandAttribute), false) &&
-                    PMR_DebugPanelUtility.TryLocateScript(command.GetType(), scriptCache, out _))
-                    PMR_DebugPanelUtility.DrawScriptButton(command.GetType(), scriptCache, "PMR Command Panel");
                 GUILayout.FlexibleSpace();
             }
         }
@@ -331,7 +374,7 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
         return value;
     }
 
-    private void QueueCommand(PMR_BaseSystem host, ICommand command, CommandInput input, bool undo)
+    private void QueueCommand(PMR_BaseSystem host, ICommand command, CommandInput input)
     {
         object argument = input.Value;
         EditorApplication.delayCall += () =>
@@ -342,12 +385,11 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
 
             try
             {
-                if (undo)
-                    command.Undo();
-                else if (input.ExecuteMethod != null)
-                    input.ExecuteMethod.Invoke(command, new[] { argument });
-                else
-                    command.Execute();
+                CLIEditorCore.Shared.Execute(host, command, () =>
+                {
+                    if (input.ExecuteMethod != null) input.ExecuteMethod.Invoke(command, new[] { argument });
+                    else command.Execute();
+                });
             }
             catch (Exception exception)
             {
@@ -383,12 +425,9 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
             }
             Fields = fields.ToArray();
             CommandInstructionAttribute instruction = commandType.GetCustomAttribute<CommandInstructionAttribute>(true);
-            Title = string.IsNullOrWhiteSpace(instruction?.Title) ? commandType.Name : instruction.Title;
+            PMR_RegistrationMetadata metadata = PMR_RegistrationMetadata.Get(commandType);
+            Title = metadata.Alias.Length == 0 ? commandType.Name : metadata.Alias;
             Instruction = instruction?.Instruction;
-            Tags = string.Join(" / ", commandType.GetCustomAttributes<CommandTagAttribute>(true)
-                .Select(attribute => attribute.Tag)
-                .Where(tag => !string.IsNullOrWhiteSpace(tag))
-                .Distinct());
 
             Type contract = commandType.GetInterfaces().FirstOrDefault(type =>
                 type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ICommand<>));
@@ -406,7 +445,6 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
         public FieldInfo[] Fields { get; }
         public string Title { get; }
         public string Instruction { get; }
-        public string Tags { get; }
         public Type ArgumentType { get; }
         public MethodInfo ExecuteMethod { get; }
         public bool IsSupported { get; }
@@ -420,9 +458,15 @@ public class PMR_SystemRegister : PMR_SearchTreeEditorWindow<PMR_SystemRegister.
             Type = type;
             Instance = instance;
             Registration = registration;
+            PMR_RegistrationMetadata metadata = PMR_RegistrationMetadata.Get(type);
+            Alias = metadata.Alias;
+            Tags = metadata.Tags;
         }
 
         public Type Type { get; }
+        public string Alias { get; }
+        public string[] Tags { get; }
+        public string DisplayName => PMR_RegistrationMetadata.Get(Type).DisplayName(Type);
         public ISystem Instance { get; }
         public PMR_SystemRegistrationInfo Registration { get; }
     }

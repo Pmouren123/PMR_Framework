@@ -10,6 +10,7 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | `pmr-behavior-tree` | Behavior-tree nodes, per-agent execution, blackboards, actions or UI Toolkit/GraphView tree editing | UI panels, unrelated graph tools or game-specific AI design alone | `Modules/pmr_-behavior-tree/Skills/pmr-behavior-tree/SKILL.md` |
 | `pmr-package-ai` | AI needs structured PMR package discovery, installation, import, catalog sync, or guarded uninstall | Manual package-manager window design or runtime module lifecycle work | `Skills/pmr-package-ai/SKILL.md` |
 | `pmr-debug-ai` | AI needs structured inspection of PMR Systems, events, or Models | Changing lifecycle/registration behavior or designing Debug editor windows | `Skills/pmr-debug-ai/SKILL.md` |
+| `pmr-cli-ai` | AI needs to discover, execute, undo or poll explicitly registered CLI Commands through MCP | Read-only System/Model/event inspection or implementing CLI internals | `Skills/pmr-cli-ai/SKILL.md` |
 | `pmr-project-matrix` | Working on installed PMR Project Matrix assets, typed columns, generated accessors, or the spreadsheet editor | Excel workbooks, Grid2D maps, or AI JSON automation only | `Modules/unity-project-matrix/Skills/pmr-project-matrix/SKILL.md` |
 | `pmr-project-matrix-ai` | AI needs structured Project Matrix discovery, table creation, cell writes, or safe asset deletion | General Project Matrix implementation or manual spreadsheet-window design | `Modules/unity-project-matrix/Skills/pmr-project-matrix-ai/SKILL.md` |
 | `pmr-audio` | Working on installed PMR Audio playback, configuration, pooling, playlists, or editor tools | Generic Unity audio or another PMR module | `Modules/pmr_-audio/Skills/pmr-audio/SKILL.md` |
@@ -36,6 +37,7 @@ All entry paths are relative to the `pmr_-framework` root. Optional modules own 
 | Extend behavior-tree actions or the GraphView tree editor | `pmr-behavior-tree` |
 | Inspect or install PMR module packages through AI | `pmr-package-ai` |
 | Inspect live Systems, events, or Models | `pmr-debug-ai` |
+| Discover or invoke registered console commands through MCP | `pmr-cli-ai` |
 | Inspect or update the PMR panel registry through AI | `pmr-ui-ai` |
 | Scan a UI Prefab and register a new PMR panel | `pmr-ui-ai` |
 | Create or fill a Project Matrix table through AI | `pmr-project-matrix-ai` |
