@@ -2,7 +2,7 @@
 
 ## Batch C# Script Creation
 
-`Assets/Create/创建多个C#脚本` opens the existing batch creator in `Tools.Editor`. Its default Class base and individual Class rows offer Unity and core PMR presets while retaining manual type entry. A blank row base uses the default; `none` or `-` explicitly removes inheritance. Interface, Enum and Struct rows ignore the Class default and do not offer Class presets.
+`Assets/Create/创建多个C#脚本` opens the existing batch creator in `Tools.Editor`. Its default Class base and individual Class rows offer Unity and core PMR presets while retaining manual type entry. The Command preset is consistently named `PMR_BaseCommand`; do not offer the equivalent `BaseCommand` as a separate choice. A blank row base uses the default; `none` or `-` explicitly removes inheritance. Interface, Enum and Struct rows ignore the Class default and do not offer Class presets.
 
 Verify generation against [the planner](../../../Editor/CreateMultipleMonoScripts/MonoScriptCreator.cs), [the template](../../../Editor/CreateMultipleMonoScripts/MonoScriptTemplate.cs), and runtime bases before extending presets. `PMR_BaseSystem` is in the global namespace, Models use `PMR_Model`, Commands use `PMR_Command`, and singletons use `PMR_Base`. Singleton presets use `{ClassName}`, expanded separately for each script in both planning and template generation. Non-generic `BaseCommand` and `PMR_BaseCommand` templates implement the required `Execute` and `Undo` overrides with `NotImplementedException`; business behavior and registration ownership must be supplied by the consumer. Do not add module-specific presets as unconditional core dependencies.
 

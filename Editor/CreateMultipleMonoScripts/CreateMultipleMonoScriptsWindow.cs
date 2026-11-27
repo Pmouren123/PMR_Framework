@@ -218,7 +218,6 @@ namespace Tools.Editor
             AddBaseClassMenuItem(menu, "PMR/PMR_BaseSystem", "PMR_BaseSystem", current, select);
             AddBaseClassMenuItem(menu, "PMR/PMR_BaseModel", "PMR_BaseModel", current, select);
             AddBaseClassMenuItem(menu, "PMR/PMR_BaseCommand", "PMR_BaseCommand", current, select);
-            AddBaseClassMenuItem(menu, "PMR/BaseCommand", "BaseCommand", current, select);
             AddBaseClassMenuItem(menu, "PMR/PMR_Singleton<当前类>", "PMR_Singleton<{ClassName}>", current, select);
             AddBaseClassMenuItem(menu, "PMR/PMR_MonoSingleton<当前类>", "PMR_MonoSingleton<{ClassName}>", current, select);
             menu.ShowAsContext();
