@@ -152,7 +152,7 @@ System 可重写 `OnRegisterSystem`、`OnInitSystem`、`OnDisposeSystem`、`OnUn
 | 实现入口 | `void Execute()` / `void Execute(T)` | `bool OnExecute(TSystem, TParameter)` |
 | 业务成功状态 | 需要自行实现 `ICliCommandStatus` | 自动维护 `LastSucceeded` |
 | 宿主访问 | 使用 `Owner`，自行转换和检查 | 提供指定类型的 System，检查初始化、注册和托管关系 |
-| 撤销 | 自行实现 `Undo()`；接入共享历史还需 `ICliUndoSource` | 通过 `RegisterUndo(host => ...)` 提供本次执行的撤销操作 |
+| 撤销 | 实现 `Undo()`，加 `[RegisterCommandUndo]` 自动接入共享历史，或自行提供 `ICliUndoSource` | 通过 `RegisterUndo(host => ...)` 提供本次执行的撤销操作 |
 | 适用情况 | 普通内部操作、自行管理执行状态的命令 | 需要统一成功反馈、宿主检查和撤销凭据的参数化命令 |
 
 无参命令使用 `BaseCommand`；普通有参命令使用 `BaseCommand<T>`。需要跟踪异步完成时使用 `AsyncCliCommand<TSystem, TParameter>`，实现 `Task<bool> OnExecuteAsync(...)`。`PMR_BaseCommand` 和 `PMR_BaseCommand<T>` 是普通基类的命名别名。
@@ -184,6 +184,7 @@ UndoCommand<AdjustCoinsCommand>();
 ### 撤销与异步边界
 
 - `BaseCommand.Undo()` 的具体行为、状态和重复调用保护由业务代码实现。System 自身不维护撤销栈。
+- 普通 `BaseCommand` / `PMR_BaseCommand` 可在类上加 `[RegisterCommandUndo]`，执行成功后自动保存 Command 字段的浅副本，撤销时调用该副本的 `Undo()`，无需显式调用 `RegisterUndo`。在 `Execute` 中保存本次撤销所需的参数；引用类型仍共享，列表、字典等可变数据需要业务自行保存独立副本。该标签只接入经 CLI / 编辑器执行的历史。
 - `CliCommand` 在成功修改后调用 `RegisterUndo(...)`，捕获本次操作的准确目标和实际变化量；未登记撤销操作不会自动获得回滚能力。
 - CLI / 编辑器通过 `ICliUndoSource.TakeUndo()` 接管独立凭据。凭据交给通道后，应通过该通道 Undo；直接 `UndoCommand` 与通道历史不能混作同一条撤销路径。
 - `AsyncCliCommand` 跟踪整个异步操作，并拒绝同一实例并发执行。取消、补偿、业务权限以及目标失效条件仍由业务代码负责。
@@ -490,7 +491,7 @@ System Panel 的命令输入支持基础数值、字符串、布尔、枚举、�
 
 **CLI 看不到命令？** 检查 `[RegisterCLICommand]`、宿主注册与初始化、活动场景和会话权限。继承 `CliCommand` 本身不会暴露命令，未就绪宿主和空分类不会显示。
 
-**实现了 `Undo()`，编辑器却提示不支持撤销？** 共享历史需要每次执行的 `ICliUndoSource` 凭据。优先使用 `CliCommand` / `AsyncCliCommand`，成功后调用 `RegisterUndo`；普通 `BaseCommand` 只重写 `Undo()` 不会生成该凭据。
+**实现了 `Undo()`，编辑器却提示不支持撤销？** 普通 `BaseCommand` 在类上加 `[RegisterCommandUndo]` 即可自动生成本次执行的撤销凭据。`CliCommand` / `AsyncCliCommand` 仍使用 `RegisterUndo`；已有 `ICliUndoSource` 的命令以其显式凭据为准，不使用标签兜底。
 
 **场景卸载后对象仍存在？** Global 对象跨场景保留。只有登记到该场景入口的对象才按其生命周期清理，普通未登记 MonoBehaviour 不受 PMR 管理。
 

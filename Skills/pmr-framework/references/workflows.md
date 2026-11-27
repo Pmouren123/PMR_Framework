@@ -67,6 +67,8 @@ Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
 
 ## Add a Command
 
+For an ordinary `BaseCommand` / `PMR_BaseCommand` with user-implemented `Undo()`, add `[RegisterCommandUndo]` to the class to opt into CLI/editor history without an explicit receipt call. Save each execution's reversal parameters in Command fields. The history captures a shallow snapshot, so copy mutable referenced data explicitly when needed; direct System calls do not enter session history. See [automatic Undo](cli.md#automatic-undo-for-ordinary-commands).
+
 For a Command exposed to PMR CLI, use `[RegisterCLICommand(typeof(HostSystem), "name", "hint")]` instead of a separate RegisterCommand annotation. It registers the same System-owned instance and its console metadata. Framework-owned core/session lifecycle, custom arguments and unavailable-host behavior are documented in [PMR CLI](cli.md).
 
 For a parameterized CLI operation, prefer `CliCommand<TSystem, TParameter>` with bool-returning `OnExecute` and per-execution `RegisterUndo(host => ...)` receipts, or `AsyncCliCommand<TSystem, TParameter>` with `Task<bool> OnExecuteAsync`. These bases own result and async plumbing; keep business permissions and reversal receipts in the business layer. The original bases below remain available for other Command contracts.
@@ -108,7 +110,7 @@ public sealed class AddCoinsCommand : BaseCommand<int>
 }
 ```
 
-The Command owns its undo state, including the affected Model. This example reverses only the latest successful execution and clears that state after Undo; maintain a history explicitly if multiple executions must be undone. This raw Command example has no framework Undo stack; CLI and Editor use their bounded shared-channel history only when a Command transfers exact receipts through `ICliUndoSource`. Prefer the CLI bases for that integration.
+The Command owns its undo state, including the affected Model. Direct calls to this example reverse only the latest successful execution and clear that state after Undo. Add `[RegisterCommandUndo]` for bounded CLI/editor history using per-execution shallow snapshots, or provide exact receipts through `ICliUndoSource` / the CLI bases when deeper capture or custom reversal policy is needed. The System itself has no Undo stack.
 
 Design and implement Execute/Undo together for reversible operations. Capture only successful execution receipts: affected targets, actual deltas, or the old state needed for reversal. Undo must reverse this Command's own effects without overwriting later unrelated changes; failed execution must not create a receipt and repeated Undo must not repeat a refund or restoration. State whether Undo reverses the latest success or pops a history. For asynchronous work, define cancellation or compensation when Undo is requested before completion, and reject stale receipts after target destruction, session restart, or scene exit. Genuinely irreversible effects must have an explicit reason, reversal limits, and any available recovery path in CommandInstruction and Undo feedback; do not substitute a silent stub or manual-opposite-operation hint for an implementable Undo. Verify success→Undo, failed execution→Undo, repeated Undo, and applicable history or asynchronous boundaries.
 

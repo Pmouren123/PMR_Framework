@@ -196,6 +196,8 @@ namespace PMR
         private async Task Execute(CliCommandInfo info, string arguments, CliExecutionResult result, Action invoke = null)
         {
             int executionGeneration = generation;
+            var command = info.Command as BaseCommand;
+            int registrationVersion = command?.RegistrationVersion ?? 0;
             Busy = true;
             using var outputScope = CliOutput.Begin((message, level) =>
             {
@@ -213,14 +215,16 @@ namespace PMR
                     else invoker.Execute(info, arguments);
                     if (info.Command is IAsyncCliCommand asynchronous) await asynchronous.Completion;
                     if (executionGeneration != generation) return;
-                    if (!Alive(info)) { Complete(result, "HOST_UNAVAILABLE", "命令宿主已注销，忽略异步完成结果：" + info.Name); return; }
+                    if (!Alive(info) || (command != null && command.RegistrationVersion != registrationVersion))
+                    { Complete(result, "HOST_UNAVAILABLE", "命令宿主已注销，忽略执行结果：" + info.Name); return; }
                     if (!Allowed(info)) { Complete(result, "AUTHORITY_REQUIRED", "调试权限已失效：" + info.Name); return; }
                 }
                 result.HasBusinessResult = info.Command is ICliCommandStatus;
                 result.BusinessSucceeded = info.Command is ICliCommandStatus status && status.LastSucceeded;
                 string code = result.HasBusinessResult ? result.BusinessSucceeded ? "SUCCEEDED" : "COMMAND_REJECTED" : "INVOKED";
-                var receipt = (info.Command as ICliUndoSource)?.TakeUndo();
-                if ((code == "SUCCEEDED" || code == "INVOKED") && !(info.Command is CliInputCommand localCommand && !localCommand.CanUndo))
+                bool succeeded = code == "SUCCEEDED" || code == "INVOKED";
+                var receipt = succeeded ? CliCommandUndo.TakeUndo(info) : (info.Command as ICliUndoSource)?.TakeUndo();
+                if (succeeded && !(info.Command is CliInputCommand localCommand && !localCommand.CanUndo))
                 {
                     undoHistory.Add(new UndoEntry { Info = info, Action = receipt });
                     if (undoHistory.Count > UndoHistoryLimit) { undoHistory[0].Action?.Dispose(); undoHistory.RemoveAt(0); }

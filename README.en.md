@@ -152,7 +152,7 @@ Lower `Priority` values run first; ties follow registration order. `MainFrameWor
 | Override | `void Execute()` / `void Execute(T)` | `bool OnExecute(TSystem, TParameter)` |
 | Business success | Implement `ICliCommandStatus` yourself | Tracks `LastSucceeded` automatically |
 | Host access | Cast/check `Owner` yourself | Supplies the typed System and checks initialization, registration, and ownership |
-| Undo | Implement `Undo()`; shared history also needs `ICliUndoSource` | Call `RegisterUndo(host => ...)` with this execution's reversal |
+| Undo | Implement `Undo()` and add `[RegisterCommandUndo]` for shared history, or provide `ICliUndoSource` | Call `RegisterUndo(host => ...)` with this execution's reversal |
 | Typical use | Internal operations or custom execution-state handling | Parameterized operations needing shared results, host checks, and reversal receipts |
 
 Use `BaseCommand` for parameterless operations and `BaseCommand<T>` for ordinary parameterized operations. For tracked async work, use `AsyncCliCommand<TSystem, TParameter>` and implement `Task<bool> OnExecuteAsync(...)`. `PMR_BaseCommand` and `PMR_BaseCommand<T>` are naming aliases for the ordinary bases.
@@ -184,6 +184,7 @@ Parameterized Commands require `Execute(T)`; their parameterless `Execute()` thr
 ### Undo and asynchronous boundaries
 
 - `BaseCommand.Undo()` owns its reversal behavior, state, and repeated-call protection. Systems do not maintain an Undo stack.
+- Ordinary `BaseCommand` / `PMR_BaseCommand` classes can add `[RegisterCommandUndo]`. Successful CLI/editor execution captures a shallow copy of the Command and history invokes that copy's `Undo()`, without an explicit `RegisterUndo` call. Save this operation's reversal parameters during `Execute`. Reference-type data remains shared; capture separate copies of mutable lists/dictionaries when needed. Direct business calls do not enter history.
 - After successful mutation, `CliCommand` calls `RegisterUndo(...)` capturing the exact targets and actual deltas. Reversal is not automatic when no operation is registered.
 - CLI/editor history takes ownership of independent receipts through `ICliUndoSource.TakeUndo()`. Once handed over, undo through that channel; direct `UndoCommand` and channel history are separate reversal paths.
 - `AsyncCliCommand` tracks the whole async operation and rejects concurrent execution of the same instance. Business code still owns cancellation, compensation, permissions, and target-validity conditions.
@@ -490,7 +491,7 @@ Runtime code belongs to `PMRFramework`; core editor code belongs to `PMRFramewor
 
 **Why is a command missing from CLI?** Check `[RegisterCLICommand]`, host registration/initialization, the active scene, and session authority. Deriving from `CliCommand` alone does not expose it. Unavailable hosts and empty folders are hidden.
 
-**Why is Undo unsupported when `Undo()` is implemented?** Shared history needs an `ICliUndoSource` receipt per execution. Prefer `CliCommand` / `AsyncCliCommand` and call `RegisterUndo` after success. Overriding ordinary `BaseCommand.Undo()` does not generate that receipt.
+**Why is Undo unsupported when `Undo()` is implemented?** Add `[RegisterCommandUndo]` to an ordinary `BaseCommand` class to create per-execution receipts automatically. `CliCommand` / `AsyncCliCommand` still use `RegisterUndo`; existing `ICliUndoSource` providers take precedence and never fall back to the attribute.
 
 **Why does an object survive scene unload?** Global objects persist across scenes. Only objects registered with the scene owner follow its disposal boundary; unmanaged MonoBehaviours are outside PMR ownership.
 

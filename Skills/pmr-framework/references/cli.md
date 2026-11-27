@@ -45,6 +45,29 @@ For asynchronous operations, derive from `AsyncCliCommand<TSystem, TParameter>` 
 
 The default invoker supports one primitive, enum or string `ICommand<T>` parameter, or one writable `CommandParameter` field on a parameterless Command. Implement `ICliArgumentCommand.ExecuteCli(string)` for custom syntax; inside `CliCommand`, route it through protected `ExecuteWith(system => ...)` to retain host checks and result tracking. Existing `PMR_BaseCommand` implementations remain supported: implement `ICliCommandStatus` for success reporting and `IAsyncCliCommand.Completion` for asynchronous completion as needed. Preserve business authorization, validation and Undo behavior inside the Command/System. The bases do not assume a game, UI, network role or universal rollback policy.
 
+## Automatic Undo for ordinary Commands
+
+Use `[RegisterCommandUndo]` on an ordinary `BaseCommand` / `PMR_BaseCommand` class when users implement `Undo()` themselves:
+
+```csharp
+[RegisterCLICommand(typeof(InventorySystem), "coins", "amount")]
+[RegisterCommandUndo]
+public sealed class AddCoinsCommand : PMR_Command.PMR_BaseCommand<int>
+{
+    private int amount;
+    public override void Execute(int value)
+    {
+        amount = value;
+        ((InventorySystem)Owner).AddCoins(value);
+    }
+    public override void Undo() => ((InventorySystem)Owner).AddCoins(-amount);
+}
+```
+
+After successful CLI/editor execution, `CliCommandUndo` captures a shallow Command copy; history calls that copy's `Undo()`. Scalar fields such as `amount` remain independent across executions and sessions. Reference fields still point to shared objects: capture independent copies of mutable collections or state explicitly when reversal requires them. The snapshot keeps `Owner` but is not registered as another hosted Command; do not use snapshot identity to query `Owner.HasCommand(this)` in Undo. The label does not generate business reversal or infer whether a void method silently rejected an operation. Throw on failure or implement `ICliCommandStatus`; rejected execution adds no entry, and rejected/throwing Undo keeps the receipt for retry.
+
+Both parameterless and parameterized Commands work, including inherited labels and `IAsyncCliCommand` operations after successful completion. Unregistering/re-registering the original Command invalidates its old automatic receipts. Direct System execution does not enter session history. `[RegisterCommand]` plus this label also supports System Panel execution without exposing a CLI command. `ICliUndoSource` providers always take precedence, including a null receipt; keep `RegisterUndo` for `CliCommand` / `AsyncCliCommand`.
+
 ## Connect a runtime UI
 
 Add `PMR/CLI/CLI Runtime Helper` to the UI and assign its TMP Input, optional submit Button, hint Text and output Text. The helper automatically subscribes/unsubscribes, filters canceled submissions, dispatches slash commands, clears command input, restores focus, completes Tab and navigates input history with Up/Down. Do not add another input/button dispatch listener in the presentation controller.
@@ -91,7 +114,7 @@ The editor Script button selects and pings the script asset in Project; it does 
 
 ## Undo history
 
-Runtime and Editor each retain at most five successful operations, in strict execution order. `/undo` and the Editor global Undo button reverse only the latest entry; a named target is rejected. Successful Undo removes one entry; rejected or failed Undo retains it for retry. Eviction/reset releases receipts without reversing business state. Failed calls and `/help` do not enter history. A successful operation without an `ICliUndoSource` receipt is an irreversible barrier (`UNDO_UNSUPPORTED`); it cannot be skipped to undo older operations. Clear and authority changes have their own exact receipts.
+Runtime and Editor each retain at most five successful operations, in strict execution order. `/undo` and the Editor global Undo button reverse only the latest entry; a named target is rejected. Successful Undo removes one entry; rejected or failed Undo retains it for retry. Eviction/reset releases receipts without reversing business state. Failed calls and `/help` do not enter history. A successful operation without an explicit `ICliUndoSource` receipt or an automatic `[RegisterCommandUndo]` receipt is an irreversible barrier (`UNDO_UNSUPPORTED`); it cannot be skipped to undo older operations. Clear and authority changes have their own exact receipts.
 
 `CLIEditorCore.Shared` is shared by the CLI window, System panel Execute and MCP bridge. The game UI uses the core's separate default runtime channel. Shared hosted Commands transfer per-execution receipts, so one channel never reverses another channel's amount. The host must remain alive, registered, in scope and authorized; business code must also check target identity, round/generation and resources required by reversal.
 

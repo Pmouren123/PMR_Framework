@@ -8,6 +8,11 @@ namespace PMR_Command
     public abstract class BaseCommand : ICommand
     {
         public PMR_BaseSystem Owner { get; private set; }
+        internal int RegistrationVersion { get; private set; }
+
+        // Preserve this execution's scalar fields without reflecting over core types.
+        // Referenced objects remain shared; Commands own any deeper state capture.
+        internal BaseCommand CaptureUndoState() => (BaseCommand)MemberwiseClone();
 
         public abstract void Execute();
         public abstract void Undo();
@@ -33,6 +38,7 @@ namespace PMR_Command
 
         internal void NotifyUnRegistered()
         {
+            RegistrationVersion++;
             PMR_BaseSystem system = Owner;
             Owner = null;
             if (system != null)

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Base/Commands/PMR_BaseCommand.cs" />
+    <Compile Include="../../Interfaces/ICommand.cs" />
+    <Compile Include="../../CLIRunTimeCore/**/*.cs" Exclude="../../CLIRunTimeCore/CLIRunTimeCore.cs" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+</Project>
