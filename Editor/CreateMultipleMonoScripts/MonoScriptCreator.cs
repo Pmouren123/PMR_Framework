@@ -50,6 +50,7 @@ namespace Tools.Editor
                 MonoScriptNameUtility.SplitQualifiedName(rawName, out string nameNs, out string className);
                 string ns = MonoScriptNameUtility.ResolveNamespace(spec.Namespace, nameNs, defaultNamespace);
                 string baseClass = MonoScriptNameUtility.ResolveBaseClass(spec.BaseClass, defaultBaseClass, spec.Kind);
+                baseClass = MonoScriptNameUtility.ExpandClassName(baseClass, className, spec.Kind);
                 string rowLabel = $"第 {i + 1} 项";
 
                 if (!MonoScriptNameUtility.TryValidateClassName(className, out string nameError))

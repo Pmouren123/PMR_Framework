@@ -229,6 +229,13 @@ namespace Tools.Editor
             return ResolveBaseClass(specBaseClass, kind == MonoScriptKind.Class ? defaultBaseClass : string.Empty);
         }
 
+        public static string ExpandClassName(string baseClass, string className, MonoScriptKind kind)
+        {
+            return kind == MonoScriptKind.Class && baseClass != null
+                ? baseClass.Replace("{ClassName}", className)
+                : baseClass;
+        }
+
         public static string GetOutermostSimpleName(string typeName)
         {
             if (string.IsNullOrEmpty(typeName))

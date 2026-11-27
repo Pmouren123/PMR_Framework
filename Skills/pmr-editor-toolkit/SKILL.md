@@ -17,6 +17,7 @@ Use the reusable APIs under `pmr_-framework/Editor/Toolkit` instead of rebuildin
 - Runtime event test controls must be selected from the reflected generic argument type. Use typed controls for supported primitives, vectors, colors, and enums; do not accept an arbitrary string and call `Convert.ChangeType` for every event type. Unsupported custom types must remain non-invokable until a type-specific control is added.
 
 Read [references/api.md](references/api.md) for signatures, examples, and extension hooks.
+For the batch C# creator's base-class presets and generation rules, see [script creation](references/api.md#batch-c-script-creation).
 
 ## Invariants
 

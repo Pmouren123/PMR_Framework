@@ -108,6 +108,8 @@ namespace Tools.Editor
             EditorGUILayout.LabelField("默认基类（仅 Class）", EditorStyles.boldLabel);
             EditorGUILayout.BeginHorizontal();
             _defaultBaseClass = EditorGUILayout.TextField(_defaultBaseClass);
+            if (GUILayout.Button("选择基类 ▾", GUILayout.Width(96f)))
+                ShowBaseClassMenu(_defaultBaseClass, false, value => _defaultBaseClass = value);
             if (GUILayout.Button("Mono", GUILayout.Width(48f)))
                 _defaultBaseClass = "MonoBehaviour";
             if (GUILayout.Button("SO", GUILayout.Width(36f)))
@@ -115,6 +117,7 @@ namespace Tools.Editor
             if (GUILayout.Button("无", GUILayout.Width(36f)))
                 _defaultBaseClass = string.Empty;
             EditorGUILayout.EndHorizontal();
+            EditorGUILayout.LabelField("Class 可选择 PMR 基类或手动输入；单例中的 {ClassName} 自动替换为各行类名。", EditorStyles.miniLabel);
             EditorGUILayout.LabelField("Class 行留空使用默认基类；填 - 或 none 取消继承。其他类型不使用默认基类。", EditorStyles.miniLabel);
         }
 
@@ -185,7 +188,11 @@ namespace Tools.Editor
                     baseHint = string.IsNullOrWhiteSpace(_defaultBaseClass) ? "不继承" : _defaultBaseClass.Trim();
                     break;
             }
+            EditorGUILayout.BeginHorizontal();
             DrawHintField($"CreateMultiMono.Base.{index}", ref entry.baseClass, baseHint);
+            if (entry.kind == MonoScriptKind.Class && GUILayout.Button("▾", GUILayout.Width(22f)))
+                ShowBaseClassMenu(entry.baseClass, true, value => entry.baseClass = value);
+            EditorGUILayout.EndHorizontal();
 
             if (GUILayout.Button("×", GUILayout.Width(22f)))
             {
@@ -196,6 +203,38 @@ namespace Tools.Editor
             }
 
             EditorGUILayout.EndHorizontal();
+        }
+
+        private void ShowBaseClassMenu(string current, bool allowDefault, Action<string> select)
+        {
+            var menu = new GenericMenu();
+            if (allowDefault)
+                AddBaseClassMenuItem(menu, "使用默认基类", string.Empty, current, select);
+            AddBaseClassMenuItem(menu, "无继承", allowDefault ? "none" : string.Empty, current, select);
+            menu.AddSeparator(string.Empty);
+            AddBaseClassMenuItem(menu, "Unity/MonoBehaviour", "MonoBehaviour", current, select);
+            AddBaseClassMenuItem(menu, "Unity/ScriptableObject", "ScriptableObject", current, select);
+            menu.AddSeparator(string.Empty);
+            AddBaseClassMenuItem(menu, "PMR/PMR_BaseSystem", "PMR_BaseSystem", current, select);
+            AddBaseClassMenuItem(menu, "PMR/PMR_BaseModel", "PMR_BaseModel", current, select);
+            AddBaseClassMenuItem(menu, "PMR/PMR_BaseCommand", "PMR_BaseCommand", current, select);
+            AddBaseClassMenuItem(menu, "PMR/BaseCommand", "BaseCommand", current, select);
+            AddBaseClassMenuItem(menu, "PMR/PMR_Singleton<当前类>", "PMR_Singleton<{ClassName}>", current, select);
+            AddBaseClassMenuItem(menu, "PMR/PMR_MonoSingleton<当前类>", "PMR_MonoSingleton<{ClassName}>", current, select);
+            menu.ShowAsContext();
+        }
+
+        private void AddBaseClassMenuItem(GenericMenu menu, string label, string value, string current, Action<string> select)
+        {
+            bool selected = string.Equals(current?.Trim() ?? string.Empty, value, StringComparison.Ordinal);
+            menu.AddItem(new GUIContent(label), selected, () =>
+            {
+                // Commit the active text field before assigning a menu selection.
+                GUI.FocusControl(null);
+                select(value);
+                _status = string.Empty;
+                Repaint();
+            });
         }
 
         private static void DrawHintField(string controlName, ref string value, string hint)
