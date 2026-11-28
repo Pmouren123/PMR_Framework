@@ -23,6 +23,9 @@ namespace PMR
         private PMR_SystemMgr systemManager;
         private PMR_ServiceContainer services;
         private bool entered;
+        private bool entering;
+        private bool exiting;
+        private readonly List<GameObject> createdSystemObjects = new List<GameObject>();
         private bool creatingRegisteredSystems;
         private SceneGameObjectRouter gameObjectRouter;
 
@@ -138,6 +141,10 @@ namespace PMR
 
         protected virtual void Awake() => DiscoverGameObjectRouter();
 
+        /// <summary>在本场景 FrameworkKey 下创建并注册一个 System。</summary>
+        /// <typeparam name="T">待创建的 System 组件类型。</typeparam>
+        /// <returns>新实例；场景未进入或已存在匹配实例时返回 null。</returns>
+        /// <remarks>同步初始化遵循 initializeSystemsOnEnter 配置。带注册特性的类型由框架创建，业务应直接查询。</remarks>
         public T CreateSystem<T>() where T : PMR_BaseSystem
         {
             if (TryCreateSystem(out T system))
@@ -147,6 +154,70 @@ namespace PMR
             return null;
         }
 
+        /// <summary>通过调度器同步调用当前场景框架 FrameworkKey 下的 System。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <param name="call">在目标已就绪实例上执行的业务回调。</param>
+        /// <remarks>只定位本实例绑定的场景，不根据 Unity 活动场景选取，不回退到 Global 或其他场景，不初始化、创建目标或自动记录撤销。</remarks>
+        /// <exception cref="ArgumentNullException">call 为 null。</exception>
+        /// <exception cref="InvalidOperationException">本场景框架未进入、全局框架不可用，或目标缺失、未完成同步初始化、已失去对应注册。</exception>
+        public void Call<TSystem>(Action<TSystem> call) where TSystem : class, ISystem
+        {
+            if (!TryCall(call))
+                throw new InvalidOperationException($"[PMR] Scene System '{typeof(TSystem).Name}' in '{FrameworkKey}' is not ready for a business call.");
+        }
+
+        /// <summary>尝试通过调度器同步调用当前场景框架 FrameworkKey 下的 System。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <param name="call">在目标已就绪实例上执行的业务回调。</param>
+        /// <returns>找到本场景已就绪目标并完成回调时返回 true；框架或目标不可用时返回 false。</returns>
+        /// <remarks>不跨域回退、不初始化或创建目标。业务回调异常原样传播，不转换为 false。</remarks>
+        /// <exception cref="ArgumentNullException">call 为 null。</exception>
+        public bool TryCall<TSystem>(Action<TSystem> call) where TSystem : class, ISystem
+        {
+            if (call == null) throw new ArgumentNullException(nameof(call));
+            return entered && framework != null && framework.IsInitialized &&
+                framework.Scheduler.TryCall(systemManager, PMR_RegistrationScope.Scene, FrameworkKey, services, call);
+        }
+
+        /// <summary>通过调度器同步查询当前场景框架 FrameworkKey 下的 System。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <typeparam name="TResult">查询回调的返回类型。</typeparam>
+        /// <param name="query">在目标已就绪实例上执行的查询回调。</param>
+        /// <returns>查询回调的返回值。</returns>
+        /// <remarks>不初始化或创建目标，不回退到 Global 或其他场景。Query 名称不强制回调只读；回调异常原样传播。</remarks>
+        /// <exception cref="ArgumentNullException">query 为 null。</exception>
+        /// <exception cref="InvalidOperationException">场景未进入、全局框架不可用，或目标缺失、未完成同步初始化、已失去对应注册。</exception>
+        public TResult Query<TSystem, TResult>(Func<TSystem, TResult> query) where TSystem : class, ISystem
+        {
+            if (!TryQuery(query, out TResult result))
+                throw new InvalidOperationException($"[PMR] Scene System '{typeof(TSystem).Name}' in '{FrameworkKey}' is not ready for a business query.");
+            return result;
+        }
+
+        /// <summary>尝试通过调度器同步查询当前场景框架 FrameworkKey 下的 System。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <typeparam name="TResult">查询回调的返回类型。</typeparam>
+        /// <param name="query">在目标已就绪实例上执行的查询回调。</param>
+        /// <param name="result">成功时为回调返回值；未能调度时为 TResult 的默认值。</param>
+        /// <returns>找到本场景已就绪目标并完成回调时返回 true，否则返回 false。</returns>
+        /// <remarks>不跨域回退、不初始化或创建目标。业务回调异常原样传播，不转换为 false。</remarks>
+        /// <exception cref="ArgumentNullException">query 为 null。</exception>
+        public bool TryQuery<TSystem, TResult>(Func<TSystem, TResult> query, out TResult result)
+            where TSystem : class, ISystem
+        {
+            if (query == null) throw new ArgumentNullException(nameof(query));
+            if (entered && framework != null && framework.IsInitialized)
+                return framework.Scheduler.TryQuery(systemManager, PMR_RegistrationScope.Scene,
+                    FrameworkKey, services, query, out result);
+            result = default;
+            return false;
+        }
+
+        /// <summary>尝试在本场景 FrameworkKey 下创建并注册一个 System。</summary>
+        /// <typeparam name="T">待创建的 System 组件类型。</typeparam>
+        /// <param name="system">成功时为新实例，失败时为 null。</param>
+        /// <returns>成功创建并注册时返回 true。</returns>
+        /// <remarks>不返回已有实例，不跨域回退。同步初始化遵循 initializeSystemsOnEnter 配置；初始化异常原样传播。</remarks>
         public bool TryCreateSystem<T>(out T system) where T : PMR_BaseSystem
         {
             system = null;
@@ -156,84 +227,115 @@ namespace PMR
 
             var host = new GameObject(typeof(T).Name);
             host.transform.SetParent(transform, false);
-            system = PMR_RuntimeRegistry.CreateSystemComponent<T>(host);
-            if (system != null && RegisterExplicitSystem(system))
-                return true;
-
+            createdSystemObjects.Add(host);
+            try
+            {
+                system = PMR_RuntimeRegistry.CreateSystemComponent<T>(host);
+                if (system != null && RegisterExplicitSystem(system)) return true;
+            }
+            catch (Exception error)
+            {
+                var errors = new PMR_LifecycleErrors();
+                T failed = system;
+                if (failed != null) errors.Capture(() => systemManager?.UnRegisterSystem(failed), "remove failed Scene System " + typeof(T).FullName);
+                errors.Capture(() => Destroy(host), "destroy failed Scene System object");
+                createdSystemObjects.Remove(host);
+                errors.Rethrow(error, "Scene System creation and rollback failed");
+                throw;
+            }
             Destroy(host);
+            createdSystemObjects.Remove(host);
             system = null;
             return false;
         }
 
+        /// <summary>只查询本场景实例 FrameworkKey 下的 System，不初始化或创建。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <returns>匹配实例；归属不可用或目标不存在时返回 null。</returns>
+        /// <remarks>不使用 Current 或 Unity 活动场景选择目标，不回退到 Global 或其他场景。</remarks>
         public T GetSystem<T>() where T : class, ISystem
         {
-            return GetSystem<T>(false);
-        }
-
-        public T GetSystem<T>(bool initializeIfNeeded) where T : class, ISystem
-        {
             return systemManager != null
-                ? systemManager.GetSystem<T>(PMR_RegistrationScope.Scene, FrameworkKey, initializeIfNeeded)
+                ? systemManager.GetSystem<T>(PMR_RegistrationScope.Scene, FrameworkKey)
                 : null;
         }
 
+        /// <summary>尝试查询本场景实例 FrameworkKey 下的 System，不触发生命周期。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <param name="system">匹配实例；查询失败时为 null。</param>
+        /// <returns>仅在本场景归属内找到目标时返回 true。</returns>
         public bool TryGetSystem<T>(out T system) where T : class, ISystem
         {
-            return TryGetSystem(out system, false);
+            if (systemManager != null)
+                return systemManager.TryGetSystem(PMR_RegistrationScope.Scene, FrameworkKey, out system);
+            system = null;
+            return false;
         }
 
-        public bool TryGetSystem<T>(out T system, bool initializeIfNeeded) where T : class, ISystem
-        {
-            if (systemManager == null)
-            {
-                system = null;
-                return false;
-            }
-
-            return systemManager.TryGetSystem(PMR_RegistrationScope.Scene, FrameworkKey, out system, initializeIfNeeded);
-        }
-
+        /// <summary>检查本场景归属是否已注册 System，不触发生命周期。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <returns>存在匹配实例时返回 true。</returns>
         public bool HasSystem<T>() where T : class, ISystem
         {
-            return systemManager != null &&
-                   systemManager.HasSystem<T>(PMR_RegistrationScope.Scene, FrameworkKey);
+            return TryGetSystem(out T _);
         }
 
+        /// <summary>显式初始化本场景归属中已存在的 System。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <returns>目标完成同步初始化且仍受本场景管理时返回 true；缺失或初始化仍在进行时返回 false。</returns>
+        /// <remarks>不创建、不跨域回退、不重复执行已完成的初始化。初始化异常原样传播。</remarks>
+        public bool InitializeSystem<T>() where T : class, ISystem
+        {
+            if (!entered || framework == null || !framework.IsInitialized) return false;
+            return framework.Scheduler.InitializeSystem<T>(systemManager, PMR_RegistrationScope.Scene, FrameworkKey, services);
+        }
+
+        /// <summary>只查询本场景实例 FrameworkKey 下的 Model，不初始化或创建。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>匹配实例；归属不可用或目标不存在时返回 null。</returns>
+        /// <remarks>不使用 Current 或 Unity 活动场景选择目标，不回退到 Global 或其他场景。</remarks>
         public T GetModel<T>() where T : class
         {
-            return GetModel<T>(false);
-        }
-
-        public T GetModel<T>(bool initializeIfNeeded) where T : class
-        {
             return CanAccessModels()
-                ? framework.ModelMgr.GetModel<T>(PMR_RegistrationScope.Scene, FrameworkKey, initializeIfNeeded)
+                ? framework.ModelMgr.GetModel<T>(PMR_RegistrationScope.Scene, FrameworkKey)
                 : null;
         }
 
+        /// <summary>尝试查询本场景实例 FrameworkKey 下的 Model，不触发生命周期。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <param name="model">匹配实例；查询失败时为 null。</param>
+        /// <returns>仅在本场景归属内找到目标时返回 true。</returns>
         public bool TryGetModel<T>(out T model) where T : class
         {
-            return TryGetModel(out model, false);
+            if (CanAccessModels())
+                return framework.ModelMgr.TryGetModel(PMR_RegistrationScope.Scene, FrameworkKey, out model);
+            model = null;
+            return false;
         }
 
-        public bool TryGetModel<T>(out T model, bool initializeIfNeeded) where T : class
-        {
-            if (!CanAccessModels())
-            {
-                model = null;
-                return false;
-            }
-
-            return framework.ModelMgr.TryGetModel(
-                PMR_RegistrationScope.Scene, FrameworkKey, out model, initializeIfNeeded);
-        }
-
+        /// <summary>检查本场景归属是否已注册 Model，不触发生命周期。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>存在匹配实例时返回 true。</returns>
         public bool HasModel<T>() where T : class
         {
-            return CanAccessModels() && framework.ModelMgr.HasModel<T>(
-                PMR_RegistrationScope.Scene, FrameworkKey);
+            return TryGetModel(out T _);
         }
 
+        /// <summary>显式初始化本场景归属中已存在的 Model。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>目标完成同步初始化且仍受本场景管理时返回 true；缺失或初始化仍在进行时返回 false。</returns>
+        /// <remarks>不创建、不跨域回退、不重复执行已完成的初始化。初始化异常原样传播。</remarks>
+        public bool InitializeModel<T>() where T : class
+        {
+            if (!entered || framework == null || !framework.IsInitialized) return false;
+            using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
+                return framework.ModelMgr.InitializeModel<T>(PMR_RegistrationScope.Scene, FrameworkKey);
+        }
+
+        /// <summary>在本场景 FrameworkKey 下创建、托管并同步初始化一个 Model。</summary>
+        /// <typeparam name="T">具有公开无参构造函数的 Model 类型。</typeparam>
+        /// <returns>新实例；归属不可用或已有匹配实例时返回 null。</returns>
+        /// <remarks>带注册特性的类型由框架创建，业务应直接查询。初始化异常原样传播。</remarks>
         public T CreateModel<T>() where T : PMR_BaseModel, new()
         {
             if (!CanAccessModels())
@@ -247,6 +349,11 @@ namespace PMR
                 PMR_RegistrationScope.Scene, FrameworkKey);
         }
 
+        /// <summary>尝试在本场景 FrameworkKey 下创建、托管并同步初始化一个 Model。</summary>
+        /// <typeparam name="T">具有公开无参构造函数的 Model 类型。</typeparam>
+        /// <param name="model">成功时为新实例，失败时为 null。</param>
+        /// <returns>成功创建并托管时返回 true。</returns>
+        /// <remarks>不返回已有实例，不跨域回退。初始化异常原样传播。</remarks>
         public bool TryCreateModel<T>(out T model) where T : PMR_BaseModel, new()
         {
             if (!CanAccessModels())
@@ -259,6 +366,10 @@ namespace PMR
                 PMR_RegistrationScope.Scene, FrameworkKey, out model);
         }
 
+        /// <summary>移除并释放本场景 FrameworkKey 下的 Model 及其全部类型映射。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>找到并移除目标时返回 true；归属不可用或目标缺失时返回 false。</returns>
+        /// <remarks>不影响 Global 或其他场景的同类型 Model。</remarks>
         public bool DestroyModel<T>() where T : class
         {
             return CanAccessModels() && framework.ModelMgr.DestroyModel<T>(
@@ -284,9 +395,9 @@ namespace PMR
             if (!ownedSystems.Contains(system))
                 ownedSystems.Add(system);
             if (!wasRegistered)
-                system.NotifyRegistered(registration);
+                framework.Scheduler.NotifySystemRegistered(system, registration);
             if (initializeSystemsOnEnter && !creatingRegisteredSystems && !system.IsInitialized)
-                system.InitSystem(false);
+                framework.Scheduler.InitializeSystem(system, PMR_RegistrationScope.Scene);
             return true;
         }
 
@@ -343,54 +454,70 @@ namespace PMR
 
         internal void EnterFromGlobalRuntime(PMR_Framework owner)
         {
-            if (entered || owner == null || !gameObject.scene.IsValid() || !gameObject.scene.isLoaded) return;
+            if (entered || entering || exiting || owner == null || !gameObject.scene.IsValid() || !gameObject.scene.isLoaded) return;
 
-            framework = owner;
-            systemManager = owner.SystemMgr;
-            if (systemManager == null)
+            entering = true;
+            try
             {
-                Debug.LogWarning($"[PMR_SceneRuntime] System manager is disabled; scene '{gameObject.scene.name}' was not registered.", this);
-                return;
-            }
-
-            services = new PMR_ServiceContainer(owner.Services);
-            services.RegisterInstance(this);
-            services.RegisterInstance(systemManager);
-            services.RegisterInstance(gameObject.scene);
-            runtimesByScene[GetSceneHandleId(gameObject.scene)] = this;
-
-            using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
-            {
-                PMR_RuntimeRegistry.ApplyServices(services, PMR_RegistrationScope.Scene);
-            }
-
-            entered = true;
-            using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
-            {
-                owner.FlushPendingSceneModelRegistrations(this);
-                owner.ModelMgr.CreateRegisteredModels(PMR_RegistrationScope.Scene, FrameworkKey);
-                creatingRegisteredSystems = true;
-                try
+                framework = owner;
+                systemManager = owner.SystemMgr;
+                if (systemManager == null)
                 {
-                    owner.FlushPendingSceneSystemRegistrations(this);
-                    CreateRegisteredSystems();
-                }
-                finally
-                {
-                    creatingRegisteredSystems = false;
+                    Debug.LogWarning($"[PMR_SceneRuntime] System manager is disabled; scene '{gameObject.scene.name}' was not registered.", this);
+                    return;
                 }
 
-                if (initializeSystemsOnEnter)
-                    foreach (ISystem system in systemManager.GetSystems(PMR_RegistrationScope.Scene, FrameworkKey))
-                        system.InitSystem(false);
+                services = new PMR_ServiceContainer(owner.Services);
+                services.RegisterInstance(this);
+                services.RegisterInstance(systemManager);
+                services.RegisterInstance(gameObject.scene);
+                runtimesByScene[GetSceneHandleId(gameObject.scene)] = this;
+
+                using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
+                {
+                    PMR_RuntimeRegistry.ApplyServices(services, PMR_RegistrationScope.Scene);
+                }
+
+                foreach (GameObject root in Scene.GetRootGameObjects())
+                    foreach (PMR_BaseSystem system in root.GetComponentsInChildren<PMR_BaseSystem>(true))
+                        PMR_SystemLifecycleBridge.RegisterDeclaredSystem(system);
+
+                entered = true;
+                using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
+                {
+                    owner.FlushPendingSceneModelRegistrations(this);
+                    owner.ModelMgr.CreateRegisteredModels(PMR_RegistrationScope.Scene, FrameworkKey);
+                    creatingRegisteredSystems = true;
+                    try
+                    {
+                        owner.FlushPendingSceneSystemRegistrations(this);
+                        CreateRegisteredSystems();
+                    }
+                    finally
+                    {
+                        creatingRegisteredSystems = false;
+                    }
+
+                    if (initializeSystemsOnEnter)
+                        foreach (ISystem system in systemManager.GetSystems(PMR_RegistrationScope.Scene, FrameworkKey))
+                            owner.Scheduler.InitializeSystem(system, PMR_RegistrationScope.Scene);
+                }
+                Entered?.Invoke(this);
+                PMR_FrameworkEventCenter.SceneRuntimeRegistered.Invoke(this);
+                PMR_ColorDebug.Success(
+                    "ScenesFramework 创建成功 场景=" + gameObject.scene.name +
+                    " Key=" + FrameworkKey +
+                    " System=" + ownedSystems.Count,
+                    this);
             }
-            Entered?.Invoke(this);
-            PMR_FrameworkEventCenter.SceneRuntimeRegistered.Invoke(this);
-            PMR_ColorDebug.Success(
-                "ScenesFramework 创建成功 场景=" + gameObject.scene.name +
-                " Key=" + FrameworkKey +
-                " System=" + ownedSystems.Count,
-                this);
+            catch (Exception error)
+            {
+                var errors = new PMR_LifecycleErrors();
+                errors.Capture(() => ExitFromGlobalRuntime(false), "Scene '" + FrameworkKey + "' initialization rollback");
+                errors.Rethrow(error, "Scene '" + FrameworkKey + "' initialization and rollback failed");
+                throw;
+            }
+            finally { entering = false; }
         }
 
         private void CreateRegisteredSystems()
@@ -405,14 +532,20 @@ namespace PMR
 
                 var host = new GameObject(registration.SystemType.Name);
                 host.transform.SetParent(transform, false);
+                createdSystemObjects.Add(host);
                 PMR_BaseSystem system = registration.Factory(host);
                 if (system != null)
                     RegisterExplicitSystem(system);
                 else
+                {
+                    createdSystemObjects.Remove(host);
                     Destroy(host);
+                }
             }
         }
 
+        /// <summary>退出本场景归属；即使释放钩子失败，也继续清理其余 System、Model 和服务。</summary>
+        /// <exception cref="AggregateException">清理完成后统一报告释放失败及其原始异常。</exception>
         public void Exit()
         {
             ExitFromGlobalRuntime(false);
@@ -435,32 +568,43 @@ namespace PMR
 
         internal void ExitFromGlobalRuntime(bool destroyGameObject)
         {
-            if (!entered && ownedSystems.Count == 0) return;
-
-            PMR_FrameworkEventCenter.SceneRuntimeDestroying.Invoke(this);
-            systemManager?.UnRegisterSceneSystems(FrameworkKey, true);
-            framework?.ModelMgr?.ClearSceneModels(FrameworkKey);
-
-            ownedSystems.Clear();
-            services?.Clear();
-            services = null;
-            systemManager = null;
+            if (exiting || (!entered && !entering && ownedSystems.Count == 0 && services == null &&
+                systemManager == null && createdSystemObjects.Count == 0)) return;
+            exiting = true;
+            bool notifyExit = entered;
             entered = false;
-
-            ulong sceneHandle = GetSceneHandleId(gameObject.scene);
-            if (runtimesByScene.TryGetValue(sceneHandle, out PMR_SceneRuntime runtime) && runtime == this)
-                runtimesByScene.Remove(sceneHandle);
-
-            Exited?.Invoke(this);
-            framework?.UnregisterSceneRuntime(this);
-
-            if (destroyGameObject && this != null)
-                Destroy(gameObject);
+            var errors = new PMR_LifecycleErrors();
+            try
+            {
+                if (notifyExit) errors.Capture(() => PMR_FrameworkEventCenter.SceneRuntimeDestroying.Invoke(this), "Scene destroying notification");
+                if (systemManager != null) errors.Capture(() => systemManager.UnRegisterSceneSystems(FrameworkKey, true), "Scene '" + FrameworkKey + "' System cleanup");
+                if (framework != null && framework.ModelMgr != null)
+                    errors.Capture(() => framework.ModelMgr.ClearSceneModels(FrameworkKey), "Scene '" + FrameworkKey + "' Model cleanup");
+                foreach (GameObject host in createdSystemObjects)
+                    if (host != null) errors.Capture(() => Destroy(host), "destroy framework-created Scene System object");
+                if (services != null) errors.Capture(services.Clear, "clear Scene services");
+            }
+            finally
+            {
+                ownedSystems.Clear();
+                createdSystemObjects.Clear();
+                services = null;
+                systemManager = null;
+                ulong sceneHandle = GetSceneHandleId(gameObject.scene);
+                if (runtimesByScene.TryGetValue(sceneHandle, out PMR_SceneRuntime runtime) && runtime == this)
+                    runtimesByScene.Remove(sceneHandle);
+                framework?.UnregisterSceneRuntime(this);
+                exiting = false;
+            }
+            if (notifyExit) errors.Capture(() => Exited?.Invoke(this), "Scene exited notification");
+            if (destroyGameObject && this != null) errors.Capture(() => Destroy(gameObject), "destroy Scene framework object");
+            errors.ThrowIfAny("Scene '" + FrameworkKey + "' exit failed");
         }
 
         protected virtual void OnDestroy()
         {
-            ExitFromGlobalRuntime(false);
+            try { ExitFromGlobalRuntime(false); }
+            catch (Exception error) { Debug.LogException(error, this); }
         }
 
         private bool CanAccessModels()

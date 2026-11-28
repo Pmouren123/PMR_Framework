@@ -10,16 +10,11 @@ namespace PMR
     public sealed class PMR_CliSession : IDisposable
     {
         private const int HistoryLimit = 200;
-        public const int UndoHistoryLimit = 5;
+        public const int UndoHistoryLimit = CommandHistory<CliCommandInfo>.DefaultLimit;
         public const int HelpPageSize = 10;
-        private sealed class UndoEntry
-        {
-            internal CliCommandInfo Info;
-            internal CliUndoAction Action;
-        }
-        private readonly List<UndoEntry> undoHistory = new List<UndoEntry>(UndoHistoryLimit);
+        private readonly CommandHistory<CliCommandInfo> undoHistory = new CommandHistory<CliCommandInfo>(UndoHistoryLimit);
         public int UndoCount => undoHistory.Count;
-        public string NextUndo => undoHistory.Count == 0 ? string.Empty : undoHistory[undoHistory.Count - 1].Info.Name;
+        public string NextUndo => undoHistory.Latest?.Context.Name ?? string.Empty;
         private readonly Func<bool> authority;
         private readonly CliCommandRegistry registry;
         private readonly ICliCommandInvoker invoker;
@@ -62,7 +57,6 @@ namespace PMR
             if (activeExecution != null && !activeExecution.Completed)
                 Complete(activeExecution, "SESSION_RESET", "CLI 会话已重置，忽略此前执行的完成反馈。", false);
             generation++;
-            foreach (var entry in undoHistory) entry.Action?.Dispose();
             undoHistory.Clear();
             authorityEnabled = false;
             Busy = false;
@@ -170,7 +164,7 @@ namespace PMR
                 }
                 if (!Resolve(name, out var binding, result)) return result;
                 if (!Allowed(binding)) return Complete(result, "AUTHORITY_REQUIRED", "需要控制端开启调试权限：/gm -1");
-                if (Busy) return Complete(result, "BUSY", "上一条命令仍在执行，请稍候。");
+                if (Busy || undoHistory.IsUndoing) return Complete(result, "BUSY", "上一条命令仍在执行，请稍候。");
                 if (binding.Command is CliUndoCommand) return Undo(arguments);
                 activeExecution = result;
                 Pending = Execute(binding, arguments, result);
@@ -184,7 +178,7 @@ namespace PMR
             var result = new CliExecutionResult();
             LastExecution = result;
             if (disposed) return Complete(result, "SESSION_DISPOSED", "CLI 会话已释放。", false);
-            if (Busy) return Complete(result, "BUSY", "上一条命令仍在执行，请稍候。");
+            if (Busy || undoHistory.IsUndoing) return Complete(result, "BUSY", "上一条命令仍在执行，请稍候。");
             var info = new CliCommandInfo(host, command);
             if (!Alive(info)) return Complete(result, "HOST_UNAVAILABLE", "命令宿主已失效或不在当前作用域。");
             if (!Allowed(info)) return Complete(result, "AUTHORITY_REQUIRED", "命令权限已失效。");
@@ -207,42 +201,32 @@ namespace PMR
             {
                 if (!Alive(info)) { Complete(result, "HOST_UNAVAILABLE", "命令宿主已失效。"); return; }
                 if (!Allowed(info)) { Complete(result, "AUTHORITY_REQUIRED", "命令权限已失效。"); return; }
-                if (info.Command is CliInputCommand input)
-                    input.Execute(new CliContext(this, arguments));
-                else
+                using var execution = await CommandExecutor.ExecuteAsync(info.Command, () =>
                 {
-                    if (invoke != null) invoke();
+                    if (info.Command is CliInputCommand input) input.Execute(new CliContext(this, arguments));
+                    else if (invoke != null) invoke();
                     else invoker.Execute(info, arguments);
-                    if (info.Command is IAsyncCliCommand asynchronous) await asynchronous.Completion;
-                    if (executionGeneration != generation) return;
-                    if (!Alive(info) || (command != null && command.RegistrationVersion != registrationVersion))
-                    { Complete(result, "HOST_UNAVAILABLE", "命令宿主已注销，忽略执行结果：" + info.Name); return; }
-                    if (!Allowed(info)) { Complete(result, "AUTHORITY_REQUIRED", "调试权限已失效：" + info.Name); return; }
-                }
-                result.HasBusinessResult = info.Command is ICliCommandStatus;
-                result.BusinessSucceeded = info.Command is ICliCommandStatus status && status.LastSucceeded;
+                });
+                if (executionGeneration != generation) return;
+                if (!Alive(info) || (command != null && command.RegistrationVersion != registrationVersion))
+                { Complete(result, "HOST_UNAVAILABLE", "命令宿主已注销，忽略执行结果：" + info.Name); return; }
+                if (!Allowed(info)) { Complete(result, "AUTHORITY_REQUIRED", "调试权限已失效：" + info.Name); return; }
+                result.HasBusinessResult = execution.HasBusinessResult;
+                result.BusinessSucceeded = execution.BusinessSucceeded;
                 string code = result.HasBusinessResult ? result.BusinessSucceeded ? "SUCCEEDED" : "COMMAND_REJECTED" : "INVOKED";
-                bool succeeded = code == "SUCCEEDED" || code == "INVOKED";
-                var receipt = succeeded ? CliCommandUndo.TakeUndo(info) : (info.Command as ICliUndoSource)?.TakeUndo();
-                if (succeeded && !(info.Command is CliInputCommand localCommand && !localCommand.CanUndo))
-                {
-                    undoHistory.Add(new UndoEntry { Info = info, Action = receipt });
-                    if (undoHistory.Count > UndoHistoryLimit) { undoHistory[0].Action?.Dispose(); undoHistory.RemoveAt(0); }
-                }
-                else receipt?.Dispose();
+                undoHistory.Record(execution, info);
                 Complete(result, code, code == "COMMAND_REJECTED" ? "命令未成功：" + info.Name + "，请查看业务提示。" : "已调用：" + info.Name,
                     !(info.Command is CliInputCommand));
             }
             catch (Exception error)
             {
                 if (executionGeneration == generation) Complete(result,
-                    error is CliHostUnavailableException ? "HOST_UNAVAILABLE" : error is CliCommandBusyException ? "BUSY" :
+                    error is CommandHostUnavailableException ? "HOST_UNAVAILABLE" : error is CommandBusyException ? "BUSY" :
                     error is ArgumentException || error is FormatException || error is OverflowException ? "INVALID_ARGUMENT" : "INVOCATION_FAILED",
                     "命令失败：" + error.Message + "\n用法：" + info.Usage);
             }
             finally
             {
-                if (executionGeneration != generation) (info.Command as ICliUndoSource)?.TakeUndo()?.Dispose();
                 if (executionGeneration == generation) { Busy = false; Changed?.Invoke(); }
             }
         }
@@ -266,23 +250,22 @@ namespace PMR
             {
                 if (disposed) return Complete(result, "SESSION_DISPOSED", "CLI 会话已释放。", false);
                 if (!string.IsNullOrWhiteSpace(name)) return Complete(result, "INVALID_ARGUMENT", "用法：/undo；只能撤回上一条命令，不能指定命令名。");
-                if (Busy) return Complete(result, "BUSY", "请等待当前命令完成后再撤销。");
+                if (Busy || undoHistory.IsUndoing) return Complete(result, "BUSY", "请等待当前命令完成后再撤销。");
                 if (undoHistory.Count == 0) return Complete(result, "UNDO_EMPTY", "没有可撤销的命令（最多保存最近 5 条）。");
-                var entry = undoHistory[undoHistory.Count - 1];
-                var info = entry.Info;
+                var entry = undoHistory.Latest;
+                var info = entry.Context;
                 if (!Alive(info)) return Complete(result, "HOST_UNAVAILABLE", "上一条命令的宿主已失效，不能撤销。");
                 if (!Allowed(info)) return Complete(result, "AUTHORITY_REQUIRED", "命令权限已失效。");
-                if (entry.Action == null) return Complete(result, "UNDO_UNSUPPORTED", "上一条命令不支持撤销：" + info.Name + "。不能跳过它撤销更早的命令。");
+                if (!entry.SupportsUndo) return Complete(result, "UNDO_UNSUPPORTED", "上一条命令不支持撤销：" + info.Name + "。不能跳过它撤销更早的命令。");
                 Busy = true;
                 locked = true;
                 result.HasBusinessResult = true;
                 using (CliOutput.Begin((message, level) =>
                 {
                     if (!disposed && undoGeneration == generation && !result.Completed) Write(message, level);
-                })) result.BusinessSucceeded = entry.Action.TryUndo();
+                })) result.BusinessSucceeded = undoHistory.TryUndo() == CommandUndoResult.Succeeded;
                 if (generation != undoGeneration) return Complete(result, disposed ? "SESSION_DISPOSED" : "SESSION_RESET", "撤销期间 CLI 已重置，忽略此前反馈。", false);
                 if (!result.BusinessSucceeded) return Complete(result, "UNDO_REJECTED", "上一条命令当前无法撤销：" + info.Name + "，记录仍保留。");
-                undoHistory.RemoveAt(undoHistory.Count - 1);
                 return Complete(result, "SUCCEEDED", "已撤销：" + info.Name);
             }
             catch (Exception error) { return Complete(result, "UNDO_FAILED", error.Message); }

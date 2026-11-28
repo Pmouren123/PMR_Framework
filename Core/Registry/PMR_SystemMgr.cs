@@ -1,57 +1,54 @@
-using System.Collections;
 using System.Collections.Generic;
 using PMR_System;
 using UnityEngine;
 
 namespace PMR
 {
-    public class PMR_SystemMgr : System.IDisposable
+    internal sealed class PMR_SystemMgr : System.IDisposable
     {
         private readonly List<ISystem> registeredSystems = new List<ISystem>(16);
         private readonly Dictionary<ISystem, PMR_SystemRegistrationInfo> registrationsBySystem =
             new Dictionary<ISystem, PMR_SystemRegistrationInfo>();
         private readonly Dictionary<SystemLookupKey, ISystem> lookupCache =
             new Dictionary<SystemLookupKey, ISystem>();
+        private readonly Dictionary<ISystem, int> registrationVersions = new Dictionary<ISystem, int>();
+        private int nextRegistrationVersion;
+        private bool disposing;
 
-        private bool isListening;
-        private bool eventsEnabled;
+        private readonly PMR_RuntimeScheduler scheduler;
+
+        internal PMR_SystemMgr(PMR_RuntimeScheduler scheduler)
+        {
+            this.scheduler = scheduler ?? throw new System.ArgumentNullException(nameof(scheduler));
+        }
 
         public IReadOnlyList<ISystem> Systems => registeredSystems;
         public int Count => registeredSystems.Count;
 
-        public bool IsAsyncInitializing { get; private set; }
-        public float AsyncInitProgress { get; private set; }
-
-        public void Initialize(bool enableEvents = true)
-        {
-            if (isListening) return;
-
-            if (enableEvents)
-            {
-                PMR_FrameworkEventCenter.RegisterSystem.Register(OnExternalRegister);
-                PMR_FrameworkEventCenter.UnregisterSystem.Register(OnExternalUnregister);
-            }
-
-            eventsEnabled = enableEvents;
-            isListening = true;
-        }
-
         public void Dispose()
         {
-            if (isListening && eventsEnabled)
+            if (disposing) return;
+            disposing = true;
+            scheduler.CancelAsyncInitialization();
+            var errors = new PMR_LifecycleErrors();
+            var snapshot = new List<ISystem>(registeredSystems);
+            try
             {
-                PMR_FrameworkEventCenter.RegisterSystem.UnRegister(OnExternalRegister);
-                PMR_FrameworkEventCenter.UnregisterSystem.UnRegister(OnExternalUnregister);
+                for (int i = snapshot.Count - 1; i >= 0; i--)
+                {
+                    ISystem system = snapshot[i];
+                    errors.Capture(() => UnRegisterSystem(system), "unregister System " + system.GetType().FullName);
+                }
             }
-
-            isListening = false;
-
-            for (int i = registeredSystems.Count - 1; i >= 0; i--)
-                registeredSystems[i]?.DisposeSystem();
-
-            registeredSystems.Clear();
-            registrationsBySystem.Clear();
-            lookupCache.Clear();
+            finally
+            {
+                registeredSystems.Clear();
+                registrationsBySystem.Clear();
+                registrationVersions.Clear();
+                lookupCache.Clear();
+                disposing = false;
+            }
+            errors.ThrowIfAny("System repository disposal failed");
         }
 
         public void RegisterSystem(ISystem system)
@@ -61,10 +58,13 @@ namespace PMR
 
         public void RegisterSystem(ISystem system, PMR_RegistrationScope scope, string sceneName = null)
         {
-            if (system == null) return;
+            if (system == null || disposing) return;
 
             var registration = new PMR_SystemRegistrationInfo(scope, NormalizeSceneName(scope, sceneName));
             registrationsBySystem[system] = registration;
+            registrationVersions[system] = ++nextRegistrationVersion;
+            if (system is PMR_BaseSystem baseSystem)
+                baseSystem.BindRuntimeOwner(PMR_Framework.Instance, registration);
 
             if (!registeredSystems.Contains(system))
             {
@@ -79,11 +79,19 @@ namespace PMR
         {
             if (system == null) return;
 
-            if (registeredSystems.Remove(system))
-                system.DisposeSystem();
-
+            PMR_SystemRegistrationInfo registration = GetRegistration(system);
+            bool removed = registeredSystems.Remove(system);
             registrationsBySystem.Remove(system);
+            registrationVersions.Remove(system);
             ClearLookupCache();
+            if (removed)
+            {
+                var errors = new PMR_LifecycleErrors();
+                errors.Capture(() => scheduler.NotifySystemUnregistering(system, registration), system.GetType().FullName + ".OnUnregisterSystem");
+                errors.Capture(() => scheduler.DisposeSystem(system), system.GetType().FullName + " disposal");
+                errors.Capture(() => PMR_FrameworkEventCenter.UnregisterSystem.Invoke(system), system.GetType().FullName + " unregister notification");
+                errors.ThrowIfAny("System unregistration failed");
+            }
         }
 
         public void UnRegisterSceneSystems(string sceneName, bool notifySceneRuntimeDestroying = true)
@@ -100,12 +108,18 @@ namespace PMR
                 }
             }
 
+            var errors = new PMR_LifecycleErrors();
             for (int i = 0; i < targets.Count; i++)
             {
-                if (notifySceneRuntimeDestroying && targets[i] is PMR_BaseSystem baseSystem)
-                    baseSystem.NotifySceneRuntimeDestroying();
-                UnRegisterSystem(targets[i]);
+                ISystem system = targets[i];
+                if (notifySceneRuntimeDestroying)
+                    errors.Capture(() => scheduler.NotifySceneRuntimeDestroying(system), system.GetType().FullName + ".OnSceneRuntimeDestroying");
+                PMR_SystemRegistrationInfo current = GetRegistration(system);
+                if (IsRegistered(system) && current.Scope == PMR_RegistrationScope.Scene &&
+                    (string.IsNullOrEmpty(sceneName) || current.SceneName == sceneName))
+                    errors.Capture(() => UnRegisterSystem(system), "unregister Scene System " + system.GetType().FullName);
             }
+            errors.ThrowIfAny("Scene '" + sceneName + "' System cleanup failed");
         }
 
         public PMR_SystemRegistrationInfo GetRegistration(ISystem system)
@@ -118,6 +132,11 @@ namespace PMR
         public bool IsRegistered(ISystem system)
         {
             return system != null && registrationsBySystem.ContainsKey(system);
+        }
+
+        internal int GetRegistrationVersion(ISystem system)
+        {
+            return registrationVersions.TryGetValue(system, out int version) ? version : 0;
         }
 
         public List<ISystem> GetSystems(PMR_RegistrationScope scope, string sceneName = null)
@@ -139,23 +158,7 @@ namespace PMR
             return result;
         }
 
-        public bool TryGetSystem<T>(out T system) where T : class, ISystem
-        {
-            return TryGetSystem(out system, false);
-        }
-
-        public bool TryGetSystem<T>(out T system, bool initializeIfNeeded) where T : class, ISystem
-        {
-            return TryGetSystem(PMR_RegistrationScope.Global, string.Empty, out system, initializeIfNeeded);
-        }
-
-        public bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system)
-            where T : class, ISystem
-        {
-            return TryGetSystem(scope, sceneName, out system, false);
-        }
-
-        public bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system, bool initializeIfNeeded) where T : class, ISystem
+        public bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system) where T : class, ISystem
         {
             System.Type queryType = typeof(T);
             var key = new SystemLookupKey(queryType, scope, NormalizeSceneName(scope, sceneName));
@@ -164,7 +167,6 @@ namespace PMR
             {
                 if (cached is T typed && IsRegisteredInScope(cached, key.Scope, key.SceneName))
                 {
-                    if (initializeIfNeeded) EnsureSystemInitialized(typed);
                     system = typed;
                     return true;
                 }
@@ -176,7 +178,6 @@ namespace PMR
             {
                 if (registeredSystems[i] is T target && IsRegisteredInScope(target, key.Scope, key.SceneName))
                 {
-                    if (initializeIfNeeded) EnsureSystemInitialized(target);
                     system = target;
                     lookupCache[key] = target;
                     return true;
@@ -187,32 +188,11 @@ namespace PMR
             return false;
         }
 
-        public T GetSystem<T>() where T : class, ISystem
+        public T GetSystem<T>(PMR_RegistrationScope scope = PMR_RegistrationScope.Global, string sceneName = null) where T : class, ISystem
         {
-            return GetSystem<T>(false);
-        }
-
-        public T GetSystem<T>(bool initializeIfNeeded) where T : class, ISystem
-        {
-            return GetSystem<T>(PMR_RegistrationScope.Global, string.Empty, initializeIfNeeded);
-        }
-
-        public T GetSystem<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class, ISystem
-        {
-            return GetSystem<T>(scope, sceneName, false);
-        }
-
-        public T GetSystem<T>(PMR_RegistrationScope scope, string sceneName, bool initializeIfNeeded) where T : class, ISystem
-        {
-            if (TryGetSystem(scope, sceneName, out T system, initializeIfNeeded)) return system;
-
+            if (TryGetSystem(scope, sceneName, out T system)) return system;
             Debug.LogWarning($"[PMR_SystemMgr] System '{typeof(T).Name}' is not registered in {DescribeScope(scope, sceneName)}.");
             return null;
-        }
-
-        public T GetSystem<T>(PMR_RegistrationScope scope, bool initializeIfNeeded) where T : class, ISystem
-        {
-            return GetSystem<T>(scope, null, initializeIfNeeded);
         }
 
         public bool HasSystem(System.Type type)
@@ -271,61 +251,6 @@ namespace PMR
             return false;
         }
 
-        public List<ISystem> GetAllSystems()
-        {
-            return new List<ISystem>(registeredSystems);
-        }
-
-        public IEnumerator AsyncInitSystems(MonoBehaviour host)
-        {
-            IsAsyncInitializing = true;
-            AsyncInitProgress = 0f;
-
-            var asyncList = new List<IAsyncInitSystem>();
-            for (int i = 0; i < registeredSystems.Count; i++)
-                if (registeredSystems[i] is IAsyncInitSystem asyncSystem) asyncList.Add(asyncSystem);
-
-            if (asyncList.Count == 0)
-            {
-                IsAsyncInitializing = false;
-                AsyncInitProgress = 1f;
-                yield break;
-            }
-
-            for (int i = 0; i < asyncList.Count; i++)
-            {
-                float baseProgress = (float)i / asyncList.Count;
-                yield return host.StartCoroutine(asyncList[i].OnAsyncInit(progress =>
-                {
-                    AsyncInitProgress = baseProgress + progress / asyncList.Count;
-                }));
-            }
-
-            IsAsyncInitializing = false;
-            AsyncInitProgress = 1f;
-        }
-
-        public void UpdateSystems()
-        {
-            int count = registeredSystems.Count;
-            for (int i = 0; i < count; i++)
-                if (registeredSystems[i] is IUpdateSystem updatable) updatable.OnSystemUpdate();
-        }
-
-        public void LateUpdateSystems()
-        {
-            int count = registeredSystems.Count;
-            for (int i = 0; i < count; i++)
-                if (registeredSystems[i] is ILateUpdateSystem updatable) updatable.OnSystemLateUpdate();
-        }
-
-        public void FixedUpdateSystems()
-        {
-            int count = registeredSystems.Count;
-            for (int i = 0; i < count; i++)
-                if (registeredSystems[i] is IFixedUpdateSystem updatable) updatable.OnSystemFixedUpdate();
-        }
-
         private bool IsRegisteredInScope(ISystem system, PMR_RegistrationScope scope, string sceneName)
         {
             if (system == null || !registrationsBySystem.TryGetValue(system, out PMR_SystemRegistrationInfo registration))
@@ -335,33 +260,11 @@ namespace PMR
                    (!string.IsNullOrEmpty(sceneName) && registration.SceneName == sceneName);
         }
 
-        private void EnsureSystemInitialized<T>(T system) where T : class, ISystem
+        internal void RemoveDestroyedSystems()
         {
-            if (system == null || system.IsInitialized) return;
-
-            if (system is PMR_BaseSystem baseSystem && baseSystem.IsInitializing)
-            {
-                Debug.LogWarning(
-                    "[PMR_SystemMgr] Circular System initialization: " +
-                    PMR_BaseSystem.FormatInitializingCycle(baseSystem) +
-                    ". Returning the in-progress instance.");
-                return;
-            }
-
-            PMR_SystemRegistrationInfo registration = GetRegistration(system);
-            system.InitSystem(registration.Scope == PMR_RegistrationScope.Global);
-        }
-
-        private void OnExternalRegister(ISystem system)
-        {
-            if (system == null || IsRegistered(system)) return;
-
-            RegisterSystem(system, PMR_RegistrationScope.Global, string.Empty);
-        }
-
-        private void OnExternalUnregister(ISystem system)
-        {
-            UnRegisterSystem(system);
+            for (int i = registeredSystems.Count - 1; i >= 0; i--)
+                if (!PMR_RuntimeScheduler.IsAlive(registeredSystems[i]))
+                    UnRegisterSystem(registeredSystems[i]);
         }
 
         private void ClearLookupCache()

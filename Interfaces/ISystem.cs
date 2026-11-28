@@ -6,7 +6,11 @@ namespace PMR_System
         bool IsInitialized { get; }
         void RegisterSystem();
         void UnRegisterSystem();
-        void InitSystem(bool dontDestroyOnLoad = true);
+    }
+
+    internal interface IPMR_SystemLifecycle
+    {
+        void InitSystem(bool dontDestroyOnLoad);
         void DisposeSystem();
     }
 }

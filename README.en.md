@@ -19,10 +19,12 @@ PMR Framework manages Systems, Models, Commands, Events, and scene lifecycles. T
 | Set up the framework | [Getting started](#getting-started) |
 | Choose ownership and initialization/disposal boundaries | [Core objects and lifecycle](#lifecycle) |
 | Choose a Command base and understand registration/Undo | [Commands](#commands) |
+| Add multi-step history to ordinary Commands | [Unified Command Undo](#command-undo) |
 | Name and categorize System, Model, and Command panel items | [Panel names and folders](#panel-metadata) |
 | Inspect and edit live Model data | [Model debugging](#model-debugging) |
 | Implement and invoke CliCommand reversal | [Undoing a CliCommand](#cli-undo) |
 | Register console commands and use tags/paged help | [CLI](#cli) |
+| Connect in-game input, buttons, output, and completion | [Runtime CLI integration](#runtime-cli-ui) |
 | Use events, routing, services, and mailboxes | [Other core capabilities](#core-utilities) |
 | Find debugging tools and source | [Core editor tools](#editor-tools), [Source and documentation](#source) |
 | Diagnose lookup, CLI, and Undo failures | [FAQ](#faq) |
@@ -33,7 +35,7 @@ PMR Framework manages Systems, Models, Commands, Events, and scene lifecycles. T
 
 ### 1. Dependencies and entry point
 
-Place the framework directory under your Unity project's `Assets`, preserving `.meta` files. The current [PMRFramework.asmdef](PMRFramework.asmdef) references `Unity.Addressables` and `Unity.ResourceManager`; install Addressables through Unity Package Manager first. Business assemblies reference `PMRFramework`; editor integrations reference `PMRFrameworkEditor`.
+Place the framework directory under your Unity project's `Assets`, preserving `.meta` files. The current [PMRFramework.asmdef](PMRFramework.asmdef) directly references `Unity.Addressables`, `Unity.ResourceManager`, `UnityEngine.UI`, and `Unity.TextMeshPro`; install Addressables, uGUI, and TextMeshPro through Unity Package Manager first (Unity 6 includes TMP in uGUI). Import TMP Essential Resources when Unity prompts you while creating TMP controls. Business assemblies reference `PMRFramework`; editor integrations reference `PMRFrameworkEditor`.
 
 In the startup scene, choose `GameObject > PMR_Framework > MainFrameWork`. Keep one global entry point; it persists across scenes.
 
@@ -58,9 +60,11 @@ using PMR;
 [RegisterSystem(FrameworkType.Main)]
 public sealed class PlayerSystem : PMR_BaseSystem
 {
+    public int CurrentCoins => GetLocalModel<PlayerModel>()?.Coins ?? 0;
+
     public bool TryAdjustCoins(int amount)
     {
-        var model = MainFrameWork.GetModel<PlayerModel>();
+        var model = GetLocalModel<PlayerModel>();
         if (model == null) return false;
 
         long next = (long)model.Coins + amount;
@@ -78,6 +82,8 @@ var player = MainFrameWork.GetSystem<PlayerSystem>();
 bool succeeded = player != null && player.TryAdjustCoins(100);
 ```
 
+`MainFrameWork` uses `DefaultExecutionOrder(11000)`, so an ordinary script's `Awake` / `Start` may run before the framework is ready. A startup coroutine can wait for `MainFrameWork.Current != null && MainFrameWork.Current.IsReady`. Alternatively, obtain the entry point, check `IsReady`, and subscribe to its instance `Ready` event if needed so an earlier notification is not missed. Consumers of asynchronous Systems must also wait for their business readiness conditions.
+
 <a id="lifecycle"></a>
 
 ## Core objects and lifecycle
@@ -86,7 +92,7 @@ bool succeeded = player != null && player.TryAdjustCoins(100);
 
 | Object | Responsibility | Usage |
 | --- | --- | --- |
-| `System` | Business entry points, orchestration, dependencies, Unity lifecycle | Derive from `PMR_BaseSystem` |
+| `System` | Business entry points, orchestration, dependencies, PMR lifecycle | Derive from `PMR_BaseSystem` |
 | `Model` | Business state | Derive from `PMR_BaseModel`; retain a public parameterless constructor |
 | `Command` | One executable operation and its reversal receipts | Hosted by a System |
 | `Event` | State-change notifications | Consumers read authoritative state from Models |
@@ -102,11 +108,11 @@ Systems may compose Commands. Models do not orchestrate workflows. Commands are 
 
 Models use the matching `[RegisterModel(...)]`. For scene ownership, choose `GameObject > PMR_Framework > ScenesFramework` in that scene, set its `Framework Key`, and use the same key in registration attributes.
 
-- `MainFrameWork.GetSystem/GetModel` defaults to Global; `scene.GetSystem/GetModel` queries only that owner's scene. Queries do not fall back across scopes.
+- `MainFrameWork.GetSystem/GetModel` queries only Global; `scene.GetSystem/GetModel` queries only that owner's scene. Queries do not fall back across scopes.
 - Each Unity Scene accepts at most one `ScenesFramework`. Additive scenes can each have one; concurrent entries should have unique Framework Keys.
 - `ScenesFramework.Current` returns the first matching entry across loaded scenes, which need not belong to Unity's active scene. Select explicitly through `ScenesFramework.GetSceneFrameworks()` or `MainFrameWork.Current.SceneFrameworks`.
 
-### Lookup, creation, and destruction
+### Lookup, initialization, creation, and destruction
 
 ```csharp
 var system = MainFrameWork.GetSystem<PlayerSystem>();
@@ -114,21 +120,46 @@ MainFrameWork.TryGetModel(out PlayerModel model);
 bool registered = MainFrameWork.HasSystem<PlayerSystem>();
 
 // Initializes only an existing match; does not create a missing object.
-var ready = MainFrameWork.GetSystem<PlayerSystem>(initializeIfNeeded: true);
+bool ready = MainFrameWork.InitializeSystem<PlayerSystem>();
 ```
 
 | Operation | Contract |
 | --- | --- |
-| `Get` / `TryGet` | Query by default; missing objects return `null` / `false` |
+| `Get` / `TryGet` | Query only, without initialization or creation; missing objects return `null` / `false` |
+| `InitializeSystem` / `InitializeModel` | Initialize an existing instance in that owner; never create or fall back |
 | `Has` | Check registration without initialization |
 | `Create` / `TryCreate` | Explicitly create untagged types; fail if already present in the target scope |
 | `DestroyModel<T>()` | Destroy through the owning `MainFrameWork` or `ScenesFramework` |
+
+API migration: rename System-internal `GetModel/GetSystem` to `GetLocalModel/GetLocalSystem`. Lookup initialization flags and MainFrameWork scope/key overloads are removed; use explicit initialization methods and the selected scene entry.
 
 Do not `Create` types already tagged with `[RegisterSystem]` / `[RegisterModel]`. A Model constructed directly with `new` is unmanaged.
 
 ### Initialization and updates
 
+Send business calls directly to the framework. The scheduler resolves an already synchronously initialized System in that owner and invokes it:
+
+```csharp
+MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
+int coins = MainFrameWork.Query((PlayerSystem system) => system.CurrentCoins);
+// Scene business uses the same API: scene.Call<BattleSystem>(system => system.BeginRound());
+```
+
+`CurrentCoins` above is a query property exposed by the business System. `Call` / `Query` never initialize or create objects and throw when the target is unavailable or not ready; use `TryCall` / `TryQuery` when absence is expected. Business exceptions propagate unchanged. Inside a System, protected `GetLocalModel<T>()` / `GetLocalSystem<T>()` resolve dependencies within that System's owner. Local means the framework bound at System registration, independent of `Current` and Unity's active scene. Cross-owner access uses `MainFrameWork.GetModel/GetSystem` or an explicitly selected `ScenesFramework` instance.
+
+Direct method calls do not create Undo receipts. Systems still use `ExecuteCommand` for operations that need managed Undo.
+
 System hooks are `OnRegisterSystem`, `OnInitSystem`, `OnDisposeSystem`, `OnUnregisterSystem`, and `OnSceneRuntimeDestroying`. Models can override `OnInitModel` and `OnDisposeModel`. Clean up subscriptions and owned resources at the matching disposal boundary.
+
+The dispatch chain is `MainFrameWork / ScenesFramework → PMR_RuntimeScheduler → System / Model`. The framework owns the scheduler; managers retain registration, ownership, and lookup. Initialization, disposal, asynchronous initialization, and frame updates pass through the scheduler. Read asynchronous status through `MainFrameWork.Instance.Scheduler`.
+
+`IsInitialized` becomes true and `Ready` can fire only after all synchronous startup work succeeds. A Global startup failure rolls back its Systems, Models, CLI, service registrations, and framework-created System objects. Scene entry failure rolls back only that owner and removes its runtime registrations, preserving other owners.
+
+Partial initialization failure also invokes `OnDisposeSystem` / `OnDisposeModel` to release resources already acquired; disposal hooks must tolerate fields that have not been assigned. Unregistration, Scene exit, and shutdown finish remaining cleanup before reporting failures and original exceptions in an `AggregateException`. Initialization preserves the original exception when rollback succeeds and retains both failures when rollback also fails. Unity destruction callbacks log errors after cleanup. Failures do not trigger automatic retry; frame update exceptions retain their existing propagation behavior.
+
+`PMR_BaseSystem` retains `MonoBehaviour` and Inspector configuration, but no longer declares overridable Unity `Awake` / `OnDestroy` methods. A separate `PMR_SystemLifecycleBridge` receives Unity notifications and forwards them to the framework. Put business initialization and cleanup in PMR hooks and frame logic in the interfaces below. Do not drive the same business lifecycle through Unity messages. Enabling or disabling a Unity component does not initialize or dispose its PMR instance.
+
+To migrate existing Systems, move business work from `Awake` / `OnDestroy` into `OnInitSystem` / `OnDisposeSystem` and remove `base.Awake()` / `base.OnDestroy()`. `InitSystem` / `DisposeSystem` now belong to an internal lifecycle interface. Consumers use their owning framework's creation, `InitializeSystem/InitializeModel`, and unregistration APIs. Use framework `CreateSystem` or explicit registration when adding Systems at runtime.
 
 | Interface | Callback |
 | --- | --- |
@@ -137,7 +168,7 @@ System hooks are `OnRegisterSystem`, `OnInitSystem`, `OnDisposeSystem`, `OnUnreg
 | `IFixedUpdateSystem` | `OnSystemFixedUpdate()` |
 | `IAsyncInitSystem` | `OnAsyncInit()` |
 
-Lower `Priority` values run first; ties follow registration order. `MainFrameWork.Ready` means synchronous framework setup is complete. Check `PMR_SystemMgr.IsAsyncInitializing` / `AsyncInitProgress`, or a project readiness signal, for asynchronous initialization.
+Lower `Priority` values run first; ties follow registration order. Only initialized, still-registered Systems receive ticks. Each update phase uses its own snapshot: removals skip remaining callbacks and new registrations join the next invocation of that phase. Scene exit and global shutdown release Systems in reverse order before clearing their Models; every unregistration path invokes its hook and event. `MainFrameWork.Ready` means synchronous framework setup is complete. Read `IsAsyncInitializing` / `AsyncInitProgress` on the scheduler. System and Model managers are internal implementation details.
 
 <a id="commands"></a>
 
@@ -150,9 +181,9 @@ Lower `Priority` values run first; ties follow registration order. `MainFrameWor
 | Comparison | `BaseCommand` / `BaseCommand<T>` | `CliCommand<TSystem, TParameter>` |
 | --- | --- | --- |
 | Override | `void Execute()` / `void Execute(T)` | `bool OnExecute(TSystem, TParameter)` |
-| Business success | Implement `ICliCommandStatus` yourself | Tracks `LastSucceeded` automatically |
+| Business success | Implement `ICommandStatus` yourself | Tracks `LastSucceeded` automatically |
 | Host access | Cast/check `Owner` yourself | Supplies the typed System and checks initialization, registration, and ownership |
-| Undo | Implement `Undo()` and add `[RegisterCommandUndo]` for shared history, or provide `ICliUndoSource` | Call `RegisterUndo(host => ...)` with this execution's reversal |
+| Undo | Capture this execution with `RegisterUndo(() => ...)` | `RegisterUndo(host => ...)` is a typed convenience for the same mechanism |
 | Typical use | Internal operations or custom execution-state handling | Parameterized operations needing shared results, host checks, and reversal receipts |
 
 Use `BaseCommand` for parameterless operations and `BaseCommand<T>` for ordinary parameterized operations. For tracked async work, use `AsyncCliCommand<TSystem, TParameter>` and implement `Task<bool> OnExecuteAsync(...)`. `PMR_BaseCommand` and `PMR_BaseCommand<T>` are naming aliases for the ordinary bases.
@@ -183,11 +214,46 @@ Parameterized Commands require `Execute(T)`; their parameterless `Execute()` thr
 
 ### Undo and asynchronous boundaries
 
-- `BaseCommand.Undo()` owns its reversal behavior, state, and repeated-call protection. Systems do not maintain an Undo stack.
-- Ordinary `BaseCommand` / `PMR_BaseCommand` classes can add `[RegisterCommandUndo]`. Successful CLI/editor execution captures a shallow copy of the Command and history invokes that copy's `Undo()`, without an explicit `RegisterUndo` call. Save this operation's reversal parameters during `Execute`. Reference-type data remains shared; capture separate copies of mutable lists/dictionaries when needed. Direct business calls do not enter history.
-- After successful mutation, `CliCommand` calls `RegisterUndo(...)` capturing the exact targets and actual deltas. Reversal is not automatic when no operation is registered.
-- CLI/editor history takes ownership of independent receipts through `ICliUndoSource.TakeUndo()`. Once handed over, undo through that channel; direct `UndoCommand` and channel history are separate reversal paths.
-- `AsyncCliCommand` tracks the whole async operation and rejects concurrent execution of the same instance. Business code still owns cancellation, compensation, permissions, and target-validity conditions.
+Systems, runtime CLI and the editor invoke `CommandExecutor` and use `CommandHistory<TContext>` to retain the latest five successful mutations. Each originating channel owns its history. Parameterless, parameterized, synchronous and asynchronous Commands share this contract.
+
+- After successful mutation, call `RegisterUndo(() => ...)`, capturing this execution's exact target, old values or actual delta in locals. Typed CLI bases offer `RegisterUndo(host => ...)` as a convenience over the same receipt.
+- Returning `true` from the reversal consumes it. Returning `false` or throwing retains it for retry. Rejected, canceled or stale async executions do not enter history.
+- Override `IsReadOnly => true` for queries; they do not enter history. A successful mutation without a receipt creates an irreversible barrier that cannot be skipped.
+- `UndoCommand()` reverses only the latest System operation. `UndoCommand<T>()` additionally requires its type to match T. CLI and editor also reverse only their latest operation.
+- Await `system.ExecuteCommandAsync<TCommand, TParameter>(parameter)` for async work. Synchronous `ExecuteCommand` rejects async Commands before invoking them. Pending work blocks Undo; unregistering and re-registering invalidates old receipts.
+
+<a id="command-undo"></a>
+
+### Unified Command Undo
+
+Ordinary `PMR_BaseCommand` implementations require neither an `Undo()` override nor an extra Undo attribute. Save this as `AddCoinsCommand.cs`, reusing the quick-start `PlayerSystem` and `PlayerModel`:
+
+```csharp
+using PMR;
+using PMR_Command;
+
+[RegisterCLICommand(typeof(PlayerSystem), "addcoins", "<amount>")]
+public sealed class AddCoinsCommand : PMR_BaseCommand<int>, ICommandStatus
+{
+    public bool LastSucceeded { get; private set; }
+
+    public override void Execute(int value)
+    {
+        LastSucceeded = false;
+        var target = MainFrameWork.GetModel<PlayerModel>();
+        if (!(Owner is PlayerSystem system) || !system.TryAdjustCoins(value)) return;
+        RegisterUndo(() => ReferenceEquals(MainFrameWork.GetModel<PlayerModel>(), target)
+            && system.TryAdjustCoins(-value));
+        LastSucceeded = true;
+    }
+}
+```
+
+Run `/addcoins 10`, `/addcoins 20`, `/undo`, `/undo`: the reversals subtract 20 then 10. Repeated System `ExecuteCommand` / `UndoCommand` calls follow the same receipt and ordering rules. Capture per-execution locals instead of mutable Command fields; the framework no longer clones Commands.
+
+`ICommandStatus.LastSucceeded` reports execution success. Without it, a normal `void Execute` return means invoked; report rejection explicitly or throw. Reversal success is the callback's bool result.
+
+Migration: remove `[RegisterCommandUndo]` and `Undo()` / `OnUndo()` overrides, moving reversal logic into per-execution `RegisterUndo` callbacks. `ICliUndoSource`, `CliUndoAction` and `CanUndo` are removed. Completion and result contracts are now `PMR_Command.IAsyncCommand` / `ICommandStatus`. Invoke business Commands through their System APIs. Raw `Execute` is the implementation entry: bypassing the executor creates no history and cannot register Undo. Custom integrations invoke `CommandExecutor.Execute[Async]` and transfer its result to their `CommandHistory` or dispose it.
 
 <a id="panel-metadata"></a>
 
@@ -286,7 +352,7 @@ The three required registration arguments are host type, command name, and hint.
 - Callback returns `false`: current conditions reject reversal, such as coins already spent or a replaced target. CLI keeps the record for a later retry.
 - One execution has one pending receipt. Calling `RegisterUndo` again replaces the earlier callback. Put multiple reversal steps in one callback and ensure a failed attempt cannot leave a partial reversal.
 
-The base seals the `Execute` and `Undo` entry points. Normally, implement `OnExecute` and register the callback without overriding `Undo()`.
+Implement `OnExecute` and register its reversal; the common execution history owns Undo for every Command base.
 
 #### 2. Undo from CLI or the editor
 
@@ -324,9 +390,7 @@ system.ExecuteCommand<AdjustCoinsCommand, int>(10);
 system.UndoCommand<AdjustCoinsCommand>();
 ```
 
-The default `OnUndo` invokes the callback still held by the Command. This path retains only the current receipt that has not been transferred, without multi-step history; the next execution clears or replaces it. If CLI/editor history executed the operation, that channel already owns the receipt, so undo through that channel.
-
-Override `protected override bool OnUndo(PlayerSystem system)` when extending direct-call reversal. However, **CLI history invokes the receipt created by `RegisterUndo` directly, bypassing `OnUndo`**. Overriding only `OnUndo` without registering a receipt does not enable `/undo`.
+Systems retain the latest five successful mutations as independent receipts, so two executions can be undone separately. `UndoCommand()` returns `CommandUndoResult`; its typed variant requires the latest entry to match the requested type. Each channel owns its separate history.
 
 ### Query and execute
 
@@ -353,6 +417,19 @@ Help, Tab completion, and query panels show only registered, initialized hosts i
 
 The default scope includes Global Systems and Scene Systems in Unity's active scene. Runtime authority defaults to `Debug.isDebugBuild` and can be changed through `RuntimeAuthority`; `/gm -1` enables dispatch only when that predicate permits it. Business permission checks and argument validation remain the Command/System's responsibility.
 
+<a id="runtime-cli-ui"></a>
+
+### Connect an in-game CLI
+
+The CLI runtime and input Helper both live in framework `CLIRunTimeCore/` and compile into `PMRFramework`. `CLIRuntimeHelper` does not require PMR UI; optional modules consume the core API and must not ship another Helper.
+
+1. Install Addressables, uGUI, and TextMeshPro, place `MainFrameWork` in the startup scene, and wait for the framework and command host to initialize.
+2. Add `PMR > CLI > CLI Runtime Helper` to your Canvas input area. Assign `Input` (TMP input field), then optional `Submit Button`, `Hint Text`, and `Output Text`.
+3. The Helper handles Enter/button submission, Tab completion, and Up/Down history. Route ordinary text through `On Text Input`; append runtime feedback through `On Output` / `On Log`. Do not add duplicate submit listeners to the input field or button.
+4. Business code referencing the Helper uses `PMRFramework`; code using TMP/uGUI types directly also references `Unity.TextMeshPro` / `UnityEngine.UI`. Closing the UI detaches listeners without disposing the core or resetting the default channel.
+
+**Upgrade from the old module:** The core `CLIRunTimeCore/CLIRuntimeHelper.cs` retains the original script GUID. Remove the old `Modules/pmr_-ui/Runtime/CLI/CLIRuntimeHelper.cs` and its old-location `.meta`, remove `PMR.UI.CLI.asmdef` and its `.meta`, and remove `PMR.UI.CLI` from business asmdefs. Keep exactly one core script with the original GUID; move script and `.meta` together when migrating manually. Framework updates preserve `Modules` and do not clean up older modules automatically. Recompile and verify scene, Prefab, and UnityEvent references. See the [CLI reference](Skills/pmr-framework/references/cli.md#connect-a-runtime-ui) for hookup and lifecycle details.
+
 ### Core API and results
 
 The framework creates and owns `PMR_Framework.Instance.CLI`, disposing it before Systems. Reuse that instance:
@@ -369,12 +446,15 @@ string[] suggestions = cli.Suggestions("/co");
 
 - `SUCCEEDED`: the Command reports business success.
 - `INVOKED`: invocation completed without business status; this does not prove business success.
+- `COMMAND_REJECTED`: the Command reported business failure and does not enter Undo history.
 - `HOST_UNAVAILABLE`, `AUTHORITY_REQUIRED`, `INVALID_ARGUMENT`: host, authority, or parameter requirements failed.
 - `BUSY`: an operation is still running.
 
+`Succeeded` returns `true` for completed results with either `SUCCEEDED` or `INVOKED`. To confirm business success, check `Completed && HasBusinessResult && BusinessSucceeded`. Ordinary Commands can implement `ICommandStatus` to supply that status.
+
 The default invoker supports one primitive numeric, bool, char, enum, or string parameter, or one writable `CommandParameter` field on a parameterless Command. Implement `ICliArgumentCommand` for custom syntax; inside `CliCommand`, route it through `ExecuteWith(...)` to retain validation and result tracking.
 
-Each channel retains up to 200 output entries and five successful operations. Undo targets only the latest record. Failures and help do not enter history. A successful operation without a receipt returns `UNDO_UNSUPPORTED` and cannot be skipped to reach older entries. Undo is rejected during async execution; failed reversal keeps the record.
+Each channel retains up to 200 output entries and the five latest operations returning `SUCCEEDED` or `INVOKED`. Undo targets only the latest record. Failures and help do not enter history. An entry without a receipt returns `UNDO_UNSUPPORTED` and cannot be skipped to reach older entries. Undo is rejected during async execution; failed reversal keeps the record. History eviction and session reset release receipts without reversing committed operations.
 
 Editor CLI and System Panel share `CLIEditorCore.Shared`; the default runtime channel is separate. Reset/disposal invalidates stale feedback without rolling back committed business changes. See the [CLI reference](Skills/pmr-framework/references/cli.md) for advanced sessions and interfaces.
 
@@ -405,7 +485,7 @@ Keys are case-sensitive. Duplicate keys, destroyed objects, and cross-scene targ
 
 `PMR_ServiceContainer` provides service containers. `PMR_RuntimeRegistry` explicitly registers Systems, Models, services, injection, and flow metadata. Custom startup registrations must precede `MainFrameWork.Awake`.
 
-Attribute bootstrapping in `AttributeRegistration/` writes declarations to the runtime registry. `Base/`, `Core/`, `Interfaces/`, and `Utilities/` keep core runtime code reflection-free; attribute discovery and CLI conversion live outside these directories.
+Attribute bootstrapping in `AttributeRegistration/` writes declarations to the runtime registry; `CLIRunTimeCore/` handles CLI argument conversion.
 
 ### Model key/value data and mailboxes
 
@@ -475,9 +555,10 @@ Call `PMR.Editor.PMR_DebugAI.Execute(requestJson)`. Lists return summaries by de
 | [Interfaces](Interfaces/) | Object, update, and invocation contracts |
 | [Utilities](Utilities/) | Pools, collections, mailboxes, math, and diagnostics |
 | [AttributeRegistration](AttributeRegistration/) | Attribute registration bootstrap |
-| [CLIRunTimeCore](CLIRunTimeCore/) | CLI metadata, parsing, sessions, results, and reversal receipts |
+| [CLIRunTimeCore](CLIRunTimeCore/) | CLI metadata, parsing, sessions, results, reversal receipts, and CLIRuntimeHelper input integration |
 | [Editor](Editor/) | Core editor tools and CLI editor adapter |
 | [Skills](Skills/) | Task-oriented architecture and workflow references |
+| [Tests~/CommandUndo](Tests~/CommandUndo/) | Command and CLI Undo regression checks (.NET 8, using Unity/host stubs) |
 
 Runtime code belongs to `PMRFramework`; core editor code belongs to `PMRFrameworkEditor`. Read the [core architecture](Skills/pmr-framework/references/architecture.md), [development workflows](Skills/pmr-framework/references/workflows.md), and [CLI reference](Skills/pmr-framework/references/cli.md) for details. AI entry points are [AGENTS.md](AGENTS.md) and [Skill Bus](Skills/skill-bus/SKILL.md).
 
@@ -491,7 +572,7 @@ Runtime code belongs to `PMRFramework`; core editor code belongs to `PMRFramewor
 
 **Why is a command missing from CLI?** Check `[RegisterCLICommand]`, host registration/initialization, the active scene, and session authority. Deriving from `CliCommand` alone does not expose it. Unavailable hosts and empty folders are hidden.
 
-**Why is Undo unsupported when `Undo()` is implemented?** Add `[RegisterCommandUndo]` to an ordinary `BaseCommand` class to create per-execution receipts automatically. `CliCommand` / `AsyncCliCommand` still use `RegisterUndo`; existing `ICliUndoSource` providers take precedence and never fall back to the attribute.
+**Why is Undo unsupported?** The latest successful mutation did not call `RegisterUndo(...)`, so it is an irreversible barrier. Queries declare `IsReadOnly => true`; reversible mutations supply a callback.
 
 **Why does an object survive scene unload?** Global objects persist across scenes. Only objects registered with the scene owner follow its disposal boundary; unmanaged MonoBehaviours are outside PMR ownership.
 

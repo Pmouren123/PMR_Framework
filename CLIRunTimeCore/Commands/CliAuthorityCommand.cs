@@ -1,11 +1,11 @@
+using PMR_Command;
+
 namespace PMR
 {
-    public sealed class CliAuthorityCommand : CliInputCommand, ICliCommandStatus, ICliUndoSource
+    public sealed class CliAuthorityCommand : CliInputCommand, ICommandStatus
     {
         public bool LastSucceeded { get; private set; }
         private PMR_CliSession session;
-        private CliUndoAction undo;
-        public CliUndoAction TakeUndo() { var value = undo; undo = null; return value; }
 
         public override void Execute(CliContext context)
         {
@@ -16,16 +16,11 @@ namespace PMR
             bool enabled = context.Arguments == "-1";
             bool previous = session.AuthorityEnabled;
             var owner = session;
-            undo = new CliUndoAction(() => { if (!owner.IsAuthority) return false; owner.SetAuthorityEnabled(previous); return true; });
+            RegisterUndo(() => { if (!owner.IsAuthority) return false; owner.SetAuthorityEnabled(previous); return true; });
             session.SetAuthorityEnabled(enabled);
             LastSucceeded = true;
             context.Reply(enabled ? "调试权限已开启。输入 /help 查看命令，Tab 补全。" : "调试权限已关闭。");
         }
 
-        public override void Undo()
-        {
-            LastSucceeded = undo != null && undo.TryUndo();
-        }
     }
 }
-

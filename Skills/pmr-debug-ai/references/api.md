@@ -1,6 +1,6 @@
 # PMR Debug AI API
 
-Source: `Editor/PMR_DebugAI.cs`. Collector: `Editor/PMR_DebugInspector.cs`.
+Source: `Editor/Diagnostics/PMR_DebugAI.cs`. Collector: `Editor/Diagnostics/PMR_DebugInspector.cs`.
 
 Call the public static method from the Unity Editor:
 

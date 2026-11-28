@@ -1,6 +1,6 @@
 # PMR CLI
 
-PMR CLI belongs to the framework, independent of project chat, networking and UI.
+PMR CLI, including its attachable input Helper, belongs to the framework. Its runtime implementation stays in `CLIRunTimeCore/` and the `PMRFramework` assembly; optional modules must not own, copy, or relocate it. It has no project chat or networking dependency.
 
 ## Ownership and responsibilities
 
@@ -9,8 +9,8 @@ PMR CLI belongs to the framework, independent of project chat, networking and UI
 - `CliCommandRegistry` resolves declarations against the current registered System instances. It never creates Systems or Commands.
 - `ICliCommandInvoker` handles argument conversion and invocation; pass an alternative to `CreateSession` to extend invocation without editing the session or UI.
 - `PMR_CliSession` owns local authority state, history, async execution and output. Independent consoles have independent sessions but call the same hosted business Command instances.
-- `CLIRuntimeHelper` is the attachable input UI glue in `Modules/pmr_-ui/Runtime/CLI` (`PMR.UI.CLI` assembly). It owns input/button subscriptions, completion, input history and focus after submit. It calls CLIRunTimeCore directly and has no network, room or session configuration.
-- `CLIEditorCore` attaches to the existing framework core and supplies commands with ready hosts. `PMR_CliWindow` is the independent console at `PMR_Framework/Debug/PMR CLI`; its output expands with the window and owns input, logs and Undo controls. `PMR_CliCommandWindow` is the independent query window at `PMR_Framework/Debug/PMR CLI 命令查询`, using the shared searchable tree with folders grouped by CLI Tag. Its “填入 CLI” button and command double-click open/focus the console and prefill input without executing. Both windows share `CLIEditorCore.Shared`; closing either window never disposes the shared session. An offline editor has no executable catalog.
+- `CLIRuntimeHelper` is the framework-owned attachable input UI glue in `CLIRunTimeCore/CLIRuntimeHelper.cs` (`PMRFramework` assembly). It owns input/button subscriptions, completion, input history and focus after submit. It calls CLIRunTimeCore directly and has no network, room or session configuration.
+- `CLIEditorCore` attaches to the existing framework core and supplies commands with ready hosts. `PMR_CliWindow` is the independent console at `PMR_Framework/Debug/PMR CLI`; its output expands with the window and owns input, logs and Undo controls. `PMR_CliCommandWindow` is the independent query window at `PMR_Framework/Debug/PMR CLI 命令查询`, using the shared searchable tree with folders from CommandTag and names from CommandAlias; CLI Tag independently groups textual help. Its “填入 CLI” button and command double-click open/focus the console and prefill input without executing. Both windows share `CLIEditorCore.Shared`; closing either window never disposes the shared session. An offline editor has no executable catalog.
 - `PMR_CLIBridge` provides structured editor responses; the MCP module exports it as `pmr_cli` in its default Core tool profile. The bridge uses `CLIEditorCore.Shared`, sharing Editor history with the CLI window and System panel; runtime UI has separate output and Undo history. See [AI workflow](../../pmr-cli-ai/SKILL.md).
 
 Runtime CLI source is under `CLIRunTimeCore/`; editor source is under `Editor/CLIEditorCore/`. Both belong to the existing framework assemblies. Attribute and parameter reflection stays outside `Base/`, `Core/`, `Interfaces/` and `Utilities/`.
@@ -39,36 +39,23 @@ The three required arguments are host System type, command name, and user-facing
 
 Use `[RegisterCommand(typeof(HostSystem))]` for Commands that should not be exposed to CLI, with separate `[CommandAlias("Display name")]` and `[CommandTag("Category")]` panel attributes. `CommandInstruction("instructions")` supplies help, and `HideCommandInPanel` controls visibility.
 
-Prefer `CliCommand<TSystem, TParameter>` for parameterized business Commands. Implement `OnExecute(system, parameter)` returning business success; after a successful mutation call `RegisterUndo(host => ...)` with a receipt capturing that execution's exact targets and delta. The default `OnUndo` handles direct business calls; CLI takes ownership through `ICliUndoSource.TakeUndo`. Do not retain an additional unbounded per-command stack. The base supplies typed host access, guarded Execute/Undo and `ICliCommandStatus.LastSucceeded`; it clears previous success before each attempt, including exceptions. It requires an initialized, registered host that still owns this Command, including calls made directly from runtime code. Use the matching System type in both the tag and the base. Call through the host's existing `ExecuteCommand<TCommand, TParameter>` API; no separate registration or CLI adapter is needed.
+`CliCommand<TSystem, TParameter>` only adds typed host access and `ICommandStatus.LastSucceeded`; its `RegisterUndo(host => ...)` forwards to the ordinary BaseCommand receipt mechanism. Use the same host type in registration and the base. `AsyncCliCommand` adds `Task<bool> OnExecuteAsync`, `Completion`, `LastExecution` and `IsRunning`; business callers await the host's `ExecuteCommandAsync` API. CLI awaits the same `IAsyncCommand.Completion` through the common executor. Exceptions and cancellation propagate to the caller, and pending work blocks Undo. Business code owns cancellation and compensation.
 
-For asynchronous operations, derive from `AsyncCliCommand<TSystem, TParameter>` and implement `Task<bool> OnExecuteAsync(system, parameter)` and call `RegisterUndo(host => ...)` after the whole operation succeeds. The base supplies `ExecuteAsync`, `LastExecution`, `Completion`, `IsRunning` and `LastSucceeded`. Completion covers the entire override, including post-await business work and compensation. Concurrent calls to the same hosted instance are rejected (CLI code `BUSY`), even from different sessions. `ExecuteAsync` propagates exceptions/cancellation to awaiters; the ICommand Execute adapter observes and logs failures without async void. Business code still owns cancellation/compensation and receipt validity. CLI Undo returns `BUSY` until the operation completes. A Command unregistered during execution cannot report stale success, even if that same instance is registered again. If overriding `OnUnRegisterCommand`, call the base implementation.
+The default invoker supports one primitive, enum or string `ICommand<T>` parameter, or one writable `CommandParameter` field on a parameterless Command. Implement `ICliArgumentCommand.ExecuteCli(string)` for custom syntax; in `CliCommand`, call protected `ExecuteWith(system => ...)` for result tracking. Ordinary Commands can implement `ICommandStatus` and `IAsyncCommand` from `PMR_Command` without depending on CLI contracts.
 
-The default invoker supports one primitive, enum or string `ICommand<T>` parameter, or one writable `CommandParameter` field on a parameterless Command. Implement `ICliArgumentCommand.ExecuteCli(string)` for custom syntax; inside `CliCommand`, route it through protected `ExecuteWith(system => ...)` to retain host checks and result tracking. Existing `PMR_BaseCommand` implementations remain supported: implement `ICliCommandStatus` for success reporting and `IAsyncCliCommand.Completion` for asynchronous completion as needed. Preserve business authorization, validation and Undo behavior inside the Command/System. The bases do not assume a game, UI, network role or universal rollback policy.
+## Unified Undo
 
-## Automatic Undo for ordinary Commands
+Every BaseCommand, including parameterless and generic aliases, captures a per-execution reversal with `RegisterUndo(() => ...)`. Capture target and delta in locals, and return true only after successful reversal. No Undo override, attribute or shallow-copy policy is involved. Typed CLI helpers use the same receipt via `RegisterUndo(host => ...)`.
 
-Use `[RegisterCommandUndo]` on an ordinary `BaseCommand` / `PMR_BaseCommand` class when users implement `Undo()` themselves:
+System, CLI and editor all invoke [CommandExecutor](../../../Core/Commands/CommandExecutor.cs) and retain results through [CommandHistory](../../../Core/Commands/CommandHistory.cs). Each channel retains five successful mutations and can reverse only the latest. `IsReadOnly => true` excludes queries; missing receipts on mutations create a barrier. Callback rejection or exceptions retain a receipt for retry. Unregister/re-register invalidates old receipts; failures, cancellation and stale completions discard receipts. The shared command guard rejects concurrent execution and reentry during Undo across channels.
 
-```csharp
-[RegisterCLICommand(typeof(InventorySystem), "coins", "amount")]
-[RegisterCommandUndo]
-public sealed class AddCoinsCommand : PMR_Command.PMR_BaseCommand<int>
-{
-    private int amount;
-    public override void Execute(int value)
-    {
-        amount = value;
-        ((InventorySystem)Owner).AddCoins(value);
-    }
-    public override void Undo() => ((InventorySystem)Owner).AddCoins(-amount);
-}
-```
-
-After successful CLI/editor execution, `CliCommandUndo` captures a shallow Command copy; history calls that copy's `Undo()`. Scalar fields such as `amount` remain independent across executions and sessions. Reference fields still point to shared objects: capture independent copies of mutable collections or state explicitly when reversal requires them. The snapshot keeps `Owner` but is not registered as another hosted Command; do not use snapshot identity to query `Owner.HasCommand(this)` in Undo. The label does not generate business reversal or infer whether a void method silently rejected an operation. Throw on failure or implement `ICliCommandStatus`; rejected execution adds no entry, and rejected/throwing Undo keeps the receipt for retry.
-
-Both parameterless and parameterized Commands work, including inherited labels and `IAsyncCliCommand` operations after successful completion. Unregistering/re-registering the original Command invalidates its old automatic receipts. Direct System execution does not enter session history. `[RegisterCommand]` plus this label also supports System Panel execution without exposing a CLI command. `ICliUndoSource` providers always take precedence, including a null receipt; keep `RegisterUndo` for `CliCommand` / `AsyncCliCommand`.
+Use System `ExecuteCommand` / `ExecuteCommandAsync` and `UndoCommand()` for business calls. `UndoCommand<T>()` only accepts a matching latest entry and never skips another type. CLI and editor use their own originating history. Raw command `Execute` is an implementation entry and cannot register Undo outside the executor. Custom integrations must transfer or dispose the `CommandExecution` result; it can enter one history only once.
 
 ## Connect a runtime UI
+
+Ensure the framework dependencies Addressables, uGUI (`UnityEngine.UI`) and TextMeshPro (`Unity.TextMeshPro`) are installed; Unity 6 provides TMP through the uGUI package. No PMR UI module is required. Business code referencing `CLIRuntimeHelper` references `PMRFramework`; code directly using TMP or Button types also references their assemblies.
+
+When upgrading from a module-owned Helper, move/preserve its `.meta` GUID with the core script, remove the obsolete `Modules/pmr_-ui/Runtime/CLI/CLIRuntimeHelper.cs` and its old `.meta`, remove `PMR.UI.CLI.asmdef` and its `.meta`, and remove `PMR.UI.CLI` from consumer asmdefs. Keep exactly one Helper script with the original GUID; the new core copy already carries it. Framework update preserves `Modules`, so it does not automatically remove an older module copy. Recompile, then verify existing scene/Prefab references and persistent UnityEvent bindings.
 
 Add `PMR/CLI/CLI Runtime Helper` to the UI and assign its TMP Input, optional submit Button, hint Text and output Text. The helper automatically subscribes/unsubscribes, filters canceled submissions, dispatches slash commands, clears command input, restores focus, completes Tab and navigates input history with Up/Down. Do not add another input/button dispatch listener in the presentation controller.
 
@@ -78,7 +65,7 @@ The helper only handles input content. Ordinary text is forwarded unchanged thro
 
 The default runtime channel allows the `/gm -1` gate in development builds (`Debug.isDebugBuild`). Business owners can set core.RuntimeAuthority to another live predicate; null denies authority. Commands still enforce their own business authorization. This policy has no network/session dependency and is not configured by the presentation layer.
 
-`TryHandle(text)` is the optional boolean entry: true consumes any slash input, including failures; false means ordinary text. `LastExecution` is a stable async result and `Pending` follows the core's operation. A missing/disposed framework reports RUNTIME_UNAVAILABLE without creating another framework; disabled TryHandle reports HELPER_DISABLED and publishes nothing. `Suggestions` returns slash-prefixed names. In this project RoomChatPanel only handles normal chat, output display, layout and opening focus; its prefab wires the normal text event and UI references. It contains no CLI/session setup or command branches.
+`CLIRuntimeHelper.TryHandle(text)` is the optional boolean entry: true consumes any slash input, including failures; false means ordinary text. Its `LastExecution` is a stable async result and `Pending` follows the core's operation. A missing/disposed framework reports RUNTIME_UNAVAILABLE without creating another framework; disabled TryHandle reports HELPER_DISABLED and publishes nothing. The core itself has Dispatch, but no TryHandle, TryHandleInput, LastExecution or ReleaseSession; retain the Dispatch result and dispose explicit sessions with session.Dispose(). `Suggestions` returns slash-prefixed names. In this project RoomChatPanel only handles normal chat, output display, layout and opening focus; its prefab wires the normal text event and UI references. It contains no CLI/session setup or command branches.
 
 For integrations without a MonoBehaviour, the session API remains available:
 
@@ -95,7 +82,7 @@ cli.Reset();
 cli.Dispose();
 ```
 
-Default host scope includes initialized Global Systems and initialized Systems in the active Unity Scene. An explicit host provider can narrow it; hosts must still be registered with the owning framework. `isAuthority` defaults to false. `/gm -1` enables privileged dispatch only while that authority predicate is true; `/gm 0` disables it. The editor uses a separate developer session. Game Commands must still enforce game-specific authority themselves.
+Default host scope includes initialized Global Systems and Scene Systems whose registration SceneName equals SceneManager.GetActiveScene().name. Scene registration stores FrameworkKey in SceneName, so a custom key differing from the Unity scene name is omitted by this default provider. An explicit host provider can select the desired registered, initialized hosts; it never registers or creates them. `isAuthority` defaults to false. `/gm -1` enables privileged dispatch only while that authority predicate is true; `/gm 0` disables it. The editor uses a separate developer session. Game Commands must still enforce game-specific authority themselves.
 
 Built-ins are session-local `/help [page]` (or `/help [Tag] [page]`), `/undo`, `/clear`, and `/gm <-1|0>`. Input always starts with `/`; the editor window may add it for convenience. Help and Tab completion read metadata. Optional ClearExternalHistory/RestoreExternalHistory delegates bridge a surrounding chat transcript; CLI has no game/UI reference.
 
@@ -114,7 +101,7 @@ The editor Script button selects and pings the script asset in Project; it does 
 
 ## Undo history
 
-Runtime and Editor each retain at most five successful operations, in strict execution order. `/undo` and the Editor global Undo button reverse only the latest entry; a named target is rejected. Successful Undo removes one entry; rejected or failed Undo retains it for retry. Eviction/reset releases receipts without reversing business state. Failed calls and `/help` do not enter history. A successful operation without an explicit `ICliUndoSource` receipt or an automatic `[RegisterCommandUndo]` receipt is an irreversible barrier (`UNDO_UNSUPPORTED`); it cannot be skipped to undo older operations. Clear and authority changes have their own exact receipts.
+System, runtime CLI and Editor each retain at most five successful operations, in strict execution order. `/undo` and the Editor global Undo button reverse only the latest entry; a named target is rejected. Successful Undo removes one entry; rejected or failed Undo retains it for retry. Eviction/reset releases receipts without reversing business state. Failed calls and `/help` do not enter history. A successful operation without a `RegisterUndo` receipt is an irreversible barrier (`UNDO_UNSUPPORTED`); it cannot be skipped to undo older operations. Clear and authority changes have their own exact receipts.
 
 `CLIEditorCore.Shared` is shared by the CLI window, System panel Execute and MCP bridge. The game UI uses the core's separate default runtime channel. Shared hosted Commands transfer per-execution receipts, so one channel never reverses another channel's amount. The host must remain alive, registered, in scope and authorized; business code must also check target identity, round/generation and resources required by reversal.
 

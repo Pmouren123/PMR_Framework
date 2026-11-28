@@ -19,10 +19,12 @@ PMR Framework 管理 System、Model、Command、Event 和场景生命周期。�
 | 第一次接入框架 | [快速开始](#getting-started) |
 | 确定对象归属、初始化和销毁时机 | [核心对象与生命周期](#lifecycle) |
 | 选择 Command 基类、注册和撤销操作 | [Command](#commands) |
+| 为普通 Command 接入多步撤销 | [统一撤销](#command-undo) |
 | 设置 System、Model、Command 的面板名称和分类 | [面板名称与分类](#panel-metadata) |
 | 查看和修改运行中的 Model 数据 | [Model 调试](#model-debugging) |
 | 为 CliCommand 编写并调用撤销 | [CliCommand 如何撤销](#cli-undo) |
 | 注册控制台命令、使用 Tag 和分页帮助 | [CLI](#cli) |
+| 在游戏内连接输入框、按钮、输出和补全 | [运行时 CLI 接入](#runtime-cli-ui) |
 | 使用事件、对象路由、服务和消息容器 | [其他核心能力](#core-utilities) |
 | 查找调试面板或源码 | [核心编辑器工具](#editor-tools)、[源码与文档](#source) |
 | 排查查询、CLI 和撤销问题 | [常见问题](#faq) |
@@ -33,7 +35,7 @@ PMR Framework 管理 System、Model、Command、Event 和场景生命周期。�
 
 ### 1. 接入与入口
 
-将框架目录放入 Unity 项目的 `Assets`，保留 `.meta` 文件。当前 [PMRFramework.asmdef](PMRFramework.asmdef) 引用 `Unity.Addressables` 和 `Unity.ResourceManager`，请先通过 Unity Package Manager 安装 Addressables。业务程序集引用 `PMRFramework`，编辑器集成引用 `PMRFrameworkEditor`。
+将框架目录放入 Unity 项目的 `Assets`，保留 `.meta` 文件。当前 [PMRFramework.asmdef](PMRFramework.asmdef) 直接引用 `Unity.Addressables`、`Unity.ResourceManager`、`UnityEngine.UI` 和 `Unity.TextMeshPro`，请先通过 Unity Package Manager 安装 Addressables、uGUI 和 TextMeshPro（Unity 6 中 TMP 随 uGUI 提供）。首次使用 TMP 控件时按提示导入 TMP Essential Resources。业务程序集引用 `PMRFramework`，编辑器集成引用 `PMRFrameworkEditor`。
 
 在启动场景选择 `GameObject > PMR_Framework > MainFrameWork`。项目只保留一个全局入口，它会跨场景保留。
 
@@ -58,9 +60,11 @@ using PMR;
 [RegisterSystem(FrameworkType.Main)]
 public sealed class PlayerSystem : PMR_BaseSystem
 {
+    public int CurrentCoins => GetLocalModel<PlayerModel>()?.Coins ?? 0;
+
     public bool TryAdjustCoins(int amount)
     {
-        var model = MainFrameWork.GetModel<PlayerModel>();
+        var model = GetLocalModel<PlayerModel>();
         if (model == null) return false;
 
         long next = (long)model.Coins + amount;
@@ -78,6 +82,8 @@ var player = MainFrameWork.GetSystem<PlayerSystem>();
 bool succeeded = player != null && player.TryAdjustCoins(100);
 ```
 
+`MainFrameWork` 使用 `DefaultExecutionOrder(11000)`，普通脚本的 `Awake` / `Start` 可能早于框架就绪。启动调用可放在协程中，等待 `MainFrameWork.Current != null && MainFrameWork.Current.IsReady`；或在取得入口后先检查 `IsReady`，尚未就绪时订阅实例事件 `Ready`，避免错过已发出的通知。依赖异步 System 时，还需要等待业务自己的就绪条件。
+
 <a id="lifecycle"></a>
 
 ## 核心对象与生命周期
@@ -86,7 +92,7 @@ bool succeeded = player != null && player.TryAdjustCoins(100);
 
 | 对象 | 职责 | 使用方式 |
 | --- | --- | --- |
-| `System` | 业务入口、流程编排、依赖和 Unity 生命周期 | 继承 `PMR_BaseSystem` |
+| `System` | 业务入口、流程编排、依赖和 PMR 生命周期 | 继承 `PMR_BaseSystem` |
 | `Model` | 保存业务状态 | 继承 `PMR_BaseModel`，保留公开无参构造函数 |
 | `Command` | 执行一次明确操作，保存该操作的撤销凭据 | 由宿主 System 托管 |
 | `Event` | 通知状态变化 | 接收方读取 Model 中的权威状态 |
@@ -102,11 +108,11 @@ System 可以组合多个 Command；Model 不承载流程编排。Command 是纯
 
 Model 使用对应的 `[RegisterModel(...)]`。需要场景归属时，在该场景选择 `GameObject > PMR_Framework > ScenesFramework`，设置 `Framework Key`，并让注册特性的 key 与它一致。
 
-- `MainFrameWork.GetSystem/GetModel` 默认只查询 Global；`scene.GetSystem/GetModel` 只查询该 `ScenesFramework` 所属场景。查询不跨域回退。
+- `MainFrameWork.GetSystem/GetModel` 只查询 Global；`scene.GetSystem/GetModel` 只查询该 `ScenesFramework` 所属场景。查询不跨域回退。
 - 每个 Unity Scene 最多接受一个 `ScenesFramework`。叠加场景可以各有一个，并存的入口应使用唯一的 `Framework Key`。
 - `ScenesFramework.Current` 返回已加载场景中的首个匹配入口，不保证属于 Unity 当前活动场景。明确选择时使用 `ScenesFramework.GetSceneFrameworks()` 或 `MainFrameWork.Current.SceneFrameworks`。
 
-### 查询、创建与销毁
+### 查询、初始化、创建与销毁
 
 ```csharp
 var system = MainFrameWork.GetSystem<PlayerSystem>();
@@ -114,21 +120,46 @@ MainFrameWork.TryGetModel(out PlayerModel model);
 bool registered = MainFrameWork.HasSystem<PlayerSystem>();
 
 // 只初始化已找到的实例，不创建缺失对象。
-var ready = MainFrameWork.GetSystem<PlayerSystem>(initializeIfNeeded: true);
+bool ready = MainFrameWork.InitializeSystem<PlayerSystem>();
 ```
 
 | 操作 | 规则 |
 | --- | --- |
-| `Get` / `TryGet` | 默认只查询；找不到返回 `null` / `false` |
+| `Get` / `TryGet` | 只查询，不初始化或创建；找不到返回 `null` / `false` |
+| `InitializeSystem` / `InitializeModel` | 只初始化该归属中已存在的对象，不创建、不跨域回退 |
 | `Has` | 只检查注册状态，不初始化 |
 | `Create` / `TryCreate` | 显式创建没有自动注册特性的类型；同归属已存在时失败 |
 | `DestroyModel<T>()` | 通过持有该 Model 的 `MainFrameWork` 或 `ScenesFramework` 销毁 |
+
+旧 API 迁移：System 内部的 `GetModel/GetSystem` 改为 `GetLocalModel/GetLocalSystem`；移除查询上的初始化开关和 MainFrameWork 的 scope/key 重载，分别使用显式初始化方法和指定的场景入口。
 
 不要对带 `[RegisterSystem]` / `[RegisterModel]` 的类型再次 `Create`。直接 `new` 的 Model 不受框架管理。
 
 ### 初始化与更新
 
+业务调用直接交给框架，由调度器定位该归属中已经完成同步初始化的 System 并调用：
+
+```csharp
+MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
+int coins = MainFrameWork.Query((PlayerSystem system) => system.CurrentCoins);
+// 场景业务使用同一接口：scene.Call<BattleSystem>(system => system.BeginRound());
+```
+
+示例中的 `CurrentCoins` 是业务 System 自己暴露的查询属性。`Call` / `Query` 不初始化或创建对象，找不到或未就绪时抛出异常；允许目标暂时不存在时使用 `TryCall` / `TryQuery`。业务方法抛出的异常会原样传播。System 内部可直接用受保护的 `GetLocalModel<T>()` / `GetLocalSystem<T>()` 获取自身归属内的依赖，Local 指当前 System 注册时绑定的框架，不使用 `Current` 或 Unity 活动场景，也不跨场景回退。跨归属访问显式使用 `MainFrameWork.GetModel/GetSystem` 或指定的 `ScenesFramework` 实例。
+
+直接调用业务方法不会自动生成撤销记录；需要撤销的操作仍由 System 通过 `ExecuteCommand` 托管执行。
+
 System 可重写 `OnRegisterSystem`、`OnInitSystem`、`OnDisposeSystem`、`OnUnregisterSystem` 和 `OnSceneRuntimeDestroying`。Model 可重写 `OnInitModel` 和 `OnDisposeModel`。事件订阅与其他资源应在对应的释放阶段清理。
+
+调用链为 `MainFrameWork / ScenesFramework → PMR_RuntimeScheduler → System / Model`。框架创建并持有调度器，管理器负责对象注册、归属与查询；初始化、释放、异步初始化和帧更新统一进入调度器。可通过 `MainFrameWork.Instance.Scheduler` 读取异步初始化状态。
+
+同步启动全部成功后 `IsInitialized` 才为 true，`Ready` 才会触发。全局启动失败会回滚本次 System、Model、CLI、服务注册和框架创建的 System 对象；场景进入失败只回滚该场景归属，并移除入口注册，保留其他归属。
+
+初始化中途失败也会调用对应的 `OnDisposeSystem` / `OnDisposeModel`，释放已经申请的资源，因此释放钩子应允许字段尚未赋值。注销、场景退出和全局关闭会继续执行剩余清理，最后通过 `AggregateException` 报告失败步骤及原始异常；初始化异常在回滚成功时保持原样，回滚也失败时二者一起保留。Unity 销毁回调会在清理结束后记录异常。失败不自动重试，帧更新异常仍按原有规则传播。
+
+`PMR_BaseSystem` 保留 `MonoBehaviour` 和 Inspector 配置能力，但不再声明可重写的 Unity `Awake` / `OnDestroy`。独立的 `PMR_SystemLifecycleBridge` 只接收 Unity 通知并转交框架。业务初始化和清理写在 PMR 钩子中，帧逻辑实现下面的接口；不要通过 Unity 消息驱动同一套业务生命周期。Unity 启用/禁用组件不会初始化或释放 PMR 对象。
+
+迁移旧 System 时，将 `Awake` / `OnDestroy` 的业务逻辑移入 `OnInitSystem` / `OnDisposeSystem`，移除 `base.Awake()` / `base.OnDestroy()`。`InitSystem` / `DisposeSystem` 已收为框架内部生命周期接口；业务通过所属框架的创建、`InitializeSystem/InitializeModel` 和注销 API 控制对象。运行时动态增加 System 应使用框架的 `CreateSystem` 或显式注册 API。
 
 | 接口 | 回调 |
 | --- | --- |
@@ -137,7 +168,7 @@ System 可重写 `OnRegisterSystem`、`OnInitSystem`、`OnDisposeSystem`、`OnUn
 | `IFixedUpdateSystem` | `OnSystemFixedUpdate()` |
 | `IAsyncInitSystem` | `OnAsyncInit()` |
 
-`Priority` 越小越早执行，同优先级按注册顺序执行。`MainFrameWork.Ready` 只表示同步框架已建立；异步进度通过 `PMR_SystemMgr.IsAsyncInitializing` / `AsyncInitProgress` 或项目自己的就绪信号判断。
+`Priority` 越小越早执行，同优先级按注册顺序执行。只有已初始化且仍注册的 System 接收帧更新。每个更新阶段使用独立快照：阶段中注销的对象跳过，新注册的对象从下一次阶段调用加入。场景退出和全局关闭按逆序释放 System，再清理对应 Model；所有注销路径都会触发注销钩子与事件。`MainFrameWork.Ready` 只表示同步框架已建立；异步进度通过调度器的 `IsAsyncInitializing` / `AsyncInitProgress` 判断。System/Model 管理器均为内部实现，不向业务层暴露。
 
 <a id="commands"></a>
 
@@ -150,9 +181,9 @@ System 可重写 `OnRegisterSystem`、`OnInitSystem`、`OnDisposeSystem`、`OnUn
 | 对比 | `BaseCommand` / `BaseCommand<T>` | `CliCommand<TSystem, TParameter>` |
 | --- | --- | --- |
 | 实现入口 | `void Execute()` / `void Execute(T)` | `bool OnExecute(TSystem, TParameter)` |
-| 业务成功状态 | 需要自行实现 `ICliCommandStatus` | 自动维护 `LastSucceeded` |
+| 业务成功状态 | 需要自行实现 `ICommandStatus` | 自动维护 `LastSucceeded` |
 | 宿主访问 | 使用 `Owner`，自行转换和检查 | 提供指定类型的 System，检查初始化、注册和托管关系 |
-| 撤销 | 实现 `Undo()`，加 `[RegisterCommandUndo]` 自动接入共享历史，或自行提供 `ICliUndoSource` | 通过 `RegisterUndo(host => ...)` 提供本次执行的撤销操作 |
+| 撤销 | `RegisterUndo(() => ...)` 捕获本次执行的恢复动作 | `RegisterUndo(host => ...)` 是同一机制的类型化便捷入口 |
 | 适用情况 | 普通内部操作、自行管理执行状态的命令 | 需要统一成功反馈、宿主检查和撤销凭据的参数化命令 |
 
 无参命令使用 `BaseCommand`；普通有参命令使用 `BaseCommand<T>`。需要跟踪异步完成时使用 `AsyncCliCommand<TSystem, TParameter>`，实现 `Task<bool> OnExecuteAsync(...)`。`PMR_BaseCommand` 和 `PMR_BaseCommand<T>` 是普通基类的命名别名。
@@ -183,11 +214,46 @@ UndoCommand<AdjustCoinsCommand>();
 
 ### 撤销与异步边界
 
-- `BaseCommand.Undo()` 的具体行为、状态和重复调用保护由业务代码实现。System 自身不维护撤销栈。
-- 普通 `BaseCommand` / `PMR_BaseCommand` 可在类上加 `[RegisterCommandUndo]`，执行成功后自动保存 Command 字段的浅副本，撤销时调用该副本的 `Undo()`，无需显式调用 `RegisterUndo`。在 `Execute` 中保存本次撤销所需的参数；引用类型仍共享，列表、字典等可变数据需要业务自行保存独立副本。该标签只接入经 CLI / 编辑器执行的历史。
-- `CliCommand` 在成功修改后调用 `RegisterUndo(...)`，捕获本次操作的准确目标和实际变化量；未登记撤销操作不会自动获得回滚能力。
-- CLI / 编辑器通过 `ICliUndoSource.TakeUndo()` 接管独立凭据。凭据交给通道后，应通过该通道 Undo；直接 `UndoCommand` 与通道历史不能混作同一条撤销路径。
-- `AsyncCliCommand` 跟踪整个异步操作，并拒绝同一实例并发执行。取消、补偿、业务权限以及目标失效条件仍由业务代码负责。
+System、运行时 CLI、编辑器都通过 `CommandExecutor` 执行，并使用 `CommandHistory<TContext>` 保存最近五次成功的修改。每个调用通道拥有自己的历史；执行后从原通道撤销。无参、有参、同步、异步命令使用相同的撤销契约。
+
+- 命令成功修改后调用 `RegisterUndo(() => ...)`，在局部变量中捕获本次目标、旧值或实际变化量。类型化 CLI 基类另提供 `RegisterUndo(host => ...)`，底层使用同一份记录。
+- 撤销回调返回 `true` 后消费记录；返回 `false` 或抛异常保留记录供重试。失败执行、取消和失效的异步完成不入历史。
+- 只读命令覆盖 `IsReadOnly => true`，不占历史。不提供恢复动作的修改操作会形成不可跳过的撤销屏障。
+- `UndoCommand()` 只撤销 System 历史的最新操作；`UndoCommand<T>()` 还要求最新操作属于 T，不会跳过其他命令。CLI 和编辑器同样只撤销最新操作。
+- 异步业务调用使用 `await system.ExecuteCommandAsync<TCommand, TParameter>(parameter)`。同步 `ExecuteCommand` 会在执行前拒绝异步命令。待完成时拒绝撤销；命令注销再注册会使旧记录失效。
+
+<a id="command-undo"></a>
+
+### 统一撤销
+
+普通 `PMR_BaseCommand` 无需实现 `Undo()`，也不需要额外撤销标签。下面保存为 `AddCoinsCommand.cs`，复用快速开始中的 `PlayerSystem` 和 `PlayerModel`：
+
+```csharp
+using PMR;
+using PMR_Command;
+
+[RegisterCLICommand(typeof(PlayerSystem), "addcoins", "<amount>")]
+public sealed class AddCoinsCommand : PMR_BaseCommand<int>, ICommandStatus
+{
+    public bool LastSucceeded { get; private set; }
+
+    public override void Execute(int value)
+    {
+        LastSucceeded = false;
+        var target = MainFrameWork.GetModel<PlayerModel>();
+        if (!(Owner is PlayerSystem system) || !system.TryAdjustCoins(value)) return;
+        RegisterUndo(() => ReferenceEquals(MainFrameWork.GetModel<PlayerModel>(), target)
+            && system.TryAdjustCoins(-value));
+        LastSucceeded = true;
+    }
+}
+```
+
+依次执行 `/addcoins 10`、`/addcoins 20`、`/undo`、`/undo`，会分别扣回 20 和 10。System 的连续 `ExecuteCommand` / `UndoCommand` 使用同样的记录和顺序规则。闭包应捕获本次局部值，避免引用会被下次执行改写的命令字段；框架不再浅拷贝命令。
+
+`ICommandStatus.LastSucceeded` 报告执行结果；未实现该接口时，`void Execute` 正常返回视为已调用。业务拒绝应返回明确状态或抛出异常。撤销结果由回调的 `bool` 决定。
+
+迁移旧命令：删除 `[RegisterCommandUndo]` 和 `Undo()` / `OnUndo()`，把恢复逻辑放入本次执行的 `RegisterUndo` 回调。`ICliUndoSource`、`CliUndoAction` 和 `CanUndo` 已移除；完成和结果接口统一为 `PMR_Command.IAsyncCommand` / `ICommandStatus`。直接业务调用改用宿主的执行 API；原始 `Execute` 是业务实现入口，绕过执行器不会建立历史，且不能登记撤销动作。自定义集成使用 `CommandExecutor.Execute[Async]`，将返回结果交给自己的 `CommandHistory`，或释放结果。
 
 <a id="panel-metadata"></a>
 
@@ -286,7 +352,7 @@ public sealed class AdjustCoinsCommand : CliCommand<PlayerSystem, int>
 - 回调返回 `false`：当前条件不允许撤销，例如金币已经花掉、目标已更换。CLI 保留该记录，可在条件满足后重试。
 - 每次执行只保留一份待移交凭据；同一次执行多次调用 `RegisterUndo` 会替换之前的回调。一个操作有多个反向步骤时，放在同一回调中，并由业务保证失败时不会留下部分撤销。
 
-普通 `CliCommand` 的 `Execute` 和 `Undo` 入口已由基类封装，通常只需要实现 `OnExecute` 并登记回调，不需要再重写 `Undo()`。
+`CliCommand` 只需要实现 `OnExecute` 并登记回调；撤销由所有命令共用的执行历史负责。
 
 #### 2. 从 CLI 或编辑器撤销
 
@@ -324,9 +390,7 @@ system.ExecuteCommand<AdjustCoinsCommand, int>(10);
 system.UndoCommand<AdjustCoinsCommand>();
 ```
 
-默认 `OnUndo` 会执行仍保存在这个 Command 上的回调。这条路径只支持当前尚未移交的那份凭据，不维护多步历史；下一次执行会清除或替换它。如果执行来自 CLI / 编辑器，凭据已经交给对应通道，应使用该通道的 Undo。
-
-需要扩展直接调用的撤销行为时，可重写 `protected override bool OnUndo(PlayerSystem system)`。但 **CLI 历史直接执行 `RegisterUndo` 生成的凭据，不调用这个 `OnUndo` 钩子**，所以只重写 `OnUndo`、没有登记凭据，仍无法通过 `/undo` 撤销。
+System 同样保存最近五次成功修改的独立记录，连续两次执行可分别撤销。`UndoCommand()` 返回 `CommandUndoResult`；带类型的版本只允许撤销最新且类型匹配的记录。不同通道的历史相互独立。
 
 ### 查询与执行
 
@@ -353,6 +417,19 @@ system.UndoCommand<AdjustCoinsCommand>();
 
 CLI 默认作用域包含 Global System，以及 Unity 当前活动场景的 Scene System。默认运行时权限谓词为 `Debug.isDebugBuild`，可通过 `RuntimeAuthority` 调整；`/gm -1` 只在谓词允许时开启。业务仍需执行自己的权限和参数校验。
 
+<a id="runtime-cli-ui"></a>
+
+### 接入游戏内 CLI
+
+CLI 执行服务和输入组件都属于框架核心 `CLIRunTimeCore/`，统一编译入 `PMRFramework`。`CLIRuntimeHelper` 无需 PMR UI 模块；可选模块只消费核心 API，不提供另一份 Helper。
+
+1. 满足 Addressables、uGUI 与 TextMeshPro 依赖，在启动场景放置 `MainFrameWork`，等待框架和命令宿主就绪。
+2. 在自己的 Canvas 输入区添加 `PMR > CLI > CLI Runtime Helper`，设置 `Input`（TMP 输入框）；按需设置 `Submit Button`、`Hint Text`、`Output Text`。
+3. Helper 自动处理 Enter/按钮提交、Tab 补全和 ↑↓ 历史。普通文本通过 `On Text Input` 交回业务；命令输出可通过 `On Output` / `On Log` 追加到自己的显示区域。不要再重复绑定输入框/按钮的提交事件。
+4. 业务代码引用 Helper 时使用 `PMRFramework`；直接使用 TMP/uGUI 类型时另引 `Unity.TextMeshPro` / `UnityEngine.UI`。关闭 UI 只解绑监听，不释放核心或重置默认通道。
+
+**旧版迁移：** 新核心中的 `CLIRunTimeCore/CLIRuntimeHelper.cs` 沿用原脚本 GUID。移除旧 `Modules/pmr_-ui/Runtime/CLI/CLIRuntimeHelper.cs` 及旧位置 `.meta`，移除 `PMR.UI.CLI.asmdef` 及 `.meta`，并从业务 asmdef 删除 `PMR.UI.CLI` 引用，只保留核心的一份脚本和原 GUID。手动搬移时同时移动脚本与 `.meta`。框架更新保留 `Modules`，不会自动清理旧模块；重新编译后检查场景、Prefab 和 UnityEvent 引用。详细接线与生命周期见 [CLI 参考](Skills/pmr-framework/references/cli.md#connect-a-runtime-ui)。
+
 ### 核心 API 与结果
 
 框架创建并持有 `PMR_Framework.Instance.CLI`，关闭时先于 System 释放。消费者复用该实例：
@@ -369,12 +446,15 @@ string[] suggestions = cli.Suggestions("/co");
 
 - `SUCCEEDED`：命令报告业务成功。
 - `INVOKED`：调用完成，但没有业务成功状态；不能据此认定业务成功。
+- `COMMAND_REJECTED`：命令报告业务失败，不加入撤销历史。
 - `HOST_UNAVAILABLE`、`AUTHORITY_REQUIRED`、`INVALID_ARGUMENT`：宿主、权限或参数不满足。
 - `BUSY`：上一项操作仍未完成。
 
+`Succeeded` 对已完成的 `SUCCEEDED` 和 `INVOKED` 都返回 `true`。需要确认业务成功时，检查 `Completed && HasBusinessResult && BusinessSucceeded`；普通 Command 可实现 `ICommandStatus` 提供该状态。
+
 默认调用器支持一个基础数值、布尔、字符、枚举或字符串参数，或无参 Command 上一个带 `CommandParameter` 的可写字段。复杂语法实现 `ICliArgumentCommand`，继承 `CliCommand` 时通过 `ExecuteWith(...)` 保留校验与结果追踪。
 
-每个通道保留最多 200 条输出和最近 5 次成功操作，只能撤销最新记录。失败操作和帮助不入栈；成功操作没有撤销凭据时返回 `UNDO_UNSUPPORTED`，不能跳过它撤销更早记录。异步完成前拒绝 Undo，撤销失败保留记录。
+每个通道保留最多 200 条输出，以及最近 5 次结果为 `SUCCEEDED` 或 `INVOKED` 的操作，只能撤销最新记录。失败操作和帮助不入栈；入栈操作没有撤销凭据时返回 `UNDO_UNSUPPORTED`，不能跳过它撤销更早记录。异步完成前拒绝 Undo，撤销失败保留记录。历史超限淘汰或会话重置只释放凭据，不回滚已执行的操作。
 
 编辑器 CLI 与 System Panel 共用 `CLIEditorCore.Shared` 的会话；默认运行时通道独立。重置或释放会话会使旧反馈失效，不自动回滚已经提交的修改。高级会话和接口见 [CLI 参考](Skills/pmr-framework/references/cli.md)。
 
@@ -405,7 +485,7 @@ public static class PlayerEvents
 
 `PMR_ServiceContainer` 提供服务容器；`PMR_RuntimeRegistry` 提供 System、Model、服务、注入和流程元数据的显式注册。启动前的自定义注册应先于 `MainFrameWork.Awake` 完成。
 
-属性启动代码在 `AttributeRegistration/` 中将注册信息写入运行时注册表。`Base/`、`Core/`、`Interfaces/`、`Utilities/` 保持核心运行时无反射；属性发现和 CLI 参数转换位于这些目录之外。
+属性启动代码在 `AttributeRegistration/` 中将注册信息写入运行时注册表；CLI 参数转换由 `CLIRunTimeCore/` 负责。
 
 ### Model 键值数据与消息容器
 
@@ -475,9 +555,10 @@ System Panel 的命令输入支持基础数值、字符串、布尔、枚举、�
 | [Interfaces](Interfaces/) | 对象、更新和调用接口 |
 | [Utilities](Utilities/) | 对象池、集合、消息容器、数学和诊断 |
 | [AttributeRegistration](AttributeRegistration/) | 属性注册启动代码 |
-| [CLIRunTimeCore](CLIRunTimeCore/) | CLI 元数据、解析、会话、结果和撤销凭据 |
+| [CLIRunTimeCore](CLIRunTimeCore/) | CLI 元数据、解析、会话、结果、撤销凭据及 CLIRuntimeHelper 输入接入 |
 | [Editor](Editor/) | 核心编辑器工具与 CLI 编辑器适配 |
 | [Skills](Skills/) | 按任务组织的架构与工作流参考 |
+| [Tests~/CommandUndo](Tests~/CommandUndo/) | Command 与 CLI 撤销回归检查（.NET 8，使用 Unity/宿主桩） |
 
 运行时代码属于 `PMRFramework`，核心编辑器代码属于 `PMRFrameworkEditor`。进一步阅读：[核心架构](Skills/pmr-framework/references/architecture.md)、[开发流程](Skills/pmr-framework/references/workflows.md)、[CLI 参考](Skills/pmr-framework/references/cli.md)。AI 工作入口见 [AGENTS.md](AGENTS.md) 与 [Skill Bus](Skills/skill-bus/SKILL.md)。
 
@@ -491,7 +572,7 @@ System Panel 的命令输入支持基础数值、字符串、布尔、枚举、�
 
 **CLI 看不到命令？** 检查 `[RegisterCLICommand]`、宿主注册与初始化、活动场景和会话权限。继承 `CliCommand` 本身不会暴露命令，未就绪宿主和空分类不会显示。
 
-**实现了 `Undo()`，编辑器却提示不支持撤销？** 普通 `BaseCommand` 在类上加 `[RegisterCommandUndo]` 即可自动生成本次执行的撤销凭据。`CliCommand` / `AsyncCliCommand` 仍使用 `RegisterUndo`；已有 `ICliUndoSource` 的命令以其显式凭据为准，不使用标签兜底。
+**为什么提示不支持撤销？** 本次成功的修改没有调用 `RegisterUndo(...)`，因此形成不可跳过的历史屏障。只读命令声明 `IsReadOnly => true`；可逆修改提供恢复回调。
 
 **场景卸载后对象仍存在？** Global 对象跨场景保留。只有登记到该场景入口的对象才按其生命周期清理，普通未登记 MonoBehaviour 不受 PMR 管理。
 

@@ -1,10 +1,9 @@
 using System.Threading.Tasks;
 
-namespace PMR
+namespace PMR_Command
 {
-    public interface IAsyncCliCommand
+    public interface IAsyncCommand
     {
         Task Completion { get; }
     }
 }
-

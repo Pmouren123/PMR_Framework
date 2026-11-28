@@ -16,6 +16,8 @@ namespace PMR
         private PMR_SystemMgr systemManager;
         private PMR_ServiceContainer serviceContainer;
         private CLIRunTimeCore cli;
+        private PMR_RuntimeScheduler scheduler;
+        private Coroutine asyncInitialization;
         private readonly Dictionary<ulong, PMR_SceneRuntime> runtimesByScene =
             new Dictionary<ulong, PMR_SceneRuntime>();
         private readonly Dictionary<string, PMR_SceneRuntime> runtimesByKey =
@@ -25,15 +27,22 @@ namespace PMR
         private static readonly List<PendingModelRegistration> pendingModelRegistrations =
             new List<PendingModelRegistration>();
         private bool isInitialized;
+        private bool isInitializing;
+        private bool isShuttingDown;
+        private readonly List<GameObject> createdSystemObjects = new List<GameObject>();
+        private bool CanRegisterObjects => (isInitialized || isInitializing) && !isShuttingDown;
 
         internal PMR_ModelMgr ModelMgr => modelManager;
-        public PMR_SystemMgr SystemMgr => systemManager;
+        internal PMR_SystemMgr SystemMgr => systemManager;
+        /// <summary>框架持有的调度器；初始化前为 null，用于读取异步初始化状态。</summary>
+        public PMR_RuntimeScheduler Scheduler => scheduler;
         public PMR_ServiceContainer Services => serviceContainer;
         public CLIRunTimeCore CLI => cli;
         public IReadOnlyCollection<PMR_SceneRuntime> SceneRuntimes => runtimesByScene.Values;
         public PMR_SceneRuntime ActiveSceneRuntime => PMR_SceneRuntime.Current;
         public ScenesFramework ActiveSceneFramework => ActiveSceneRuntime as ScenesFramework;
         public IReadOnlyList<ScenesFramework> SceneFrameworks => ScenesFramework.GetSceneFrameworks();
+        /// <summary>全局同步初始化全部成功后为 true；初始化失败或开始关闭后为 false，不代表异步初始化已完成。</summary>
         public bool IsInitialized => isInitialized;
         public const string Version = "2.0.0";
         public const string GitUrl = "https://gitee.com/PXY2333/pmr_-framework.git";
@@ -78,7 +87,8 @@ namespace PMR
             }
 
             PMR_Framework framework = Instance;
-            if (framework == null || !framework.isInitialized || framework.systemManager == null)
+            if (framework != null && framework.isShuttingDown) return false;
+            if (framework == null || !framework.CanRegisterObjects || framework.systemManager == null)
             {
                 QueueSystemRegistration(frameworkType, normalizedKey, system);
                 return true;
@@ -124,7 +134,8 @@ namespace PMR
             }
 
             PMR_Framework framework = Instance;
-            if (framework == null || !framework.isInitialized || framework.modelManager == null)
+            if (framework != null && framework.isShuttingDown) return false;
+            if (framework == null || !framework.CanRegisterObjects || framework.modelManager == null)
             {
                 QueueModelRegistration(frameworkType, normalizedKey, model);
                 return true;
@@ -147,38 +158,62 @@ namespace PMR
 
         private void Initialize()
         {
-            if (isInitialized) return;
-
-            serviceContainer = new PMR_ServiceContainer();
-            serviceContainer.RegisterInstance(this);
-            modelManager = new PMR_ModelMgr();
-            serviceContainer.RegisterInstance(modelManager);
-
-            systemManager = new PMR_SystemMgr();
-            serviceContainer.RegisterInstance(systemManager);
-            cli = new CLIRunTimeCore(this);
-            serviceContainer.RegisterInstance(cli);
-            systemManager.Initialize(true);
-
-            isInitialized = true;
-
-            using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, serviceContainer))
+            if (isInitialized || isInitializing || isShuttingDown) return;
+            isInitializing = true;
+            try
             {
-                PMR_RuntimeRegistry.ApplyServices(serviceContainer, PMR_RegistrationScope.Global);
-                FlushPendingMainModelRegistrations();
-                modelManager.CreateRegisteredModels(PMR_RegistrationScope.Global);
-                FlushPendingMainSystemRegistrations(false);
-                CreateGlobalSystems();
-                InitializeGlobalSystems();
+                // Discover placed components, including inactive ones, before automatic factories run.
+#if UNITY_6000_6_OR_NEWER
+                var placedSystems = FindObjectsByType<PMR_BaseSystem>(FindObjectsInactive.Include);
+#elif UNITY_2023_1_OR_NEWER
+                var placedSystems = FindObjectsByType<PMR_BaseSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+#else
+                var placedSystems = FindObjectsOfType<PMR_BaseSystem>(true);
+#endif
+                foreach (PMR_BaseSystem system in placedSystems)
+                    PMR_SystemLifecycleBridge.RegisterDeclaredSystem(system);
+
+                scheduler = new PMR_RuntimeScheduler();
+                serviceContainer = new PMR_ServiceContainer();
+                serviceContainer.RegisterInstance(this);
+                serviceContainer.RegisterInstance(scheduler);
+                modelManager = new PMR_ModelMgr(scheduler);
+                serviceContainer.RegisterInstance(modelManager);
+
+                systemManager = new PMR_SystemMgr(scheduler);
+                serviceContainer.RegisterInstance(systemManager);
+                cli = new CLIRunTimeCore(this);
+                serviceContainer.RegisterInstance(cli);
+
+
+                using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, serviceContainer))
+                {
+                    PMR_RuntimeRegistry.ApplyServices(serviceContainer, PMR_RegistrationScope.Global);
+                    FlushPendingMainModelRegistrations();
+                    modelManager.CreateRegisteredModels(PMR_RegistrationScope.Global);
+                    FlushPendingMainSystemRegistrations(false);
+                    CreateGlobalSystems();
+                    InitializeGlobalSystems();
+                }
+
+                if (!isInitializing) return; // A lifecycle hook may have shut down this attempt.
+                isInitialized = true;
+                int globalSystemCount = systemManager != null ? systemManager.Count : 0;
+                PMR_ColorDebug.Success(
+                    "MainFrameWork 创建成功 版本=" + Version + " 全局System=" + globalSystemCount,
+                    this);
+
+                if (systemManager != null)
+                    asyncInitialization = StartCoroutine(scheduler.AsyncInitSystems(systemManager));
             }
-
-            int globalSystemCount = systemManager != null ? systemManager.Count : 0;
-            PMR_ColorDebug.Success(
-                "MainFrameWork 创建成功 版本=" + Version + " 全局System=" + globalSystemCount,
-                this);
-
-            if (systemManager != null)
-                StartCoroutine(systemManager.AsyncInitSystems(this));
+            catch (Exception error)
+            {
+                var errors = new PMR_LifecycleErrors();
+                errors.Capture(Shutdown, "Global framework initialization rollback");
+                errors.Rethrow(error, "Global framework initialization and rollback failed");
+                throw;
+            }
+            finally { isInitializing = false; }
         }
 
         internal void RegisterSceneRuntime(PMR_SceneRuntime sceneRuntime)
@@ -242,280 +277,297 @@ namespace PMR
         private void Update()
         {
             if (isInitialized && systemManager != null)
-                systemManager.UpdateSystems();
+                scheduler.UpdateSystems(systemManager);
         }
 
         private void LateUpdate()
         {
             if (isInitialized && systemManager != null)
-                systemManager.LateUpdateSystems();
+                scheduler.LateUpdateSystems(systemManager);
         }
 
         private void FixedUpdate()
         {
             if (isInitialized && systemManager != null)
-                systemManager.FixedUpdateSystems();
+                scheduler.FixedUpdateSystems(systemManager);
         }
 
+        /// <summary>关闭框架，依次清理场景、System、Model 和服务，并重置可用状态。</summary>
+        /// <remarks>单个释放钩子失败不会阻止后续清理；清理完成后统一抛出包含原始异常的 AggregateException。可重复调用。</remarks>
+        /// <exception cref="AggregateException">一个或多个生命周期清理步骤失败。</exception>
         public void Shutdown()
         {
-            if (!isInitialized) return;
-
-            if (runtimesByScene.Count > 0)
+            if (isShuttingDown || (!isInitialized && !isInitializing && systemManager == null &&
+                modelManager == null && serviceContainer == null && cli == null && createdSystemObjects.Count == 0)) return;
+            isShuttingDown = true;
+            isInitialized = false;
+            isInitializing = false;
+            var errors = new PMR_LifecycleErrors();
+            try
             {
+                scheduler?.CancelAsyncInitialization();
+                if (asyncInitialization != null)
+                    errors.Capture(() => StopCoroutine(asyncInitialization), "stop asynchronous initialization");
+                asyncInitialization = null;
+
                 var runtimes = new List<PMR_SceneRuntime>(runtimesByScene.Values);
                 for (int i = 0; i < runtimes.Count; i++)
-                    runtimes[i]?.ExitFromGlobalRuntime(false);
+                {
+                    PMR_SceneRuntime runtime = runtimes[i];
+                    if (runtime != null)
+                        errors.Capture(() => runtime.ExitFromGlobalRuntime(false), "exit Scene '" + runtime.FrameworkKey + "'");
+                }
                 runtimesByScene.Clear();
                 runtimesByKey.Clear();
+                if (cli != null) errors.Capture(cli.Dispose, "dispose CLI");
+                if (systemManager != null) errors.Capture(systemManager.Dispose, "dispose Global Systems");
+                if (modelManager != null) errors.Capture(modelManager.Clear, "dispose remaining Models");
+                foreach (GameObject host in createdSystemObjects)
+                    if (host != null) errors.Capture(() => Destroy(host), "destroy framework-created System object");
+                if (serviceContainer != null) errors.Capture(serviceContainer.Clear, "clear Global services");
             }
-
-            cli?.Dispose();
-            cli = null;
-            systemManager?.Dispose();
-            modelManager?.Clear();
-            serviceContainer?.Clear();
-            pendingSystemRegistrations.Clear();
-            pendingModelRegistrations.Clear();
-            isInitialized = false;
+            finally
+            {
+                createdSystemObjects.Clear();
+                pendingSystemRegistrations.Clear();
+                pendingModelRegistrations.Clear();
+                cli = null;
+                systemManager = null;
+                modelManager = null;
+                serviceContainer = null;
+                isShuttingDown = false;
+            }
+            errors.ThrowIfAny("Framework shutdown failed");
         }
 
-        public static T CreateSystem<T>() where T : PMR_BaseSystem
+        /// <summary>通过调度器同步调用 Global 归属的 System。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <param name="call">在目标已就绪实例上执行的业务回调。</param>
+        /// <remarks>只定位 Global，不初始化或创建目标、不查询场景、不自动记录撤销。业务回调异常原样传播。</remarks>
+        /// <exception cref="ArgumentNullException">call 为 null。</exception>
+        /// <exception cref="InvalidOperationException">框架不可用，或目标缺失、尚未完成同步初始化或已失去对应注册。</exception>
+        public static void Call<TSystem>(Action<TSystem> call) where TSystem : class, ISystem
         {
-            return CreateSystem<T>(PMR_RegistrationScope.Global);
+            if (!TryCall(call))
+                throw new InvalidOperationException($"[PMR] Global System '{typeof(TSystem).Name}' is not ready for a business call.");
         }
 
-        public static T CreateSystem<T>(PMR_RegistrationScope scope, string sceneName = null)
-            where T : PMR_BaseSystem
+        /// <summary>尝试通过调度器同步调用 Global 归属的 System。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <param name="call">在目标已就绪实例上执行的业务回调。</param>
+        /// <returns>找到已就绪的 Global 目标并完成回调时返回 true；框架或目标不可用时返回 false。</returns>
+        /// <remarks>不初始化或创建目标，不回退到场景。false 只表示未能调度；业务回调异常不会被吞掉。</remarks>
+        /// <exception cref="ArgumentNullException">call 为 null。</exception>
+        public static bool TryCall<TSystem>(Action<TSystem> call) where TSystem : class, ISystem
         {
-            if (TryCreateSystem(scope, sceneName, out T system))
-                return system;
-
-            Debug.LogWarning($"[PMR_Framework] Cannot create System '{typeof(T).Name}': owner is not ready or the System already exists.");
-            return null;
+            if (call == null) throw new ArgumentNullException(nameof(call));
+            PMR_Framework owner = Instance;
+            return owner != null && owner.isInitialized &&
+                owner.scheduler.TryCall(owner.systemManager, PMR_RegistrationScope.Global, string.Empty, owner.serviceContainer, call);
         }
 
-        public static bool TryCreateSystem<T>(out T system) where T : PMR_BaseSystem
+        /// <summary>通过调度器同步查询 Global 归属的 System，并返回回调结果。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <typeparam name="TResult">查询回调的返回类型。</typeparam>
+        /// <param name="query">在目标已就绪实例上执行的查询回调。</param>
+        /// <returns>查询回调的返回值。</returns>
+        /// <remarks>只定位 Global，不初始化、创建或查询场景目标。Query 名称不强制回调只读；回调异常原样传播。</remarks>
+        /// <exception cref="ArgumentNullException">query 为 null。</exception>
+        /// <exception cref="InvalidOperationException">框架或目标不可用，或目标未完成同步初始化、已失去对应注册。</exception>
+        public static TResult Query<TSystem, TResult>(Func<TSystem, TResult> query) where TSystem : class, ISystem
         {
-            return TryCreateSystem(PMR_RegistrationScope.Global, string.Empty, out system);
+            if (!TryQuery(query, out TResult result))
+                throw new InvalidOperationException($"[PMR] Global System '{typeof(TSystem).Name}' is not ready for a business query.");
+            return result;
         }
 
-        public static bool TryCreateSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system)
-            where T : PMR_BaseSystem
+        /// <summary>尝试通过调度器同步查询 Global 归属的 System。</summary>
+        /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <typeparam name="TResult">查询回调的返回类型。</typeparam>
+        /// <param name="query">在目标已就绪实例上执行的查询回调。</param>
+        /// <param name="result">成功时为回调返回值；未能调度时为 TResult 的默认值。</param>
+        /// <returns>找到已就绪的 Global 目标并完成回调时返回 true，否则返回 false。</returns>
+        /// <remarks>不初始化或创建目标，不回退到场景。业务回调异常原样传播，不转换为 false。</remarks>
+        /// <exception cref="ArgumentNullException">query 为 null。</exception>
+        public static bool TryQuery<TSystem, TResult>(Func<TSystem, TResult> query, out TResult result)
+            where TSystem : class, ISystem
         {
-            system = null;
-            PMR_Framework framework = Instance;
-            if (framework == null || !framework.isInitialized || framework.systemManager == null)
-                return false;
+            if (query == null) throw new ArgumentNullException(nameof(query));
+            PMR_Framework owner = Instance;
+            if (owner != null && owner.isInitialized)
+                return owner.scheduler.TryQuery(owner.systemManager, PMR_RegistrationScope.Global,
+                    string.Empty, owner.serviceContainer, query, out result);
+            result = default;
+            return false;
+        }
 
-            if (scope == PMR_RegistrationScope.Scene)
-                return framework.runtimesByKey.TryGetValue(NormalizeSceneKey(sceneName), out var runtime) &&
-                       runtime != null && runtime.TryCreateSystem(out system);
+        /// <summary>只查询 Global 归属的 System，不初始化或创建实例。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <returns>匹配实例；框架不可用或目标不存在时返回 null。</returns>
+        /// <remarks>不根据类型注册位置或活动场景选择归属，不回退到任何 Scene。场景对象请通过指定 ScenesFramework 实例查询。</remarks>
+        public static T GetSystem<T>() where T : class, ISystem
+        {
+            PMR_Framework owner = Instance;
+            return owner != null && owner.systemManager != null
+                ? owner.systemManager.GetSystem<T>(PMR_RegistrationScope.Global)
+                : null;
+        }
 
-            if (framework.systemManager.HasSystem<T>(PMR_RegistrationScope.Global))
-                return false;
-
-            var host = new GameObject(typeof(T).Name);
-            host.transform.SetParent(framework.transform, false);
-            system = PMR_RuntimeRegistry.CreateSystemComponent<T>(host);
-            if (system != null && framework.RegisterGlobalSystem(system))
-                return true;
-
-            Destroy(host);
+        /// <summary>尝试查询 Global 归属的 System，不初始化或创建实例。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <param name="system">匹配实例；查询失败时为 null。</param>
+        /// <returns>仅在 Global 归属内找到目标时返回 true。</returns>
+        /// <remarks>不跨域回退。</remarks>
+        public static bool TryGetSystem<T>(out T system) where T : class, ISystem
+        {
+            PMR_Framework owner = Instance;
+            if (owner != null && owner.systemManager != null)
+                return owner.systemManager.TryGetSystem(PMR_RegistrationScope.Global, string.Empty, out system);
             system = null;
             return false;
         }
 
-        public static T GetSystem<T>() where T : class, ISystem
-        {
-            return GetSystem<T>(false);
-        }
-
-        public static T GetSystem<T>(bool initializeIfNeeded) where T : class, ISystem
-        {
-            PMR_Framework framework = Instance;
-            if (framework == null || framework.systemManager == null)
-                return null;
-            return framework.systemManager.GetSystem<T>(initializeIfNeeded);
-        }
-
-        public static T GetSystem<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class, ISystem
-        {
-            return GetSystem<T>(scope, sceneName, false);
-        }
-
-        public static T GetSystem<T>(PMR_RegistrationScope scope, string sceneName, bool initializeIfNeeded) where T : class, ISystem
-        {
-            PMR_Framework framework = Instance;
-            if (framework == null || framework.systemManager == null)
-                return null;
-            return framework.systemManager.GetSystem<T>(scope, sceneName, initializeIfNeeded);
-        }
-
-        public static T GetSystem<T>(PMR_RegistrationScope scope, bool initializeIfNeeded) where T : class, ISystem
-        {
-            return GetSystem<T>(scope, null, initializeIfNeeded);
-        }
-
-        public static bool TryGetSystem<T>(out T system) where T : class, ISystem
-        {
-            return TryGetSystem(out system, false);
-        }
-
-        public static bool TryGetSystem<T>(out T system, bool initializeIfNeeded) where T : class, ISystem
-        {
-            PMR_Framework framework = Instance;
-            if (framework == null || framework.systemManager == null)
-            {
-                system = null;
-                return false;
-            }
-
-            return framework.systemManager.TryGetSystem(out system, initializeIfNeeded);
-        }
-
-        public static bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system)
-            where T : class, ISystem
-        {
-            return TryGetSystem(scope, sceneName, out system, false);
-        }
-
-        public static bool TryGetSystem<T>(PMR_RegistrationScope scope, string sceneName, out T system, bool initializeIfNeeded) where T : class, ISystem
-        {
-            PMR_Framework framework = Instance;
-            if (framework == null || framework.systemManager == null)
-            {
-                system = null;
-                return false;
-            }
-
-            return framework.systemManager.TryGetSystem(scope, sceneName, out system, initializeIfNeeded);
-        }
-
+        /// <summary>检查 Global 归属是否已注册 System，不触发生命周期。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <returns>存在匹配实例时返回 true。</returns>
         public static bool HasSystem<T>() where T : class, ISystem
         {
-            return HasSystem<T>(PMR_RegistrationScope.Global, string.Empty);
+            return TryGetSystem(out T _);
         }
 
-        public static bool HasSystem<T>(PMR_RegistrationScope scope, string sceneName = null)
-            where T : class, ISystem
+        /// <summary>显式初始化 Global 归属中已存在的 System。</summary>
+        /// <typeparam name="T">目标 System 的具体类型、基类或接口。</typeparam>
+        /// <returns>目标完成同步初始化且仍受该归属管理时返回 true；目标缺失或初始化仍在进行时返回 false。</returns>
+        /// <remarks>不创建对象，不改变归属；已经初始化的对象不重复执行钩子。初始化异常原样传播。</remarks>
+        public static bool InitializeSystem<T>() where T : class, ISystem
         {
-            PMR_Framework framework = Instance;
-            return framework != null && framework.systemManager != null &&
-                   framework.systemManager.HasSystem<T>(scope, sceneName);
+            PMR_Framework owner = Instance;
+            if (owner == null || !owner.isInitialized) return false;
+            return owner.scheduler.InitializeSystem<T>(owner.systemManager, PMR_RegistrationScope.Global, string.Empty, owner.serviceContainer);
         }
 
+        /// <summary>只查询 Global 归属的 Model，不初始化或创建实例。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>匹配实例；框架不可用或目标不存在时返回 null。</returns>
+        /// <remarks>不根据类型注册位置或活动场景选择归属，不回退到任何 Scene。场景对象请通过指定 ScenesFramework 实例查询。</remarks>
         public static T GetModel<T>() where T : class
         {
-            return GetModel<T>(false);
+            PMR_Framework owner = Instance;
+            return owner != null && owner.modelManager != null
+                ? owner.modelManager.GetModel<T>(PMR_RegistrationScope.Global)
+                : null;
         }
 
-        public static T GetModel<T>(bool initializeIfNeeded) where T : class
-        {
-            return GetModel<T>(PMR_RegistrationScope.Global, initializeIfNeeded);
-        }
-
-        public static T GetModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
-        {
-            return GetModel<T>(scope, sceneName, false);
-        }
-
-        public static T GetModel<T>(PMR_RegistrationScope scope, string sceneName, bool initializeIfNeeded) where T : class
-        {
-            PMR_Framework framework = Instance;
-            if (!CanAccessModelOwner(framework, scope, sceneName, true))
-                return null;
-            return framework.modelManager.GetModel<T>(scope, sceneName, initializeIfNeeded);
-        }
-
-        public static T GetModel<T>(PMR_RegistrationScope scope, bool initializeIfNeeded) where T : class
-        {
-            return GetModel<T>(scope, null, initializeIfNeeded);
-        }
-
+        /// <summary>尝试查询 Global 归属的 Model，不初始化或创建实例。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <param name="model">匹配实例；查询失败时为 null。</param>
+        /// <returns>仅在 Global 归属内找到目标时返回 true。</returns>
+        /// <remarks>不跨域回退。</remarks>
         public static bool TryGetModel<T>(out T model) where T : class
         {
-            return TryGetModel(out model, false);
+            PMR_Framework owner = Instance;
+            if (owner != null && owner.modelManager != null)
+                return owner.modelManager.TryGetModel(PMR_RegistrationScope.Global, string.Empty, out model);
+            model = null;
+            return false;
         }
 
-        public static bool TryGetModel<T>(out T model, bool initializeIfNeeded) where T : class
-        {
-            return TryGetModel(PMR_RegistrationScope.Global, string.Empty, out model, initializeIfNeeded);
-        }
-
-        public static bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
-            where T : class
-        {
-            return TryGetModel(scope, sceneName, out model, false);
-        }
-
-        public static bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model, bool initializeIfNeeded) where T : class
-        {
-            PMR_Framework framework = Instance;
-            if (!CanAccessModelOwner(framework, scope, sceneName, false))
-            {
-                model = null;
-                return false;
-            }
-
-            return framework.modelManager.TryGetModel(scope, sceneName, out model, initializeIfNeeded);
-        }
-
+        /// <summary>检查 Global 归属是否已注册 Model，不触发生命周期。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>存在匹配实例时返回 true。</returns>
         public static bool HasModel<T>() where T : class
         {
-            return HasModel<T>(PMR_RegistrationScope.Global, string.Empty);
+            return TryGetModel(out T _);
         }
 
-        public static bool HasModel<T>(PMR_RegistrationScope scope, string sceneName = null)
-            where T : class
+        /// <summary>显式初始化 Global 归属中已存在的 Model。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>目标完成同步初始化且仍受该归属管理时返回 true；目标缺失或初始化仍在进行时返回 false。</returns>
+        /// <remarks>不创建对象，不改变归属；已经初始化的对象不重复执行钩子。初始化异常原样传播。</remarks>
+        public static bool InitializeModel<T>() where T : class
         {
-            PMR_Framework framework = Instance;
-            return framework != null && framework.modelManager != null &&
-                   framework.modelManager.HasModel<T>(scope, sceneName);
+            PMR_Framework owner = Instance;
+            if (owner == null || !owner.isInitialized) return false;
+            using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, owner.serviceContainer))
+                return owner.modelManager.InitializeModel<T>(PMR_RegistrationScope.Global);
         }
 
+        /// <summary>显式创建并初始化一个 Global System。</summary>
+        /// <typeparam name="T">待创建的 System 组件类型。</typeparam>
+        /// <returns>新实例；归属未就绪或已有该类型实例时返回 null。</returns>
+        public static T CreateSystem<T>() where T : PMR_BaseSystem
+        {
+            if (TryCreateSystem(out T system)) return system;
+            Debug.LogWarning($"[PMR_Framework] Cannot create Global System '{typeof(T).Name}': owner is not ready or the System already exists.");
+            return null;
+        }
+
+        /// <summary>尝试创建并初始化一个 Global System。</summary>
+        /// <typeparam name="T">待创建的 System 组件类型。</typeparam>
+        /// <param name="system">成功时为新实例，否则为 null。</param>
+        /// <returns>创建成功时返回 true。</returns>
+        public static bool TryCreateSystem<T>(out T system) where T : PMR_BaseSystem
+        {
+            system = null;
+            PMR_Framework owner = Instance;
+            if (owner == null || !owner.CanRegisterObjects || owner.systemManager.HasSystem<T>(PMR_RegistrationScope.Global)) return false;
+            var host = new GameObject(typeof(T).Name);
+            host.transform.SetParent(owner.transform, false);
+            owner.createdSystemObjects.Add(host);
+            try
+            {
+                system = PMR_RuntimeRegistry.CreateSystemComponent<T>(host);
+                if (system != null && owner.RegisterGlobalSystem(system)) return true;
+            }
+            catch (Exception error)
+            {
+                var errors = new PMR_LifecycleErrors();
+                T failed = system;
+                if (failed != null) errors.Capture(() => owner.systemManager?.UnRegisterSystem(failed), "remove failed System " + typeof(T).FullName);
+                errors.Capture(() => Destroy(host), "destroy failed System object");
+                owner.createdSystemObjects.Remove(host);
+                errors.Rethrow(error, "System creation and rollback failed");
+                throw;
+            }
+            Destroy(host);
+            owner.createdSystemObjects.Remove(host);
+            system = null;
+            return false;
+        }
+
+        /// <summary>创建、托管并初始化一个 Global Model。</summary>
+        /// <typeparam name="T">具有公开无参构造函数的 Model 类型。</typeparam>
+        /// <returns>新实例；框架未就绪或对象已存在时返回 null。</returns>
         public static T CreateModel<T>() where T : PMR_BaseModel, new()
         {
-            return CreateModel<T>(PMR_RegistrationScope.Global);
+            PMR_Framework owner = Instance;
+            return owner != null && owner.CanRegisterObjects
+                ? owner.modelManager.CreateModel<T>(PMR_RegistrationScope.Global)
+                : null;
         }
 
-        public static T CreateModel<T>(PMR_RegistrationScope scope, string sceneName = null)
-            where T : PMR_BaseModel, new()
-        {
-            PMR_Framework framework = Instance;
-            if (!CanAccessModelOwner(framework, scope, sceneName, true))
-                return null;
-            return framework.modelManager.CreateModel<T>(scope, sceneName);
-        }
-
+        /// <summary>尝试创建、托管并初始化一个 Global Model。</summary>
+        /// <typeparam name="T">具有公开无参构造函数的 Model 类型。</typeparam>
+        /// <param name="model">成功时为新实例，否则为 null。</param>
+        /// <returns>创建成功时返回 true。</returns>
         public static bool TryCreateModel<T>(out T model) where T : PMR_BaseModel, new()
         {
-            return TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
+            PMR_Framework owner = Instance;
+            if (owner != null && owner.CanRegisterObjects)
+                return owner.modelManager.TryCreateModel(PMR_RegistrationScope.Global, string.Empty, out model);
+            model = null;
+            return false;
         }
 
-        public static bool TryCreateModel<T>(PMR_RegistrationScope scope, string sceneName, out T model)
-            where T : PMR_BaseModel, new()
-        {
-            PMR_Framework framework = Instance;
-            if (!CanAccessModelOwner(framework, scope, sceneName, false))
-            {
-                model = null;
-                return false;
-            }
-
-            return framework.modelManager.TryCreateModel(scope, sceneName, out model);
-        }
-
+        /// <summary>移除并释放 Global 归属中的 Model。</summary>
+        /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
+        /// <returns>找到并移除目标时返回 true。</returns>
+        /// <remarks>不影响任何场景中的同类型 Model。</remarks>
         public static bool DestroyModel<T>() where T : class
         {
-            return DestroyModel<T>(PMR_RegistrationScope.Global);
-        }
-
-        public static bool DestroyModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
-        {
-            PMR_Framework framework = Instance;
-            return CanAccessModelOwner(framework, scope, sceneName, false) &&
-                   framework.modelManager.DestroyModel<T>(scope, sceneName);
+            PMR_Framework owner = Instance;
+            return owner != null && owner.modelManager != null &&
+                owner.modelManager.DestroyModel<T>(PMR_RegistrationScope.Global);
         }
 
         private bool RegisterGlobalSystem(PMR_BaseSystem system, bool initialize = true)
@@ -530,9 +582,9 @@ namespace PMR
             PMR_RuntimeRegistry.ApplySystemBinding(serviceContainer, system);
             serviceContainer?.Inject(system);
             if (!wasRegistered)
-                system.NotifyRegistered(registration);
+                scheduler.NotifySystemRegistered(system, registration);
             if (initialize && !system.IsInitialized)
-                system.InitSystem(true);
+                scheduler.InitializeSystem(system, PMR_RegistrationScope.Global);
             return true;
         }
 
@@ -685,9 +737,15 @@ namespace PMR
 
                 GameObject go = new GameObject(registration.SystemType.Name);
                 go.transform.SetParent(transform, false);
+                createdSystemObjects.Add(go);
                 PMR_BaseSystem system = registration.Factory(go);
                 if (system != null)
                     RegisterGlobalSystem(system, false);
+                else
+                {
+                    createdSystemObjects.Remove(go);
+                    Destroy(go);
+                }
             }
         }
 
@@ -714,7 +772,7 @@ namespace PMR
                 return;
 
             IReadOnlyList<ISystem> systems = systemManager.Systems;
-            for (int i = 0; i < systems.Count; i++)
+            for (int i = 0; i < systems.Count && isInitializing; i++)
             {
                 ISystem system = systems[i];
                 if (system == null)
@@ -726,7 +784,7 @@ namespace PMR
 
                 PMR_RuntimeRegistry.ApplySystemBinding(serviceContainer, system);
                 serviceContainer.Inject(system);
-                system.InitSystem(true);
+                scheduler.InitializeSystem(system, PMR_RegistrationScope.Global);
             }
         }
 
@@ -823,18 +881,18 @@ namespace PMR
         protected override void OnDestroy()
         {
             bool isOwner = Instance == this;
-            Shutdown();
-
+            var errors = new PMR_LifecycleErrors();
+            errors.Capture(Shutdown, "framework destruction cleanup");
             if (isOwner)
             {
-                PMR_RuntimeRegistry.Reset();
-                PMR_MonoSingletonRuntime.ResetAll();
+                errors.Capture(PMR_RuntimeRegistry.Reset, "reset runtime registry");
+                errors.Capture(PMR_MonoSingletonRuntime.ResetAll, "reset Mono singletons");
             }
-
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneUnloaded -= OnSceneUnloaded;
-
             base.OnDestroy();
+            try { errors.ThrowIfAny("Framework destruction failed"); }
+            catch (Exception error) { Debug.LogException(error, this); }
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)

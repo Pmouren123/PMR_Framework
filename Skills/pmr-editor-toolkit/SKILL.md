@@ -7,13 +7,15 @@ description: Build or refactor PMR Unity inspectors and editor windows with the 
 
 Use the reusable APIs under `pmr_-framework/Editor/Toolkit` instead of rebuilding tabs, search fields, split panes, or tree selection in each window.
 
+See [the Editor directory guide](../../Editor/README.md) for source ownership. Shared editor bases and tab interfaces live in `Editor/Toolkit`; module authoring lives in `Editor/Modules`, and debug consumers live in `Editor/Diagnostics`. Preserve existing type identities and script GUIDs when reorganizing files.
+
 ## Choose The Surface
 
 - Use `PMR_InspectorGUI` for Inspector tabs, three-level foldout section bars, and hierarchy breadcrumbs.
 - Derive from `PMR_SearchTreeEditorWindow<T>` for searchable left navigation with a resizable right editor.
 - Use `PMR_SearchTreeNode<T>.Group` and `.Item` to describe the tree. A flat list is a sequence of root item nodes.
 - Override `WindowHeaderHeight` and `DrawWindowHeader` for a full-width tab bar or similar header above the split panes.
-- For event diagnostics, use `Editor/PMR_EventRegister.cs` as the reference consumer: group the left tree by EventCenter or declaring script, assign the matching `MonoScript` icon to group nodes, and render the selected concrete event in the right detail pane.
+- For event diagnostics, use `Editor/Diagnostics/PMR_EventRegister.cs` as the reference consumer: group the left tree by EventCenter or declaring script, assign the matching `MonoScript` icon to group nodes, and render the selected concrete event in the right detail pane.
 - Runtime event test controls must be selected from the reflected generic argument type. Use typed controls for supported primitives, vectors, colors, and enums; do not accept an arbitrary string and call `Convert.ChangeType` for every event type. Unsupported custom types must remain non-invokable until a type-specific control is added.
 
 Read [references/api.md](references/api.md) for signatures, examples, and extension hooks.

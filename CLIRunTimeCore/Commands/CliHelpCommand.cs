@@ -1,10 +1,12 @@
+using PMR_Command;
+
 namespace PMR
 {
-    public sealed class CliHelpCommand : CliInputCommand, ICliCommandStatus
+    public sealed class CliHelpCommand : CliInputCommand, ICommandStatus
     {
         public const string Hint = "[页码] 或 [Tag] [页码]";
         public bool LastSucceeded { get; private set; }
-        public override bool CanUndo => false;
+        public override bool IsReadOnly => true;
         public override void Execute(CliContext context)
         {
             LastSucceeded = false;
@@ -26,7 +28,5 @@ namespace PMR
             context.Reply(context.Session.GetHelp(page, tag));
             LastSucceeded = true;
         }
-        public override void Undo() { } // Read-only query.
     }
 }
-

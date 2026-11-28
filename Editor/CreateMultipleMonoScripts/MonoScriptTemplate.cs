@@ -24,6 +24,8 @@ namespace Tools.Editor
                 { "PMR_BaseModel", "PMR_Model" },
                 { "PMR_BaseCommand", "PMR_Command" },
                 { "BaseCommand", "PMR_Command" },
+                { "CliCommand", "PMR" },
+                { "AsyncCliCommand", "PMR" },
                 { "PMR_Singleton", "PMR_Base" },
                 { "PMR_MonoSingleton", "PMR_Base" },
                 { "PMR_BaseView", "PMR" }
@@ -88,25 +90,67 @@ namespace Tools.Editor
             if (kind != MonoScriptKind.Class)
                 return;
 
-            // These presets derive from abstract Commands. Emit explicit unfinished hooks
-            // so a newly generated script compiles without pretending to execute or undo.
-            switch (baseClass)
+            int genericIndex = baseClass.IndexOf('<');
+            string commandType = (genericIndex < 0 ? baseClass : baseClass.Substring(0, genericIndex)).Trim();
+            List<string> arguments = GetGenericArguments(baseClass);
+            string signature;
+            switch (commandType)
             {
                 case "BaseCommand":
                 case "PMR_BaseCommand":
                 case "PMR_Command.BaseCommand":
                 case "PMR_Command.PMR_BaseCommand":
-                    sb.AppendLine(indent + "public override void Execute()");
-                    sb.AppendLine(indent + "{");
-                    sb.AppendLine(indent + "    throw new System.NotImplementedException();");
-                    sb.AppendLine(indent + "}");
-                    sb.AppendLine();
-                    sb.AppendLine(indent + "public override void Undo()");
-                    sb.AppendLine(indent + "{");
-                    sb.AppendLine(indent + "    throw new System.NotImplementedException();");
-                    sb.AppendLine(indent + "}");
+                    if (arguments.Count > 1) return;
+                    signature = arguments.Count == 0
+                        ? "public override void Execute()"
+                        : $"public override void Execute({arguments[0]} parameter)";
                     break;
+                case "CliCommand":
+                case "PMR.CliCommand":
+                    if (arguments.Count != 2) return;
+                    signature = $"protected override bool OnExecute({arguments[0]} system, {arguments[1]} parameter)";
+                    break;
+                case "AsyncCliCommand":
+                case "PMR.AsyncCliCommand":
+                    if (arguments.Count != 2) return;
+                    signature = $"protected override System.Threading.Tasks.Task<bool> OnExecuteAsync({arguments[0]} system, {arguments[1]} parameter)";
+                    break;
+                default:
+                    return;
             }
+
+            // Emit an unfinished operation without falsely advertising a working reversal.
+            sb.AppendLine(indent + signature);
+            sb.AppendLine(indent + "{");
+            sb.AppendLine(indent + "    // 修改成功后用 RegisterUndo 捕获本次局部状态；通过宿主执行并从原通道撤销。");
+            sb.AppendLine(indent + "    // 只读命令可覆盖 IsReadOnly => true，不需要撤销回调。");
+            sb.AppendLine(indent + "    throw new System.NotImplementedException();");
+            sb.AppendLine(indent + "}");
+        }
+
+        private static List<string> GetGenericArguments(string typeName)
+        {
+            var arguments = new List<string>();
+            int start = typeName.IndexOf('<');
+            if (start < 0) return arguments;
+            int depth = 0;
+            int argumentStart = start + 1;
+            for (int i = argumentStart; i < typeName.Length; i++)
+            {
+                char current = typeName[i];
+                if (current == '<') depth++;
+                else if (current == '>')
+                {
+                    if (depth == 0) { arguments.Add(typeName.Substring(argumentStart, i - argumentStart).Trim()); break; }
+                    depth--;
+                }
+                else if (current == ',' && depth == 0)
+                {
+                    arguments.Add(typeName.Substring(argumentStart, i - argumentStart).Trim());
+                    argumentStart = i + 1;
+                }
+            }
+            return arguments;
         }
 
         private static List<string> CollectUsings(string baseClass, string ns)

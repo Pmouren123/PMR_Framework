@@ -1,11 +1,11 @@
+using PMR_Command;
+
 namespace PMR
 {
-    public sealed class CliClearCommand : CliInputCommand, ICliCommandStatus, ICliUndoSource
+    public sealed class CliClearCommand : CliInputCommand, ICommandStatus
     {
         public bool LastSucceeded { get; private set; }
         private PMR_CliSession session;
-        private CliUndoAction undo;
-        public CliUndoAction TakeUndo() { var value = undo; undo = null; return value; }
         public override void Execute(CliContext context)
         {
             LastSucceeded = false;
@@ -13,13 +13,8 @@ namespace PMR
             session = context.Session;
             var snapshot = session.ClearHistory();
             var owner = session;
-            undo = new CliUndoAction(() => { owner.RestoreHistory(snapshot); return true; });
+            RegisterUndo(() => { owner.RestoreHistory(snapshot); return true; });
             LastSucceeded = true;
-        }
-        public override void Undo()
-        {
-            LastSucceeded = undo != null && undo.TryUndo();
         }
     }
 }
-

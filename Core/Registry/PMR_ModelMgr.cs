@@ -17,7 +17,13 @@ namespace PMR
             new Dictionary<object, ModelEntry>(ReferenceComparer.Instance);
         private readonly Dictionary<ModelLookupKey, ModelEntry> lookupCache =
             new Dictionary<ModelLookupKey, ModelEntry>();
-        internal PMR_ModelMgr() { }
+        private readonly PMR_RuntimeScheduler scheduler;
+        private bool clearing;
+
+        internal PMR_ModelMgr(PMR_RuntimeScheduler scheduler)
+        {
+            this.scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
+        }
 
         public int Count => entriesByContract.Count;
         public int UniqueCount => entriesByInstance.Count;
@@ -96,22 +102,7 @@ namespace PMR
                    RegisterModel(typeof(T), model, scope, normalizedSceneName);
         }
 
-        public bool TryGetModel<T>(out T model) where T : class
-        {
-            return TryGetModel(out model, false);
-        }
-
-        public bool TryGetModel<T>(out T model, bool initializeIfNeeded) where T : class
-        {
-            return TryGetModel(PMR_RegistrationScope.Global, string.Empty, out model, initializeIfNeeded);
-        }
-
         public bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model) where T : class
-        {
-            return TryGetModel(scope, sceneName, out model, false);
-        }
-
-        public bool TryGetModel<T>(PMR_RegistrationScope scope, string sceneName, out T model, bool initializeIfNeeded) where T : class
         {
             if (!TryNormalizeModelOwner(scope, sceneName, out string normalizedSceneName))
             {
@@ -120,12 +111,11 @@ namespace PMR
             }
 
             var queryKey = new ModelLookupKey(typeof(T), scope, normalizedSceneName);
-            if (TryGetCached(queryKey, out model, initializeIfNeeded))
+            if (TryGetCached(queryKey, out model))
                 return true;
 
             if (entriesByContract.TryGetValue(queryKey, out ModelEntry exactEntry) && exactEntry.Instance is T exact)
             {
-                if (initializeIfNeeded) EnsureModelInitialized(exactEntry);
                 model = exact;
                 return true;
             }
@@ -136,8 +126,6 @@ namespace PMR
                     continue;
                 if (!(pair.Value.Instance is T typedModel))
                     continue;
-
-                if (initializeIfNeeded) EnsureModelInitialized(pair.Value);
                 lookupCache[queryKey] = pair.Value;
                 model = typedModel;
                 return true;
@@ -147,34 +135,19 @@ namespace PMR
             return false;
         }
 
-        public T GetModel<T>() where T : class
+        public T GetModel<T>(PMR_RegistrationScope scope = PMR_RegistrationScope.Global, string sceneName = null) where T : class
         {
-            return GetModel<T>(false);
-        }
-
-        public T GetModel<T>(bool initializeIfNeeded) where T : class
-        {
-            return GetModel<T>(PMR_RegistrationScope.Global, initializeIfNeeded);
-        }
-
-        public T GetModel<T>(PMR_RegistrationScope scope, string sceneName = null) where T : class
-        {
-            return GetModel<T>(scope, sceneName, false);
-        }
-
-        public T GetModel<T>(PMR_RegistrationScope scope, string sceneName, bool initializeIfNeeded) where T : class
-        {
-            if (TryGetModel(scope, sceneName, out T model, initializeIfNeeded))
-                return model;
-
-            Debug.LogWarning(
-                $"[PMR_ModelMgr] Model '{typeof(T).Name}' is not managed in {DescribeOwner(scope, sceneName)}.");
+            if (TryGetModel(scope, sceneName, out T model)) return model;
+            Debug.LogWarning($"[PMR_ModelMgr] Model '{typeof(T).Name}' is not managed in {DescribeOwner(scope, sceneName)}.");
             return null;
         }
 
-        public T GetModel<T>(PMR_RegistrationScope scope, bool initializeIfNeeded) where T : class
+        internal bool InitializeModel<T>(PMR_RegistrationScope scope = PMR_RegistrationScope.Global, string sceneName = null) where T : class
         {
-            return GetModel<T>(scope, null, initializeIfNeeded);
+            if (!TryNormalizeModelOwner(scope, sceneName, out string key) ||
+                !TryFindModelEntry<T>(scope, key, out ModelEntry entry)) return false;
+            EnsureModelInitialized(entry);
+            return entry.IsInitialized && entriesByInstance.ContainsKey(entry.Instance);
         }
 
         public bool DestroyModel<T>() where T : class
@@ -203,29 +176,47 @@ namespace PMR
 
         public void ClearSceneModels(string sceneName)
         {
-            var targets = new HashSet<ModelEntry>();
-            foreach (ModelEntry entry in entriesByInstance.Values)
+            if (clearing) return;
+            clearing = true;
+            var errors = new PMR_LifecycleErrors();
+            try
             {
-                if (entry.Registration.Scope != PMR_RegistrationScope.Scene)
-                    continue;
-                if (!string.IsNullOrEmpty(sceneName) && entry.Registration.SceneName != sceneName)
-                    continue;
-                targets.Add(entry);
+                var targets = new HashSet<ModelEntry>();
+                foreach (ModelEntry entry in entriesByInstance.Values)
+                {
+                    if (entry.Registration.Scope != PMR_RegistrationScope.Scene) continue;
+                    if (!string.IsNullOrEmpty(sceneName) && entry.Registration.SceneName != sceneName) continue;
+                    targets.Add(entry);
+                }
+                foreach (ModelEntry entry in targets)
+                    errors.Capture(() => DestroyModelEntry(entry), "destroy Scene Model " + entry.Instance.GetType().FullName);
             }
-
-            foreach (ModelEntry modelEntry in targets)
-                DestroyModelEntry(modelEntry);
+            finally { clearing = false; }
+            errors.ThrowIfAny("Scene '" + sceneName + "' Model cleanup failed");
         }
 
         public void Clear()
         {
-            var entries = new List<ModelEntry>(entriesByInstance.Values);
-            for (int i = 0; i < entries.Count; i++)
-                DisposeModelEntry(entries[i]);
-
-            entriesByContract.Clear();
-            entriesByInstance.Clear();
-            lookupCache.Clear();
+            if (clearing) return;
+            clearing = true;
+            var errors = new PMR_LifecycleErrors();
+            try
+            {
+                var entries = new List<ModelEntry>(entriesByInstance.Values);
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    ModelEntry entry = entries[i];
+                    errors.Capture(() => DestroyModelEntry(entry), "destroy Model " + entry.Instance.GetType().FullName);
+                }
+            }
+            finally
+            {
+                entriesByContract.Clear();
+                entriesByInstance.Clear();
+                lookupCache.Clear();
+                clearing = false;
+            }
+            errors.ThrowIfAny("Model repository cleanup failed");
         }
 
         public void Dispose()
@@ -266,6 +257,7 @@ namespace PMR
         internal bool RegisterModel(Type contractType, object model, PMR_RegistrationScope scope,
             string sceneName, bool initializeIfNeeded = true)
         {
+            if (clearing) return false;
             if (contractType == null)
                 throw new ArgumentNullException(nameof(contractType));
             if (model == null)
@@ -300,18 +292,27 @@ namespace PMR
             entriesByInstance.Add(model, entry);
             entriesByContract.Add(key, entry);
             lookupCache.Clear();
-            if (initializeIfNeeded) EnsureModelInitialized(entry);
+            if (initializeIfNeeded)
+            {
+                try { EnsureModelInitialized(entry); }
+                catch (Exception error)
+                {
+                    var errors = new PMR_LifecycleErrors();
+                    errors.Capture(() => DestroyModelEntry(entry), "remove failed Model " + model.GetType().FullName);
+                    errors.Rethrow(error, "Model registration and rollback failed");
+                    throw;
+                }
+            }
             return true;
         }
 
-        private bool TryGetCached<T>(ModelLookupKey key, out T model, bool initializeIfNeeded) where T : class
+        private bool TryGetCached<T>(ModelLookupKey key, out T model) where T : class
         {
             if (lookupCache.TryGetValue(key, out ModelEntry cached) &&
                 entriesByInstance.ContainsKey(cached.Instance) &&
                 MatchesModelOwner(cached.Registration, key.Scope, key.SceneName) &&
                 cached.Instance is T typedModel)
             {
-                if (initializeIfNeeded) EnsureModelInitialized(cached);
                 model = typedModel;
                 return true;
             }
@@ -360,36 +361,22 @@ namespace PMR
             DisposeModelEntry(entry);
         }
 
-        private static void EnsureModelInitialized(ModelEntry entry)
+        private void EnsureModelInitialized(ModelEntry entry)
         {
             if (entry == null || entry.IsInitialized)
                 return;
 
-            if (entry.Instance is PMR_BaseModel baseModel && baseModel.IsInitializing)
-            {
-                Debug.LogWarning(
-                    "[PMR_ModelMgr] Circular Model initialization: " +
-                    PMR_BaseModel.FormatInitializingCycle(baseModel) +
-                    ". Returning the in-progress instance.");
-                return;
-            }
-
-            if (entry.Instance is IPMR_ModelLifecycle lifecycle)
-                lifecycle.InitModel();
-            entry.IsInitialized = true;
+            entry.IsInitialized = scheduler.InitializeModel(entry.Instance);
         }
 
-        private static void DisposeModelEntry(ModelEntry entry)
+        private void DisposeModelEntry(ModelEntry entry)
         {
-            if (entry == null || !entry.IsInitialized)
+            if (entry == null || (!entry.IsInitialized &&
+                !(entry.Instance is PMR_BaseModel baseModel && baseModel.IsInitializing)))
                 return;
 
-            if (entry.Instance is IPMR_ModelLifecycle lifecycle)
-                lifecycle.DisposeModel();
-            else if (entry.Instance is IDisposable disposable)
-                disposable.Dispose();
-
             entry.IsInitialized = false;
+            scheduler.DisposeModel(entry.Instance);
         }
 
         private static T CreateModelInstance<T>() where T : PMR_BaseModel, new()

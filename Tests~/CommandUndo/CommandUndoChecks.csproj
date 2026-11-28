@@ -6,8 +6,16 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Base/Commands/PMR_BaseCommand.cs" />
-    <Compile Include="../../Interfaces/ICommand.cs" />
-    <Compile Include="../../CLIRunTimeCore/**/*.cs" Exclude="../../CLIRunTimeCore/CLIRunTimeCore.cs" />
+    <Compile Include="../../Base/Systems/PMR_BaseSystem.cs" />
+    <Compile Include="../../Core/Runtime/PMR_LifecycleErrors.cs" />
+    <Compile Include="../../Core/Commands/*.cs" />
+    <Compile Include="../../Interfaces/ICommand*.cs" />
+    <Compile Include="../../Interfaces/IAsyncCommand.cs" />
+    <Compile Include="../../Interfaces/ISystem.cs" />
+    <Compile Include="../../CLIRunTimeCore/**/*.cs" Exclude="../../CLIRunTimeCore/CLIRunTimeCore.cs;../../CLIRunTimeCore/CLIRuntimeHelper.cs" />
+    <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptTemplate.cs" />
+    <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptNameUtility.cs" />
+    <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptCreateSpec.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 </Project>

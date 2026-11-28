@@ -417,8 +417,8 @@ namespace PMR.Editor
             response.frameworkInitialized = framework != null && framework.IsInitialized;
             response.frameworkReady = MainFrameWork.Current != null && MainFrameWork.Current.IsReady;
             response.eventStatsEnabled = PMR_EventStats.Enabled;
-            response.asyncInitializing = systemMgr != null && systemMgr.IsAsyncInitializing;
-            response.asyncInitProgress = systemMgr != null ? systemMgr.AsyncInitProgress : 0f;
+            response.asyncInitializing = framework != null && framework.Scheduler != null && framework.Scheduler.IsAsyncInitializing;
+            response.asyncInitProgress = framework != null && framework.Scheduler != null ? framework.Scheduler.AsyncInitProgress : 0f;
             response.systemCount = systemMgr != null ? systemMgr.Count : 0;
             response.modelCount = modelMgr != null ? modelMgr.Count : 0;
             response.uniqueModelCount = modelMgr != null ? modelMgr.UniqueCount : 0;

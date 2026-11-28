@@ -1,33 +1,65 @@
-// Only Unity/host services are replaced. Checks compile the production Command and CLI sources.
+// Production PMR_BaseSystem, Commands and CLI are compiled; only Unity/framework services are stubbed.
 using System;
-using System.Collections.Generic;
-using PMR_Command;
-
-public class PMR_BaseSystem
-{
-    public bool IsInitialized = true;
-    public readonly List<ICommand> Commands = new List<ICommand>();
-    public string name => "test-host";
-    public int GetInstanceID() => 1;
-    public StubGameObject gameObject = new StubGameObject();
-    public void RegisterCommand(BaseCommand command) { Commands.Add(command); command.NotifyRegistered(this); }
-    public void UnRegisterCommand(BaseCommand command) { Commands.Remove(command); command.NotifyUnRegistered(); }
-    public bool HasCommand(ICommand command) => Commands.Contains(command);
-}
-public class StubGameObject { public StubScene scene = new StubScene(); }
-public class StubScene { public string name = "test-scene"; }
 
 namespace UnityEngine
 {
+    public class Object
+    {
+        public string name => "test-host";
+        public int GetInstanceID() => 1;
+        protected static void DontDestroyOnLoad(Object value) { }
+    }
+    public class MonoBehaviour : Object
+    {
+        public GameObject gameObject = new GameObject();
+        public Transform transform = new Transform();
+        public T GetComponent<T>() where T : class => null;
+    }
+    public class GameObject : Object
+    {
+        public StubScene scene = new StubScene();
+        public T AddComponent<T>() where T : new() => new T();
+    }
+    public class Transform { public Transform parent; }
+    public class StubScene { public string name = "test-scene"; }
+    public class SerializeField : Attribute { }
+    public class RequireComponent : Attribute { public RequireComponent(Type type) { } }
     public static class Debug
     {
-        public static void LogError(object message) => Console.Error.WriteLine(message);
+        public static void LogError(object message, object context = null) => Console.Error.WriteLine(message);
         public static void LogWarning(object message, object context = null) { }
         public static void LogException(Exception error, object context = null) { }
     }
 }
 namespace PMR
 {
+    public class PMR_SystemLifecycleBridge { public void Track(PMR_BaseSystem host) { } }
+    public enum FrameworkType { Main, Scene }
+    public enum PMR_RegistrationScope { Global, Scene }
+    public class PMR_SystemRegistrationInfo
+    {
+        public PMR_RegistrationScope Scope;
+        public string SceneKey;
+        public string SceneName => SceneKey;
+    }
+    public static class PMR_RuntimeRegistry
+    {
+        public static int ResolveSystemPriority(PMR_BaseSystem host, int priority) => priority;
+        public static bool IsCreatingSystem => false;
+        public static bool TryGetSystemRegistration(Type type, out PMR_SystemRegistrationInfo info) { info = null; return false; }
+        public static void CreateRegisteredCommands(PMR_BaseSystem host) { }
+    }
+    public static class PMR_SceneRuntime
+    {
+        public static StubSceneFramework FindSceneFramework(UnityEngine.StubScene scene) => null;
+    }
+    public class StubSceneFramework { public string FrameworkKey; }
+    public static class PMR_FrameworkEventCenter
+    {
+        public static StubEvent RegisterSystem = new StubEvent();
+        public static StubEvent UnregisterSystem = new StubEvent();
+    }
+    public class StubEvent { public void Invoke(PMR_BaseSystem host) { } }
     [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
     public class RegisterCommandAttribute : Attribute
     {
@@ -44,7 +76,21 @@ namespace PMR
     {
         public static PMR_Framework Instance = new PMR_Framework();
         public bool IsInitialized = true;
-        public StubSystemManager SystemMgr = new StubSystemManager();
+        public PMR_SystemMgr SystemMgr = new PMR_SystemMgr();
+        public StubModelMgr ModelMgr = new StubModelMgr();
+        public void CancelPendingSystemRegistration(PMR_BaseSystem host) { }
+        public static void RegisterSystem(FrameworkType type, PMR_BaseSystem host) { }
+        public static void RegisterSystem(FrameworkType type, string key, PMR_BaseSystem host) { }
     }
-    public class StubSystemManager { public bool IsRegistered(PMR_BaseSystem host) => true; }
+    public class PMR_SystemMgr
+    {
+        public bool IsRegistered(PMR_BaseSystem host) => true;
+        public PMR_SystemRegistrationInfo GetRegistration(PMR_BaseSystem host) => new PMR_SystemRegistrationInfo();
+        public void UnRegisterSystem(PMR_BaseSystem host) => ((PMR_System.IPMR_SystemLifecycle)host).DisposeSystem();
+        public T GetSystem<T>(PMR_RegistrationScope scope, string scene) where T : class, PMR_System.ISystem => null;
+    }
+    public class StubModelMgr
+    {
+        public T GetModel<T>(PMR_RegistrationScope scope, string scene) where T : class => null;
+    }
 }

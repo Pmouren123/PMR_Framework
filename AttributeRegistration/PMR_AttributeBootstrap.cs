@@ -8,7 +8,7 @@ namespace PMR
 {
     /// <summary>
     /// Applies [RegisterModel] / [RegisterSystem] / [RegisterCommand] into PMR_RuntimeRegistry before MainFrameWork.Awake.
-    /// Isolated from Base/Core/Interfaces/Utilities so those folders stay reflection-free.
+    /// Keeps attribute discovery separate from runtime registry management.
     /// </summary>
     internal static class PMR_AttributeBootstrap
     {

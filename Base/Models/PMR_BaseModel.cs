@@ -1,3 +1,5 @@
+using System;
+using PMR;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -9,13 +11,16 @@ namespace PMR_Model
 
         private readonly Dictionary<string, object> dataStore = new Dictionary<string, object>();
         private bool isInitializing;
+        private bool isDisposing;
+        private bool disposeRequested;
+        private bool needsDisposal;
 
         public bool IsInitialized { get; private set; }
         internal bool IsInitializing => isInitializing;
 
         void IPMR_ModelLifecycle.InitModel()
         {
-            if (IsInitialized) return;
+            if (IsInitialized || isDisposing) return;
 
             if (isInitializing)
             {
@@ -26,21 +31,38 @@ namespace PMR_Model
                 return;
             }
 
-            isInitializing = true;
-            initializingStack.Add(this);
             try
             {
-                OnInitModel();
-                IsInitialized = true;
+                isInitializing = true;
+                initializingStack.Add(this);
+                try
+                {
+                    needsDisposal = true;
+                    OnInitModel();
+                    IsInitialized = true;
+                }
+                finally
+                {
+                    isInitializing = false;
+                    int last = initializingStack.Count - 1;
+                    if (last >= 0 && ReferenceEquals(initializingStack[last], this))
+                        initializingStack.RemoveAt(last);
+                    else
+                        initializingStack.Remove(this);
+                }
             }
-            finally
+            catch (Exception error)
             {
-                isInitializing = false;
-                int last = initializingStack.Count - 1;
-                if (last >= 0 && ReferenceEquals(initializingStack[last], this))
-                    initializingStack.RemoveAt(last);
-                else
-                    initializingStack.Remove(this);
+                disposeRequested = false;
+                var errors = new PMR_LifecycleErrors();
+                errors.Capture(() => ((IPMR_ModelLifecycle)this).DisposeModel(), GetType().FullName + " initialization rollback");
+                errors.Rethrow(error, GetType().FullName + " initialization and rollback failed");
+                throw;
+            }
+            if (disposeRequested)
+            {
+                disposeRequested = false;
+                ((IPMR_ModelLifecycle)this).DisposeModel();
             }
         }
 
@@ -62,14 +84,31 @@ namespace PMR_Model
 
         void IPMR_ModelLifecycle.DisposeModel()
         {
-            if (!IsInitialized) return;
-
-            OnDisposeModel();
-            dataStore.Clear();
+            if (isInitializing)
+            {
+                disposeRequested = true;
+                return;
+            }
+            if (isDisposing) return;
+            isDisposing = true;
+            bool shouldDispose = needsDisposal;
+            needsDisposal = false;
             IsInitialized = false;
+            try
+            {
+                if (shouldDispose) OnDisposeModel();
+            }
+            finally
+            {
+                dataStore.Clear();
+                isDisposing = false;
+            }
         }
 
+        /// <summary>由框架同步初始化；失败时会调用 OnDisposeModel 释放本次已申请的资源。</summary>
         protected virtual void OnInitModel() { }
+        /// <summary>释放 Model 资源，包括部分初始化失败时的资源。</summary>
+        /// <remarks>实现应允许字段尚未赋值；无论钩子是否抛异常，框架都会清空 Data，释放不自动重试。</remarks>
         protected virtual void OnDisposeModel() { }
 
         public int DataCount => dataStore.Count;

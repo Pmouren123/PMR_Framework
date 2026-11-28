@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using UnityEngine;
 
 namespace PMR
@@ -14,10 +13,11 @@ namespace PMR
 
         public new static MainFrameWork Instance => Current;
 
-        /// <summary>Raised after the synchronous framework managers have been created.</summary>
+        /// <summary>所有同步初始化成功后触发；启动失败时不触发。</summary>
         public event Action<MainFrameWork> Ready;
 
-        public bool IsReady { get; private set; }
+        private bool ready;
+        public bool IsReady => ready && IsInitialized;
 
         protected override void Awake()
         {
@@ -38,17 +38,11 @@ namespace PMR
             }
         }
 
-        private IEnumerator Start()
+        private void Start()
         {
-            while (this != null && !IsInitialized)
-                yield return null;
-
-            if (this == null || Current != this)
-                yield break;
-
-            IsReady = true;
+            if (Current != this || !IsInitialized) return;
+            ready = true;
             Ready?.Invoke(this);
-       
         }
 
         protected override void OnDestroy()
@@ -56,7 +50,7 @@ namespace PMR
             if (Current == this)
             {
                 Current = null;
-                IsReady = false;
+                ready = false;
             }
 
             base.OnDestroy();

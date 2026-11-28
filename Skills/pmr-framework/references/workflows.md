@@ -21,13 +21,15 @@ public sealed class PlayerProgressModel : PMR_BaseModel
 
 If the Model has `[RegisterModel(FrameworkType.Main)]` or `[RegisterModel(FrameworkType.Scene, key)]`, query it with `GetModel`/`TryGetModel`; the owner creates it during startup or scene enter. `CreateModel` is only for types without that attribute. Create untagged Global instances through `MainFrameWork.CreateModel<PlayerProgressModel>()`. Create untagged Scene state through the owning `ScenesFramework.CreateModel<T>()`; never use direct construction as a managed instance. Destroy explicitly through the same owner when its lifetime should end early, otherwise Scene exit or MainFrameWork shutdown performs cleanup. Prefer public serializable fields or confirm the chosen backend's property support. Keep Unity scene objects and transient subscriptions outside the Model.
 
-Tagged Models must have a public parameterless constructor (the compiler-generated constructor is sufficient for a normal class). The Framework registers, initializes, owns, and later disposes the instance. `OnInitModel` may query other Models; if that lookup re-enters a Model already initializing, the manager returns the in-progress instance and logs a circular-initialization warning. For untagged Models, create both first, then wire cross-references after `CreateModel` returns.
+Tagged Models must have a public parameterless constructor (the compiler-generated constructor is sufficient for a normal class). The Framework registers, initializes, owns, and later disposes the instance. `OnInitModel` may query other Models; pure lookup may return a Model still initializing; recursive explicit initialization returns false and logs a circular-initialization warning. For untagged Models, create both first, then wire cross-references after `CreateModel` returns.
 
 For persistence convenience, wrap the Model with `new ModelStorageSkill(model)`. The skill implements `IModelSkill` and exposes `Save`/`Load` methods without changing the Model inheritance chain. The Storage System remains responsible for providers and serialization; use an explicit copy/migration step in the Model or storage workflow when the schema needs one.
 
 Before changing persistence, inspect `PMR_StorageSystem.LoadModel` and the selected provider. Base-class fields, polymorphism, dictionaries, Unity objects, and schema evolution need explicit verification.
 
 ## Add a System
+
+From UI or other consumers, prefer `MainFrameWork.Call<CombatSystem>(system => system.BusinessMethod())` or the owning `ScenesFramework.Call`. For a return value, use `Query((CombatSystem system) => system.Value)`. Use Try variants when the target can legitimately be absent. Within a System, use protected `GetLocalModel<T>()` and `GetLocalSystem<T>()` for dependencies in its own owner; keep explicit facade calls when deliberately addressing a different owner. Lookup only queries, and business dispatch requires synchronous initialization; use the owner's `InitializeSystem<T>()` / `InitializeModel<T>()` for explicitly deferred instances. Direct invocation is synchronous and has no automatic Undo; compose hosted Commands inside the business method when reversal is required.
 
 ```csharp
 using PMR;
@@ -39,7 +41,7 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 
     protected override void OnInitSystem()
     {
-        model = MainFrameWork.GetModel<PlayerProgressModel>();
+        model = GetLocalModel<PlayerProgressModel>();
         CombatEvents.Changed.Register(OnChanged);
     }
 
@@ -63,88 +65,39 @@ Choose ownership deliberately:
 - Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` from a Bootstrap component before the first MainFrameWork `Awake`. Pre-place and configure it instead when it needs serialized references or non-default values.
 - Optional module System: keep its `BeforeSceneLoad` registration beside the module runtime source. Module JSON is editor package metadata and does not gate initialization.
 
-Always unregister static/non-Unity subscriptions in `OnDisposeSystem`.
+Always unregister static/non-Unity subscriptions in `OnDisposeSystem`. This hook also runs if initialization fails partway through, so guard resources that may not have been assigned. Keep cleanup safe after partial acquisition; framework cleanup continues other objects and reports failures after completion. See [failure handling](architecture.md#lifecycle-failure-handling).
+
+System business code uses PMR hooks and tick interfaces, without Unity `Awake`, `Start`, `OnEnable`, `OnDisable`, `Update`, or `OnDestroy` methods. The sealed `PMR_SystemLifecycleBridge` owns Unity notifications, while the framework-owned `PMR_RuntimeScheduler` dispatches lifecycle work. Do not call `InitSystem`/`DisposeSystem`: those methods belong to an internal interface. Move existing Unity initialization/disposal work into PMR hooks and remove `base.Awake()`/`base.OnDestroy()` when migrating. Disabling a component does not dispose its PMR state. Use framework `CreateSystem` or explicit registration for runtime component additions.
 
 ## Add a Command
 
-For an ordinary `BaseCommand` / `PMR_BaseCommand` with user-implemented `Undo()`, add `[RegisterCommandUndo]` to the class to opt into CLI/editor history without an explicit receipt call. Save each execution's reversal parameters in Command fields. The history captures a shallow snapshot, so copy mutable referenced data explicitly when needed; direct System calls do not enter session history. See [automatic Undo](cli.md#automatic-undo-for-ordinary-commands).
+All Commands use the same per-execution reversal contract; see [unified Undo](cli.md#unified-undo). Use one same-named `.cs` file per Command in the owning feature's `Commands/` folder. Preserve namespaces, attributes and Unity GUIDs when moving existing scripts.
 
-For a Command exposed to PMR CLI, use `[RegisterCLICommand(typeof(HostSystem), "name", "hint")]` instead of a separate RegisterCommand annotation. It registers the same System-owned instance and its console metadata. Framework-owned core/session lifecycle, custom arguments and unavailable-host behavior are documented in [PMR CLI](cli.md).
+The C# creation window, batch writer and AI creation API share `Editor/CreateMultipleMonoScripts/MonoScriptTemplate.cs`. Keep its parameterless/generic and typed sync/async Command hooks aligned with this contract; do not emit Undo stubs. Use `Tests~/CommandUndo/VerifyTemplates.ps1` to compile generated variants after changing the template.
 
-For a parameterized CLI operation, prefer `CliCommand<TSystem, TParameter>` with bool-returning `OnExecute` and per-execution `RegisterUndo(host => ...)` receipts, or `AsyncCliCommand<TSystem, TParameter>` with `Task<bool> OnExecuteAsync`. These bases own result and async plumbing; keep business permissions and reversal receipts in the business layer. The original bases below remain available for other Command contracts.
+Tag an ordinary Command with `[RegisterCommand(typeof(HostSystem))]`, or use `[RegisterCLICommand(typeof(HostSystem), "name", "hint")]` to include CLI exposure. Keep its public parameterless constructor; each matching host constructs its own reusable instance. Multiple host types are supported. Runtime lookup/execution never creates a missing Command; use `RegisterCommand<T>()` explicitly for untagged on-demand Commands.
 
-Prefer a standalone `<CommandType>.cs` in the owning feature's `Commands/` directory, with one Command class per file. Do not normally append Commands to a System file, nest them inside a System, or group concrete Commands in an aggregate source file. Command base classes should also have their own named files. Splitting files should preserve full type identity, attributes, host registration, parameter fields, Execute/Undo behavior, and conditional compilation guards; retain existing System script GUIDs and move existing standalone scripts with their `.meta` files.
-
-Use the System/Command split for business code: keep entry points and orchestration on the host System, keep one operation per Command, and keep persistent state on a Model. Do not move workflow logic into Models or unrelated MonoBehaviours.
-
-Tag a `BaseCommand` subclass with `[RegisterCommand(typeof(HostSystem))]`. To bind the same Command type to multiple Systems, pass multiple types: `[RegisterCommand(typeof(CombatSystem), typeof(ReplaySystem))]`. Keep a public parameterless constructor. Each matching host System `new`s its own Command instance when that System instance is generated:
+Keep orchestration on Systems and persistent state on Models. In a Command, implement Execute and capture a successful mutation's exact target and delta with `RegisterUndo(() => ...)`:
 
 ```csharp
-using PMR;
-using PMR_Command;
-using PMR_Model;
-
 [RegisterCommand(typeof(CombatSystem))]
-public sealed class AddCoinsCommand : BaseCommand<int>
+public sealed class AddCoinsCommand : PMR_Command.BaseCommand<int>
 {
-    private PlayerProgressModel executedModel;
-    private int lastAmount;
-
-    public override void Execute(int parameter)
+    public override void Execute(int amount)
     {
-        PlayerProgressModel player = MainFrameWork.GetModel<PlayerProgressModel>();
-        if (player == null)
-            return;
-        executedModel = player;
-        lastAmount = parameter;
-        player.Coins += parameter;
-    }
-
-    public override void Undo()
-    {
-        if (executedModel == null)
-            return;
-        executedModel.Coins -= lastAmount;
-        executedModel = null;
+        var player = PMR.MainFrameWork.GetModel<PlayerProgressModel>();
+        if (player == null) throw new System.InvalidOperationException("Player model unavailable.");
+        player.Coins += amount;
+        RegisterUndo(() => { player.Coins -= amount; return true; });
     }
 }
 ```
 
-The Command owns its undo state, including the affected Model. Direct calls to this example reverse only the latest successful execution and clear that state after Undo. Add `[RegisterCommandUndo]` for bounded CLI/editor history using per-execution shallow snapshots, or provide exact receipts through `ICliUndoSource` / the CLI bases when deeper capture or custom reversal policy is needed. The System itself has no Undo stack.
+Capture locals instead of mutable Command fields. Return false from the reversal if current business conditions reject it, without partially modifying state. Throw or implement `PMR_Command.ICommandStatus` to report execution rejection; normal void return means invoked. Only queries declare `IsReadOnly => true`. A mutation without a receipt creates a latest-operation barrier.
 
-Design and implement Execute/Undo together for reversible operations. Capture only successful execution receipts: affected targets, actual deltas, or the old state needed for reversal. Undo must reverse this Command's own effects without overwriting later unrelated changes; failed execution must not create a receipt and repeated Undo must not repeat a refund or restoration. State whether Undo reverses the latest success or pops a history. For asynchronous work, define cancellation or compensation when Undo is requested before completion, and reject stale receipts after target destruction, session restart, or scene exit. Genuinely irreversible effects must have an explicit reason, reversal limits, and any available recovery path in CommandInstruction and Undo feedback; do not substitute a silent stub or manual-opposite-operation hint for an implementable Undo. Verify success→Undo, failed execution→Undo, repeated Undo, and applicable history or asynchronous boundaries.
+Use `ExecuteCommand<AddCoinsCommand, int>(10)` and `UndoCommand()` on the host. System history, CLI and editor share `CommandExecutor` / `CommandHistory`, each retaining five successful mutations in its originating channel. Typed Undo only accepts a matching latest operation. Do not call raw Command.Execute or construct unmanaged Commands to bypass these boundaries. For custom channels, invoke CommandExecutor and record/dispose its result explicitly.
 
-Execute it from the host System:
-
-```csharp
-public void GrantCoins()
-{
-    ExecuteCommand<AddCoinsCommand, int>(10);
-}
-```
-
-`OnInitSystem` and later can call `GetCommand`/`ExecuteCommand`. System disposal unregisters remaining Commands.
-
-For an intentionally untagged Command, use `RegisterCommand<T>()` as the lazy registration path. It reuses the existing instance and only constructs and registers one when missing:
-
-```csharp
-private AddCoinsCommand GetOrCreateAddCoinsCommand()
-{
-    return RegisterCommand<AddCoinsCommand>();
-}
-
-public void GrantCoins()
-{
-    GetOrCreateAddCoinsCommand()?.Execute(10);
-}
-
-public void UndoGrantCoins()
-{
-    GetOrCreateAddCoinsCommand()?.Undo();
-}
-```
-
-Do not execute a raw `new AddCoinsCommand()` when the Command should belong to the System. An unmanaged instance has no `Owner`, is absent from `Commands`/`GetCommand`, does not receive registration callbacks, and is not cleaned up with the System. `RegisterCommand<T>()` requires a concrete `BaseCommand` with a public parameterless constructor. Tagged Commands are still created automatically by the registry and normally should not be registered again.
+Typed host helpers `CliCommand<TSystem, TParameter>` and `AsyncCliCommand<TSystem, TParameter>` use this same reversal contract. Implement bool-returning `OnExecute` or Task<bool>-returning `OnExecuteAsync`, then `RegisterUndo(host => ...)`. Await the System's `ExecuteCommandAsync` for asynchronous operations. Completion must cover post-await business work; business code owns cancellation/compensation. Verify repeated execution/Undo, failure/Undo, retry, cross-channel isolation and host invalidation.
 
 While playing, `PMR_Framework/Debug/System Panel` uses `PMR_SearchTreeEditorWindow`: select one runtime System in the left tree to read and draw only that System's registered Commands on the right. Building or refreshing the tree enumerates Systems without accessing their Commands; no System selection (including a selected category) means no Command loading. Keep Global/Scene groups, search, refresh, All/Global/Scene scope filtering, and the draggable divider. The selected System exposes Script/Object; each Command exposes Script/Execute. Execute goes through `CLIEditorCore.Shared`; the panel has one global latest-operation Undo control (maximum five), shared with Editor CLI and MCP. There is no per-command history skipping.
 
@@ -154,7 +107,7 @@ For generic Commands, the panel supports parameter inputs for `string`, `bool`, 
 
 Use independent `[SystemAlias("Name")]` / `[SystemTag("Folder")]`, `[ModelAlias("Name")]` / `[ModelTag("Folder")]`, and `[CommandAlias("Name")]` / `[CommandTag("Folder")]` on the corresponding class. Keep `RegisterSystem`, `RegisterModel`, and `RegisterCommand` for ownership and construction. Alias names the panel item/file-style node; Tag defines its outer-to-inner folder path, e.g. `[CommandTag("GM", "Resources")]` plus `[CommandAlias("Adjust wood")]` displays `GM / Resources / Adjust wood`. No disk files are renamed.
 
-Editor consumers share cached `Editor/PMR_RegistrationMetadata.cs`. Alias and path independently use the nearest nonblank declaration; paths preserve order and repeated levels, skipping blank entries. No Alias falls back to type name; no Tag places the item directly under its framework owner. System and Model searches and editor CLI queries include panel aliases/paths. Exact debug alias lookup still reports ambiguity for multiple matches. Keep stable runtime ids as tree keys.
+Editor consumers share cached `Editor/Diagnostics/PMR_RegistrationMetadata.cs`. Alias and path independently use the nearest nonblank declaration; paths preserve order and repeated levels, skipping blank entries. No Alias falls back to type name; no Tag places the item directly under its framework owner. System and Model searches and editor CLI queries include panel aliases/paths. Exact debug alias lookup still reports ambiguity for multiple matches. Keep stable runtime ids as tree keys.
 
 `[CommandInstruction("instructions")]` supplies operational help; the two-string title remains a panel-name fallback. CLI `Aliases` retains only alternate invocation names, and `RegisterCLICommand.Tag` retains its own help category. Panel `CommandAlias` and `CommandTag` do not alter CLI invocation or help routing.
 
@@ -168,7 +121,7 @@ When a chat Command targets a player, resolve the optional name through the live
 
 Mark writable instance fields with `[PMR.CommandParameter]` or `[PMR.CommandParameter("Target")]` to expose them in the System Panel, including private fields declared by base Commands. Supported field types match generic parameter inputs; `GameObject`, Component, and asset references use an ObjectField that accepts scene objects. Edits write directly to the hosted Command instance and parameterless `Execute()` can read those fields. Generic Commands still require their typed parameter. Readonly or unsupported marked fields disable Execute with a diagnostic. This is editor parameter binding, not Unity scene/asset persistence: values last only for the Command instance's lifetime and are lost when it is recreated or the domain reloads.
 
-Command buttons defer invocation until after GUI drawing and recheck that the host and Command are still registered. Verify these boundaries in [the System panel](../../../Editor/PMR_SystemRegister.cs) and [the shared tree window](../../../Editor/Toolkit/PMR_SearchTreeEditorWindow.cs).
+Command buttons defer invocation until after GUI drawing and recheck that the host and Command are still registered. Verify these boundaries in [the System panel](../../../Editor/Diagnostics/PMR_SystemRegister.cs) and [the shared tree window](../../../Editor/Toolkit/PMR_SearchTreeEditorWindow.cs).
 
 The selected System's summary shows its attached GameObject as a read-only object field and its full hierarchy path. The toolbar's Object button selects and pings that same GameObject; this display does not reassign or move the System component.
 
