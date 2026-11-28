@@ -70,4 +70,4 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
 # Keep installed PMR modules visible to the project's Git repository.
-/Modules/
+
