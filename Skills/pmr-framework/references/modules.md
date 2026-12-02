@@ -14,7 +14,7 @@ Read the matching source before changing a module. This map is for routing, not 
 
 ## Optional Modules
 
-Installed modules own their implementation guidance. Load the matching Skill instead of expanding module details here:
+The following paths describe known optional modules, not a list of modules installed in every project. Verify each path before reading it. If missing, use `pmr-package-ai` to query the official registry and resolve the module choice before a replacement implementation; follow [game development workflow](game-development-workflow.md) for new games. Installed modules own their implementation guidance:
 
 | Module | Skill |
 | --- | --- |

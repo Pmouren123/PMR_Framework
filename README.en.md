@@ -17,6 +17,7 @@ PMR Framework manages Systems, Models, Commands, Events, and scene lifecycles. T
 | Task | Start here |
 | --- | --- |
 | Set up the framework | [Getting started](#getting-started) |
+| Plan a game, select modules and deliver it | [Game development workflow (Chinese)](Skills/pmr-framework/references/game-development-workflow.md) |
 | Choose ownership and initialization/disposal boundaries | [Core objects and lifecycle](#lifecycle) |
 | Choose a Command base and understand registration/Undo | [Commands](#commands) |
 | Add multi-step history to ordinary Commands | [Unified Command Undo](#command-undo) |

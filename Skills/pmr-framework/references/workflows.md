@@ -2,6 +2,8 @@
 
 For Unity module folders, scripts/assets, multiple Systems, scene placement, Inspector wiring, state ownership, cross-module flows, naming and class layout, follow [PMR Unity 项目结构与代码规范](code-structure.md). Use the workflows below for concrete framework APIs.
 
+For a new game, a one-sentence brief or a substantial new feature, start with [game development workflow](game-development-workflow.md). It establishes the plan, official-module discovery and user decisions before these implementation recipes, and requires cleanup of task-only generators and verification menus before delivery.
+
 ## Add a Model
 
 Use a serializable pure C# class when the state needs PMR lifecycle management:

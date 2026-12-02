@@ -7,6 +7,8 @@ description: Discover and download official PMR packages, install, import, updat
 
 When Unity MCP is installed, prefer the `pmr_package` tool (default `core` and `full` profiles). It delegates to the framework-owned `PMR_ModulePackageAI.Execute(string requestJson)` API. Both return package-ai JSON with `ok`/`code`/`message`, not the usual MCP `success`/`data` envelope. Do not scrape the package manager window, edit the derived module catalog, or delete module directories directly.
 
+Use read-only discovery during new-game or substantial-feature planning even when the user has not named a package. Check both local installation state and relevant official packages before recommending a replacement implementation. Missing local module files mean "not installed", not "not offered". Present the applicable official module and any concrete reason for a fallback as part of the project/module choice in [game development workflow](../pmr-framework/references/game-development-workflow.md); this does not authorize an unrequested installation or overwrite.
+
 ## Workflow
 
 1. Confirm Unity is ready and scripts are compiled, then call `status`.

@@ -10,6 +10,7 @@ Work from the implementation in `pmr_-framework/`; treat `README.md` as orientat
 ## Start Here
 
 1. Locate the Unity project root, then identify the framework root by finding `pmr_-framework/PMRFramework.asmdef`. All paths in this skill are relative to the Unity `Assets` directory.
+   For a new game, a one-sentence game brief, or a substantial new feature, read [game development workflow](references/game-development-workflow.md) first. It owns planning, official-module selection, user decision points and cleanup of temporary implementation tools. Complete the applicable planning/interaction steps before creating business scripts, scenes or UI assets; a progress announcement is not a user decision.
 2. Read [references/architecture.md](references/architecture.md) before changing core lifecycle, registration, or configuration behavior.
 3. Read [references/workflows.md](references/workflows.md) when adding or modifying a Model, System, Command, event center, cross-module flow, or assembly definition.
 4. For an installed optional module, load the module-owned Skill selected by the Skill Bus. Read [references/modules.md](references/modules.md) only for core/module integration boundaries.
@@ -72,4 +73,5 @@ The System Panel loads registered Commands only for the selected runtime System,
 - For UI changes, verify panel registration, open/close, pooling, and scene transitions.
 - For networking changes, verify host and client paths separately; do not infer symmetry from one side.
 - Update this skill when a framework change invalidates its lifecycle rules, source map, or recommended workflow.
+- Before delivery, follow the temporary-tool cleanup and post-cleanup verification in [game development workflow](references/game-development-workflow.md). Successful generation or verification alone does not make its helper code a permanent deliverable.
 

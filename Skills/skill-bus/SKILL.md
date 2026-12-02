@@ -12,9 +12,10 @@ This Skill is a router, not a framework manual. Keep routing cheap and load doma
 1. Locate the framework root by finding `PMRFramework.asmdef` (normally `Assets/pmr_-framework/`). Read its `AGENTS.md`; this entry also applies to PMR business code outside that directory.
 2. Read [references/catalog.md](references/catalog.md).
 3. Match the request against catalog triggers and exclusions.
+   A new game, a one-sentence game brief, or a substantial new feature routes first to `pmr-framework` and its `references/game-development-workflow.md`. Plan and resolve the user's material choices before bulk implementation. This route includes read-only official-package discovery through `pmr-package-ai`; do not restrict planning to modules already on disk.
 4. Verify the selected entry exists, then load the smallest set of matching `SKILL.md` files. One domain Skill is the normal case.
-   Module-owned Skills live below `Modules/<module>/Skills`; use the catalog entry path exactly. If it is missing, report the unavailable module/Skill instead of assuming its API exists or installing it automatically.
-5. If no catalog Skill matches, inspect installed `Modules/*/Skills/*/SKILL.md` names and frontmatter descriptions for a matching module-owned Skill; load only the match. Otherwise inspect source directly. For explicitly requested package discovery/installation, use `pmr-package-ai`.
+   Module-owned Skills live below `Modules/<module>/Skills`; use the catalog entry path exactly. A missing entry does not prove the capability is unavailable: route relevant capability discovery to `pmr-package-ai` and inspect the official registry. Do not invent its API, install it without scope authorization, or silently implement a replacement.
+5. If no catalog Skill matches, inspect installed `Modules/*/Skills/*/SKILL.md` names and frontmatter descriptions for a matching module-owned Skill; load only the match. For new capability planning or a potentially missing official module, use `pmr-package-ai` even when the user has not named a package. Otherwise inspect source directly.
 6. Add `skill-accumulator` only when the user asks to create/manage Skills, or the completed work establishes durable knowledge that makes an existing Skill materially inaccurate or incomplete.
 
 Explicit user requests take precedence over automatic routing. If the user names a Skill, load it even if another route appears more specific.

@@ -17,6 +17,7 @@ PMR Framework 管理 System、Model、Command、Event 和场景生命周期。�
 | 你要做什么 | 从这里开始 |
 | --- | --- |
 | 第一次接入框架 | [快速开始](#getting-started) |
+| 从游戏需求开始规划、选模块、开发与交付 | [游戏项目开发流程](Skills/pmr-framework/references/game-development-workflow.md) |
 | 确定对象归属、初始化和销毁时机 | [核心对象与生命周期](#lifecycle) |
 | 选择 Command 基类、注册和撤销操作 | [Command](#commands) |
 | 为普通 Command 接入多步撤销 | [统一撤销](#command-undo) |
