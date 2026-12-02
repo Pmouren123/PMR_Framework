@@ -9,7 +9,7 @@
   "properties": {
     "protocol": {
       "const": "com.pmr.framework.package-ai",
-      "description": "Protocol 1.3.0 adds import source bundle."
+      "description": "Protocol 1.4.0 adds download for official packages (alias of install)."
     },
     "action": {
       "enum": [
@@ -17,6 +17,7 @@
         "list",
         "get",
         "sync",
+        "download",
         "install",
         "import",
         "check_updates",
@@ -79,6 +80,7 @@
           "action": {
             "enum": [
               "get",
+              "download",
               "install",
               "update",
               "uninstall"

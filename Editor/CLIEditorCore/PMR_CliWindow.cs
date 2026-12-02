@@ -20,6 +20,9 @@ namespace PMR.Editor
         [SerializeField] private bool showInfo = true, showWarning = true, showError = true;
         private CliLogEntry selectedLog;
         private Vector2 detailScroll;
+        [SerializeField] private bool showPathMappings;
+        private EditorCommandPathMappingGUI pathMappingGUI;
+        [SerializeField] private int pathMappingSelection;
 
         [MenuItem("PMR_Framework/Debug/PMR CLI")]
         public static void Open() => GetWindow<PMR_CliWindow>("PMR CLI").Show();
@@ -27,6 +30,7 @@ namespace PMR.Editor
         private void OnEnable()
         {
             core = CLIEditorCore.Shared;
+            pathMappingGUI = new EditorCommandPathMappingGUI();
             core.Refresh();
             minSize = new Vector2(560f, 320f);
             EditorApplication.playModeStateChanged += PlayModeChanged;
@@ -38,6 +42,8 @@ namespace PMR.Editor
             EditorApplication.playModeStateChanged -= PlayModeChanged;
             if (observedSession != null) observedSession.Changed -= OnOutputChanged;
             observedSession = null;
+            pathMappingGUI?.Dispose();
+            pathMappingGUI = null;
             core = null;
         }
 
@@ -94,11 +100,13 @@ namespace PMR.Editor
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("命令查询", GUILayout.Width(76))) PMR_CliCommandWindow.Open();
                 var session = core?.Session;
-                GUILayout.Label(session == null ? "离线 · 请进入 Play" : session.Busy ? "执行中" :
-                    session.AuthorityEnabled ? "Play · 调试权限已开启" : "Play · 输入 /gm -1 开启调试", EditorStyles.miniLabel);
+                GUILayout.Label(session == null ? "Editor 核未就绪" : session.Busy ? "执行中" : !core.RuntimeReady ? "EditorCommand 可直接执行" :
+                    session.AuthorityEnabled ? "Play · 调试权限已开启" : "Play · 系统命令需 /gm -1", EditorStyles.miniLabel);
                 using (new EditorGUI.DisabledScope(session == null || session.Busy || session.UndoCount == 0))
                     if (GUILayout.Button("撤销上一条 " + (session?.UndoCount ?? 0) + "/5", GUILayout.Width(120))) session.Undo();
             }
+            showPathMappings = PMR_InspectorGUI.SectionBar(showPathMappings, "EditorCommand 路径映射", PMR_InspectorSectionLevel.Primary);
+            if (showPathMappings) DrawPathMappings();
             DrawConsole();
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -118,6 +126,18 @@ namespace PMR.Editor
             }
             GUILayout.Label("Enter 执行   ·   Tab 补全   ·   ↑↓ 输入历史   ·   /undo 撤回上一条（最多 5 条）", EditorStyles.miniLabel);
             GUILayout.EndArea();
+        }
+
+        private void DrawPathMappings()
+        {
+            var commands = core.GetCatalog().Where(info => EditorCommandPathMappingStore.IsEnabled(info.CommandType)).ToArray();
+            if (commands.Length == 0)
+            {
+                EditorGUILayout.HelpBox("当前没有声明路径映射标签的 EditorCommand。", MessageType.Info);
+                return;
+            }
+            pathMappingSelection = EditorGUILayout.Popup("命令", Mathf.Clamp(pathMappingSelection, 0, commands.Length - 1), commands.Select(info => info.Name).ToArray());
+            pathMappingGUI?.Draw(commands[pathMappingSelection].CommandType);
         }
 
         private bool ShowsLog(CliLogEntry entry) => entry.Level == CliLogLevel.Error ? showError :
@@ -160,14 +180,17 @@ namespace PMR.Editor
                         if (GUILayout.Button(new GUIContent(firstLine, entry.Message), style, GUILayout.Height(20))) selectedLog = entry;
                     }
                 }
-                if (logs.Count == 0) GUILayout.Label("进入 Play 后输入命令。选择输出可查看详情并复制。", EditorStyles.wordWrappedMiniLabel);
+                if (logs.Count == 0) GUILayout.Label("输入 EditorCommand 可直接执行；系统命令需进入 Play。选择输出可查看详情并复制。", EditorStyles.wordWrappedMiniLabel);
                 EditorGUILayout.EndScrollView();
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
-                    detailScroll = EditorGUILayout.BeginScrollView(detailScroll, GUILayout.Height(Mathf.Clamp(position.height * .3f, 80f, 220f)));
                     var detailStyle = new GUIStyle(EditorStyles.wordWrappedLabel) { richText = false };
                     string message = selectedLog?.Message ?? "选择一条信息、警告或错误查看完整内容。";
-                    float height = Mathf.Max(48, detailStyle.CalcHeight(new GUIContent(message), Mathf.Max(200, position.width - 66)));
+                    float height = Mathf.Max(EditorGUIUtility.singleLineHeight,
+                        detailStyle.CalcHeight(new GUIContent(message), Mathf.Max(1f, position.width - 66f)));
+                    // Keep short tips compact; long output scrolls without crowding the item list.
+                    float maxHeight = Mathf.Max(EditorGUIUtility.singleLineHeight + 4f, Mathf.Min(96f, position.height * .18f));
+                    detailScroll = EditorGUILayout.BeginScrollView(detailScroll, GUILayout.Height(Mathf.Min(height + 4f, maxHeight)));
                     EditorGUILayout.SelectableLabel(message, detailStyle, GUILayout.Height(height));
                     EditorGUILayout.EndScrollView();
                 }

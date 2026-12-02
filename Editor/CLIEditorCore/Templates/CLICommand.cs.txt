@@ -1,0 +1,14 @@
+{{NAMESPACE_OPEN}}
+[global::PMR.RegisterCLICommand(typeof(global::{{HOST_TYPE}}), {{COMMAND_NAME}}, {{HINT}})]
+[global::PMR.CommandInstruction({{DESCRIPTION}})]
+public sealed class {{CLASS_NAME}} : global::PMR.CliCommand<global::{{HOST_TYPE}}, string>
+{
+    protected override bool OnExecute(global::{{HOST_TYPE}} system, string parameter)
+    {
+        // TODO: 校验权限及参数，在宿主上执行操作，成功返回 true。
+        // 可撤销操作请捕获本次局部状态，并调用 RegisterUndo(host => { ...; return true; });
+        // 只读命令可覆盖 IsReadOnly => true；没有 Undo 回执的执行不会进入撤销栈。
+        throw new global::System.NotImplementedException();
+    }
+}
+{{NAMESPACE_CLOSE}}

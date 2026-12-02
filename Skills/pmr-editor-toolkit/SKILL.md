@@ -27,8 +27,10 @@ For the batch C# creator's base-class presets and generation rules, see [script 
 - Give every tree node a stable key derived from persistent identity such as an asset GUID or database ID. Display names are not identity.
 - Keep `BuildTree` read-only. Perform asset creation, deletion, Undo, and saving only in explicit command hooks. Folder creation belongs in those command hooks, not in `BuildTree`.
 - The default detail editor works for `UnityEngine.Object`. Override `DrawItemEditor` for plain C# data.
+- Rebuilding tree nodes for the same selected value preserves its cached Inspector and transient operations. Changing or clearing the selected value destroys the old Inspector and triggers its cleanup; do not tie Inspector lifetime to navigation-node object identity.
 - If a derived window overrides `OnEnable`, `OnDisable`, or `OnGUI`, it must call the base implementation.
 - Use the built-in create/delete extension points; leave them disabled when the window is read-only.
+- Consume item ContextClick events before dispatching their menu so Unity's unused-event handler cannot open a background menu over the item menu. Background menus remain opt-in for each consumer.
 - Compile `PMRFrameworkEditor` and check the Unity Console after changing toolkit consumers.
 
 Unity 6000.5 deprecates the untyped IMGUI TreeView API. The toolkit owns the required `TreeView<int>` implementation; consumers should not reach into it or recreate it with obsolete types.

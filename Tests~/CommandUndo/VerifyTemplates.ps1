@@ -9,6 +9,7 @@ $templateProject = @'
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <NuGetAudit>false</NuGetAudit>
+    <DefineConstants>UNITY_EDITOR</DefineConstants>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../CommandUndoChecks.csproj" /></ItemGroup>
 </Project>

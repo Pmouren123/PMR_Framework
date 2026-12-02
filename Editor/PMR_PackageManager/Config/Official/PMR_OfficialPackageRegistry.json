@@ -82,6 +82,33 @@
             "enabled": true
         },
         {
+            "id": "pmr-project-matrix",
+            "moduleId": "PMR.ProjectMatrix",
+            "registryId": "PMR.ProjectMatrix",
+            "packageName": "",
+            "displayName": "Project Matrix",
+            "version": "0.6.0",
+            "scope": "",
+            "summary": "Unity 内的类型化配置表编辑与 Addressables 二进制数据导出。",
+            "description": "",
+            "descriptionParagraphs": [
+                "每张数据表以独立 ScriptableObject 保存，支持类型化列、数组、表引用、注释和文件夹分类，可通过表目录复用与管理多张表。",
+                "编辑器通过“更新游戏数据”导出表和目录索引，运行时统一使用 ProjectMatrixAccessor 从 Addressables 读取二进制数据，不生成专属 C# 代码。",
+                "源表默认位于 Assets/PMRProjectSettings/Matrix；模块依赖 PMR Framework 和 Addressables，使用 Unity 原生序列化，无需 Odin。"
+            ],
+            "documentationUrl": "",
+            "codeType": "PMR.Editor.PMR_ProjectMatrixModule",
+            "codeAssembly": "PMRProjectMatrixEditor",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/unity-project-matrix",
+            "gitUrl": "https://gitee.com/alanfevm/unity-project-matrix.git",
+            "gitPath": "",
+            "dependencies": [],
+            "tags": [],
+            "images": [],
+            "enabled": true
+        },
+        {
             "id": "pmr-room-net",
             "moduleId": "PMR.RoomNet",
             "registryId": "PMR.RoomNet",

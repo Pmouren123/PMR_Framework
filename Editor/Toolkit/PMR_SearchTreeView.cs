@@ -163,7 +163,15 @@ namespace PMR.Editor
 
             if (!alreadySelected)
                 SetSelection(new[] { id }, TreeViewSelectionOptions.FireSelectionChanged);
+            // Otherwise TreeView's unused-event handler opens the background menu over this item's menu.
+            if (Event.current != null && Event.current.type == EventType.ContextClick) Event.current.Use();
             NodeContextClicked?.Invoke(GetNode(id));
+        }
+
+        protected override void ContextClicked()
+        {
+            if (Event.current != null && Event.current.type == EventType.ContextClick) Event.current.Use();
+            NodeContextClicked?.Invoke(null);
         }
 
         protected override void RowGUI(RowGUIArgs args)

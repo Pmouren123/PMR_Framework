@@ -1,0 +1,370 @@
+[
+  {
+    "name": "create_animator_controller",
+    "group": "unity_animation"
+  },
+  {
+    "name": "create_animation_clip",
+    "group": "unity_animation"
+  },
+  {
+    "name": "assign_animator",
+    "group": "unity_animation"
+  },
+  {
+    "name": "create_material",
+    "group": "unity_asset"
+  },
+  {
+    "name": "assign_material",
+    "group": "unity_asset"
+  },
+  {
+    "name": "find_assets",
+    "group": "unity_asset"
+  },
+  {
+    "name": "delete_asset",
+    "group": "unity_asset"
+  },
+  {
+    "name": "rename_asset",
+    "group": "unity_asset"
+  },
+  {
+    "name": "copy_asset",
+    "group": "unity_asset"
+  },
+  {
+    "name": "get_camera_properties",
+    "group": "unity_camera"
+  },
+  {
+    "name": "set_camera_projection",
+    "group": "unity_camera"
+  },
+  {
+    "name": "set_camera_settings",
+    "group": "unity_camera"
+  },
+  {
+    "name": "set_camera_culling_mask",
+    "group": "unity_camera"
+  },
+  {
+    "name": "create_script",
+    "group": "unity_script"
+  },
+  {
+    "name": "edit_script",
+    "group": "unity_script"
+  },
+  {
+    "name": "patch_script",
+    "group": "unity_script"
+  },
+  {
+    "name": "wait_for_compilation",
+    "group": "unity_compilation"
+  },
+  {
+    "name": "request_recompile",
+    "group": "unity_compilation"
+  },
+  {
+    "name": "get_compilation_errors",
+    "group": "unity_compilation"
+  },
+  {
+    "name": "get_reload_recovery_status",
+    "group": "unity_compilation"
+  },
+  {
+    "name": "list_components",
+    "group": "unity_component"
+  },
+  {
+    "name": "get_component_properties",
+    "group": "unity_component"
+  },
+  {
+    "name": "set_component_property",
+    "group": "unity_component"
+  },
+  {
+    "name": "set_component_properties",
+    "group": "unity_component"
+  },
+  {
+    "name": "get_editor_state",
+    "group": "unity_editor"
+  },
+  {
+    "name": "test_connection",
+    "group": null
+  },
+  {
+    "name": "get_selection",
+    "group": "unity_editor"
+  },
+  {
+    "name": "set_selection",
+    "group": "unity_editor"
+  },
+  {
+    "name": "get_prefab_stage",
+    "group": "unity_editor"
+  },
+  {
+    "name": "get_active_tool",
+    "group": "unity_editor"
+  },
+  {
+    "name": "set_active_tool",
+    "group": "unity_editor"
+  },
+  {
+    "name": "get_windows",
+    "group": "unity_editor"
+  },
+  {
+    "name": "get_tags",
+    "group": "unity_editor"
+  },
+  {
+    "name": "add_tag",
+    "group": "unity_editor"
+  },
+  {
+    "name": "remove_tag",
+    "group": "unity_editor"
+  },
+  {
+    "name": "get_layers",
+    "group": "unity_editor"
+  },
+  {
+    "name": "add_layer",
+    "group": "unity_editor"
+  },
+  {
+    "name": "get_build_settings",
+    "group": "unity_editor"
+  },
+  {
+    "name": "editor_use",
+    "group": null
+  },
+  {
+    "name": "read_file",
+    "group": "unity_file"
+  },
+  {
+    "name": "write_file",
+    "group": "unity_file"
+  },
+  {
+    "name": "search_files",
+    "group": "unity_file"
+  },
+  {
+    "name": "list_directory",
+    "group": "unity_file"
+  },
+  {
+    "name": "exists",
+    "group": "unity_file"
+  },
+  {
+    "name": "create_game_object",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "create_primitive",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "delete_game_object",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "duplicate_game_object",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "rename_game_object",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "set_transform",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "set_parent",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "add_component",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "set_tag_and_layer",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "set_active",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "find_game_objects",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "get_game_object_info",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "get_hierarchy",
+    "group": "unity_game_object"
+  },
+  {
+    "name": "execute_menu_item",
+    "group": "unity_editor"
+  },
+  {
+    "name": "validate_menu_item",
+    "group": "unity_editor"
+  },
+  {
+    "name": "install_package",
+    "group": "unity_package"
+  },
+  {
+    "name": "remove_package",
+    "group": "unity_package"
+  },
+  {
+    "name": "list_packages",
+    "group": "unity_package"
+  },
+  {
+    "name": "get_performance_snapshot",
+    "group": "unity_performance"
+  },
+  {
+    "name": "analyze_scene_complexity",
+    "group": "unity_performance"
+  },
+  {
+    "name": "pmr_cli",
+    "group": null
+  },
+  {
+    "name": "pmr_debugger",
+    "group": null
+  },
+  {
+    "name": "pmr_package",
+    "group": null
+  },
+  {
+    "name": "create_prefab",
+    "group": "unity_prefab"
+  },
+  {
+    "name": "instantiate_prefab",
+    "group": "unity_prefab"
+  },
+  {
+    "name": "unpack_prefab",
+    "group": "unity_prefab"
+  },
+  {
+    "name": "save_scene",
+    "group": "unity_scene"
+  },
+  {
+    "name": "open_scene",
+    "group": "unity_scene"
+  },
+  {
+    "name": "create_new_scene",
+    "group": "unity_scene"
+  },
+  {
+    "name": "get_scene_info",
+    "group": "unity_scene"
+  },
+  {
+    "name": "list_scenes",
+    "group": "unity_scene"
+  },
+  {
+    "name": "enter_play_mode",
+    "group": "unity_scene"
+  },
+  {
+    "name": "exit_play_mode",
+    "group": "unity_scene"
+  },
+  {
+    "name": "set_time_scale",
+    "group": "unity_scene"
+  },
+  {
+    "name": "get_time_scale",
+    "group": "unity_scene"
+  },
+  {
+    "name": "capture_game_view",
+    "group": "unity_screenshot"
+  },
+  {
+    "name": "capture_scene_view",
+    "group": "unity_screenshot"
+  },
+  {
+    "name": "capture_multiview",
+    "group": "unity_screenshot"
+  },
+  {
+    "name": "execute_code",
+    "group": null
+  },
+  {
+    "name": "get_execute_code_history",
+    "group": "unity_script"
+  },
+  {
+    "name": "replay_execute_code",
+    "group": "unity_script"
+  },
+  {
+    "name": "clear_execute_code_history",
+    "group": "unity_script"
+  },
+  {
+    "name": "select_object",
+    "group": "unity_editor"
+  },
+  {
+    "name": "focus_on_object",
+    "group": "unity_editor"
+  },
+  {
+    "name": "ping_asset",
+    "group": "unity_editor"
+  },
+  {
+    "name": "log_message",
+    "group": "unity_editor"
+  },
+  {
+    "name": "show_dialog",
+    "group": "unity_editor"
+  },
+  {
+    "name": "get_console_logs",
+    "group": "unity_editor"
+  }
+]

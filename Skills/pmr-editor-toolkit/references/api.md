@@ -103,7 +103,13 @@ Override only the behavior the window owns:
 - `CanDeleteItem`, `ConfirmDeleteItem`, and `DeleteItem` for deletion.
 - `BuildItemContextMenu` for domain-specific commands.
 
+For a context-only workflow, override `ShowCreateButton` and `ShowDeleteButton` to hide toolbar actions, and `ShowDefaultContextItems` to replace the standard Locate/Create/Delete entries. Keep the create/delete hooks for domain validation and execution. Set `EnableBackgroundContextMenu` to opt in to background clicks; `BuildItemContextMenu` then receives `null` for a right-click on the tree background, which must be handled explicitly (for example, use the module's root directory). Background menus are disabled by default so existing consumers can continue to assume a non-null node.
+
 Creation and deletion hooks do not mutate anything by default. A derived asset window should use Unity Undo where supported, resolve exact asset paths, save through `AssetDatabase`, then rely on the base class reload.
+
+## CLI Command Browser Consumer
+
+[`PMR_CliCommandWindow.cs`](../../../Editor/CLIEditorCore/PMR_CliCommandWindow.cs) opts into background context menus and hides default asset actions. Its custom folders contain command shortcuts, persisted by project in local EditorPrefs; deleting a folder preserves source registrations and favorite entries. Keep folder edits outside `BuildTree`. The header and context menus open folder creation or `CliCommandCreateWindow`, which previews editable CLICommand/EditorCommand TextAsset templates and validates script destinations/dependencies before import. A folder-created command retains a pending type shortcut across the resulting domain reload.
 
 ## Package Manager Consumer
 

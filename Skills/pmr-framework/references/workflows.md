@@ -1,5 +1,7 @@
 # PMR Development Workflows
 
+For Unity module folders, scripts/assets, multiple Systems, scene placement, Inspector wiring, state ownership, cross-module flows, naming and class layout, follow [PMR Unity 项目结构与代码规范](code-structure.md). Use the workflows below for concrete framework APIs.
+
 ## Add a Model
 
 Use a serializable pure C# class when the state needs PMR lifecycle management:
@@ -93,9 +95,9 @@ public sealed class AddCoinsCommand : PMR_Command.BaseCommand<int>
 }
 ```
 
-Capture locals instead of mutable Command fields. Return false from the reversal if current business conditions reject it, without partially modifying state. Throw or implement `PMR_Command.ICommandStatus` to report execution rejection; normal void return means invoked. Only queries declare `IsReadOnly => true`. A mutation without a receipt creates a latest-operation barrier.
+Capture locals instead of mutable Command fields. Return false from the reversal if current business conditions reject it, without partially modifying state. Throw or implement `PMR_Command.ICommandStatus` to report execution rejection; normal void return means invoked. Only queries declare `IsReadOnly => true`. A mutation without a receipt does not enter Undo history; it leaves earlier receipts available and does not consume history capacity.
 
-Use `ExecuteCommand<AddCoinsCommand, int>(10)` and `UndoCommand()` on the host. System history, CLI and editor share `CommandExecutor` / `CommandHistory`, each retaining five successful mutations in its originating channel. Typed Undo only accepts a matching latest operation. Do not call raw Command.Execute or construct unmanaged Commands to bypass these boundaries. For custom channels, invoke CommandExecutor and record/dispose its result explicitly.
+Use `ExecuteCommand<AddCoinsCommand, int>(10)` and `UndoCommand()` on the host. System history, CLI and editor share `CommandExecutor` / `CommandHistory`, each retaining five successful mutations with Undo receipts in its originating channel. Typed Undo only accepts a matching latest recorded receipt. Do not call raw Command.Execute or construct unmanaged Commands to bypass these boundaries. For custom channels, invoke CommandExecutor and record/dispose its result explicitly.
 
 Typed host helpers `CliCommand<TSystem, TParameter>` and `AsyncCliCommand<TSystem, TParameter>` use this same reversal contract. Implement bool-returning `OnExecute` or Task<bool>-returning `OnExecuteAsync`, then `RegisterUndo(host => ...)`. Await the System's `ExecuteCommandAsync` for asynchronous operations. Completion must cover post-await business work; business code owns cancellation/compensation. Verify repeated execution/Undo, failure/Undo, retry, cross-channel isolation and host invalidation.
 
@@ -179,15 +181,7 @@ Use events for notifications rather than as the authoritative state store. Name 
 
 ## Add a Panel
 
-For the PMR UI runtime:
-
-1. Derive the prefab controller from `PMR_BasePanel` and ensure it has a `CanvasGroup`.
-2. Give the panel a unique name and set its category.
-3. Register the prefab in a `PMR_Panel` database and assign that database directly to the manager component used by the project.
-4. Open and close through `PMR_UI.Open(name, userData, animate)` / `PMR_UI.Close(name)` so lifecycle callbacks and instance ownership remain consistent.
-5. Treat `OnInit` as once per instantiated object, `OnOpen`/`OnShow` as repeatable, and `OnHide`/`OnClose` as repeatable.
-
-The UIKit panel generator and registration menus are editor-only. Inspect `Modules/pmr_-ui/Runtime/PMR_UISystem.cs` for runtime behavior and do not introduce a second panel manager.
+When PMR UI is installed, follow its [module Skill](../../../Modules/pmr_-ui/Skills/pmr-ui/SKILL.md) and [UI Prefab convention](../../../Modules/pmr_-ui/Skills/pmr-ui/references/ui-prefab.md). They own panel registration, optional Fader/CanvasGroup setup, Panel/Item/Widget lifecycle and decorator placement. Use `PMR_UI` for panel Open/Close; do not introduce a second panel manager. Structured generation/registration uses the adjacent `pmr-ui-ai` Skill.
 
 ## Add Persistence
 
@@ -214,5 +208,5 @@ Before editing a manager or lifecycle base:
 - `Editor/PMRFrameworkEditor.asmdef`: core editor tooling.
 - Module metadata types (`BaseModule`, module JSON protocol/path helpers, package manager, creator, and config modifier) belong in Editor assemblies and must not leak into `PMRFramework`.
 - Tool-specific editor assemblies, such as Excel and UI editor tooling, remain under their tool's `Editor` folder.
-- Consuming runtime code adds `PMRFramework` to its `.asmdef` references. Consuming editor code also references the relevant runtime assembly.
+- Consuming runtime code explicitly references `PMRFramework` and each module assembly it uses (`PMR.Audio`, `PMR.UI`, `PMR.Storage`, `PMR.RoomNet`, `PMR.ProjectMatrix`, or `PMR.SteamNet`). Consuming editor code also references the relevant runtime and Editor assemblies. See [assembly ownership and migration](assemblies.md); autoReferenced does not supply transitive references to custom asmdefs.
 

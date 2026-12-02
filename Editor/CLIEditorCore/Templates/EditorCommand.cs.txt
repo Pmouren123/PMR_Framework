@@ -1,0 +1,17 @@
+#if UNITY_EDITOR
+{{NAMESPACE_OPEN}}
+[global::PMR.Editor.EditorCommandAttribute({{COMMAND_NAME}}, {{HINT}}, {{DESCRIPTION}})]
+{{PATH_MAPPING}}
+public sealed class {{CLASS_NAME}} : global::PMR.Editor.EditorCommand
+{
+    public override void Execute(global::PMR.CliContext context)
+    {
+        // TODO: 从 context.Arguments 读取参数，使用 context.Reply 输出结果。
+        // 只读命令可覆盖 IsReadOnly => true。
+        // 可撤销操作请捕获本次局部状态，并调用 RegisterUndo(() => { ...; return true; });
+        // 没有 Undo 回执的执行不会进入撤销栈。启用路径映射后，参数由 Editor 核自动映射。
+        throw new global::System.NotImplementedException();
+    }
+}
+{{NAMESPACE_CLOSE}}
+#endif

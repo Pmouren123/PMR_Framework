@@ -1,0 +1,27 @@
+VBCSCompilerPreWarmer: pre-warm launched (dotnet PID 60016)
+VBCSCompiler prewarm took 18.76 ms
+.tmp-build is not a valid directory name. Please make sure there are no unallowed characters in the name.
+.tmp-build is not a valid directory name. Please make sure there are no unallowed characters in the name.
+[Licensing::Module] Trying to connect to existing licensing client channel...
+Built from '6000.6/respin/6000.6.0f1-fa21a270ab12' branch; Version is '6000.6.0f1 (f7f8ed4d1e24) revision 16251117'; Using compiler version '194234433'; Build Type 'Release'
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-Pengxinyi" at "2026-12-02T03:19:44.4083631Z"
+OS: 'Windows 11  (10.0.26200) CoreCountrySpecific' Language: 'zh' Physical Memory: 15580 MB
+BatchMode: 1, IsHumanControllingUs: 0, StartBugReporterOnCrash: 0, Is64bit: 1
+System  architecture: x64
+Process architecture: x64
+Date: 2026-12-02T03:19:44Z
+
+COMMAND LINE ARGUMENTS:
+E:\engine\U6\Editor\Unity.exe
+-batchmode
+-nographics
+-quit
+-projectPath
+E:/UnityProject/PMRTest
+-logFile
+E:/UnityProject/PMRTest/Assets/pmr_-framework/.tmp-build/mcp-package-unity.log
+-executeMethod
+PMR.UnityMCP.Editor.Tests.PackageToolSmokeCheck.Run
+Successfully changed project path to: E:/UnityProject/PMRTest
+E:/UnityProject/PMRTest
+[ExitDontLaunchBugReporter] Exiting without the bug reporter. Application will exit with return code 1

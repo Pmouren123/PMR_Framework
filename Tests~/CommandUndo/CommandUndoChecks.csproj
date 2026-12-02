@@ -16,6 +16,19 @@
     <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptTemplate.cs" />
     <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptNameUtility.cs" />
     <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptCreateSpec.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/EditorCommand.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/CliCommandBrowserLayout.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/CliCommandScriptTemplate.cs" />
+    <Content Include="../../Editor/CLIEditorCore/Templates/*.txt" Link="Templates/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../Editor/CLIEditorCore/EditorCommandCatalog.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/EditorEchoCommand.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/EditorCommandPath.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/EditorCommandPathMappingAttribute.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/EditorCommandPathMappingConfig.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/EditorCommandPathMappingStore.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/Commands/*.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/CLIEditorCore.cs" />
+    <Compile Include="../../Editor/CLIEditorCore/PMR_CLIBridge.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 </Project>

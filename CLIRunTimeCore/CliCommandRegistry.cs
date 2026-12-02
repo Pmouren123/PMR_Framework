@@ -49,7 +49,7 @@ namespace PMR
             return bindings;
         }
 
-        internal bool IsAlive(CliCommandInfo info) => info.Command is CliInputCommand ||
+        internal bool IsAlive(CliCommandInfo info) => (info.Command is CliInputCommand && local.Contains(info)) ||
             (available(info.Host) && info.Host.HasCommand(info.Command) &&
              (hosts() ?? Enumerable.Empty<PMR_BaseSystem>()).Any(host => ReferenceEquals(host, info.Host)));
 

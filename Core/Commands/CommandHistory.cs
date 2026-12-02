@@ -5,7 +5,7 @@ namespace PMR_Command
 {
     public enum CommandUndoResult { Succeeded, Empty, Unsupported, Rejected }
 
-    /// <summary>A bounded originating-channel history. Only the latest mutation can be reversed.</summary>
+    /// <summary>A bounded originating-channel history of successful executions with Undo receipts.</summary>
     public sealed class CommandHistory<TContext> : IDisposable
     {
         public const int DefaultLimit = 5;
@@ -33,7 +33,7 @@ namespace PMR_Command
             if (execution == null) throw new ArgumentNullException(nameof(execution));
             if (undoing) throw new CommandBusyException();
             var receipt = execution.TakeUndo();
-            if (!execution.Succeeded || execution.Command.IsReadOnly) { receipt?.Dispose(); return; }
+            if (!execution.Succeeded || execution.Command.IsReadOnly || receipt == null) { receipt?.Dispose(); return; }
             entries.Add(new Entry { Command = execution.Command, Context = context, Undo = receipt });
             if (Count > limit) { entries[0].Undo?.Dispose(); entries.RemoveAt(0); }
         }

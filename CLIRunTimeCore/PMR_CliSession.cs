@@ -19,6 +19,7 @@ namespace PMR
         private readonly CliCommandRegistry registry;
         private readonly ICliCommandInvoker invoker;
         private readonly List<CliCommandInfo> local = new List<CliCommandInfo>();
+        private readonly List<CliCommandInfo> additionalLocalCommands = new List<CliCommandInfo>();
         private readonly List<string> history = new List<string>();
         private readonly List<CliLogEntry> logs = new List<CliLogEntry>();
         public IReadOnlyList<CliLogEntry> Logs => logs;
@@ -41,6 +42,7 @@ namespace PMR
         public event Action<CliLogEntry> Logged;
         public event Action Changed;
         internal event Action<PMR_CliSession> Disposed;
+        internal Func<Type, string, string> ResolveLocalArguments { get; set; }
         public IReadOnlyList<string> History => history;
         public bool IsAuthority => !disposed && authority();
         public bool AuthorityEnabled => authorityEnabled && IsAuthority;
@@ -61,11 +63,29 @@ namespace PMR
             authorityEnabled = false;
             Busy = false;
             Pending = Task.CompletedTask;
+            ResetLocalCommands();
+        }
+
+        /// <summary>Editor adapter supplies its own local commands; runtime channels never receive them.</summary>
+        internal void SetLocalCommands(IEnumerable<CliCommandInfo> commands)
+        {
+            if (disposed) return;
+            var entries = commands?.ToArray() ?? Array.Empty<CliCommandInfo>();
+            if (entries.Any(entry => entry == null || !(entry.Command is CliInputCommand)))
+                throw new ArgumentException("Local CLI entries must contain a CliInputCommand instance.", nameof(commands));
+            additionalLocalCommands.Clear();
+            additionalLocalCommands.AddRange(entries);
+            Reset();
+        }
+
+        private void ResetLocalCommands()
+        {
             local.Clear();
             local.Add(new CliCommandInfo(new CliHelpCommand(), "help", CliHelpCommand.Hint, "分页查看命令和分类", "帮助"));
             local.Add(new CliCommandInfo(new CliUndoCommand(), "undo", "", "撤回上一条命令，最多保存 5 条", "撤销"));
             local.Add(new CliCommandInfo(new CliClearCommand(), "clear", "", "清除当前控制台记录", "清屏"));
             local.Add(new CliCommandInfo(new CliAuthorityCommand(), "gm", "<-1|0>", "-1 开启调试权限；0 关闭"));
+            local.AddRange(additionalLocalCommands);
             Changed?.Invoke();
         }
 
@@ -203,7 +223,8 @@ namespace PMR
                 if (!Allowed(info)) { Complete(result, "AUTHORITY_REQUIRED", "命令权限已失效。"); return; }
                 using var execution = await CommandExecutor.ExecuteAsync(info.Command, () =>
                 {
-                    if (info.Command is CliInputCommand input) input.Execute(new CliContext(this, arguments));
+                    if (info.Command is CliInputCommand input)
+                        input.Execute(new CliContext(this, ResolveLocalArguments?.Invoke(info.CommandType, arguments) ?? arguments));
                     else if (invoke != null) invoke();
                     else invoker.Execute(info, arguments);
                 });
@@ -216,7 +237,7 @@ namespace PMR
                 string code = result.HasBusinessResult ? result.BusinessSucceeded ? "SUCCEEDED" : "COMMAND_REJECTED" : "INVOKED";
                 undoHistory.Record(execution, info);
                 Complete(result, code, code == "COMMAND_REJECTED" ? "命令未成功：" + info.Name + "，请查看业务提示。" : "已调用：" + info.Name,
-                    !(info.Command is CliInputCommand));
+                    !(info.Command is CliInputCommand) || additionalLocalCommands.Contains(info));
             }
             catch (Exception error)
             {
@@ -338,6 +359,7 @@ namespace PMR
                 Complete(activeExecution, "SESSION_DISPOSED", "CLI 会话已释放。", false);
             disposed = true;
             local.Clear();
+            additionalLocalCommands.Clear();
             history.Clear();
             logs.Clear();
             Output = null;
@@ -346,6 +368,7 @@ namespace PMR
             ClearExternalHistory = null;
             RestoreExternalHistory = null;
             Disposed?.Invoke(this);
+            ResolveLocalArguments = null;
             Disposed = null;
         }
     }

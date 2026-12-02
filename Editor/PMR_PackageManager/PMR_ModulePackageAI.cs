@@ -80,7 +80,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageAI
     {
         public const string Protocol = "com.pmr.framework.package-ai";
-        public const string ProtocolVersion = "1.3.0";
+        public const string ProtocolVersion = "1.4.0";
 
         private const string ScopeAll = "all";
         private const string ScopeOfficial = "official";
@@ -89,7 +89,7 @@ namespace PMR.Editor
 
         private static readonly string[] Actions =
         {
-            "status", "list", "get", "sync", "install", "import", "check_updates", "update",
+            "status", "list", "get", "sync", "download", "install", "import", "check_updates", "update",
             "update_framework", "uninstall"
         };
 
@@ -135,8 +135,9 @@ namespace PMR.Editor
                     case "sync":
                         response = Sync(request);
                         break;
+                    case "download":
                     case "install":
-                        response = Install(request);
+                        response = Install(request, action);
                         break;
                     case "import":
                         response = Import(request);
@@ -233,27 +234,27 @@ namespace PMR.Editor
             return response;
         }
 
-        private static PMR_ModulePackageAIResponse Install(PMR_ModulePackageAIRequest request)
+        private static PMR_ModulePackageAIResponse Install(PMR_ModulePackageAIRequest request, string action)
         {
             if (string.IsNullOrWhiteSpace(request.id))
-                return Error("install", "id_required", "An exact official package id is required.");
+                return Error(action, "id_required", "An exact official package id is required. Use list with scope:official first.");
 
             List<PMR_ModulePackageInfo> matches = FindExact(
                 PMR_ModulePackageRegistry.LoadOfficialRegistrations(), request.id);
             if (matches.Count == 0)
-                return Error("install", "package_not_found", "No official package matches the exact id.");
+                return Error(action, "package_not_found", "No official package matches the exact id. Use list with scope:official first.");
             if (matches.Count > 1)
-                return Ambiguous("install", matches, ScopeOfficial);
+                return Ambiguous(action, matches, ScopeOfficial);
 
             PMR_ModulePackageInfo package = matches[0];
             string gitUrl = GetGitUrl(package);
             if (string.IsNullOrWhiteSpace(gitUrl))
-                return Error("install", "git_url_missing", "The official registration has no Git source.");
+                return Error(action, "git_url_missing", "The official registration has no Git source.");
 
             List<PMR_ModulePackageInfo> local = PMR_ModulePackageReader.ReadLocalPackages();
             if (FindByIdentity(local, package) != null)
             {
-                var existing = Success("install", "Package is already installed.");
+                var existing = Success(action, "Package is already installed. Use update to check and replace an existing package.");
                 existing.code = "already_installed";
                 existing.packages.Add(ToItem(new PackageRecord(package, ScopeOfficial, true)));
                 return existing;
@@ -261,13 +262,13 @@ namespace PMR.Editor
 
             if (!request.confirm)
             {
-                PMR_ModulePackageAIResponse preview = Confirmation("install",
-                    "Install the official package from its registered Git source.");
+                PMR_ModulePackageAIResponse preview = Confirmation(action,
+                    "Download the official package from its registered Git source and install it into Modules.");
                 preview.packages.Add(ToItem(new PackageRecord(package, ScopeOfficial, false)));
                 return preview;
             }
 
-            return FinishImport("install", PMR_ModulePackageImporter.ImportFromGit(gitUrl, request.overwrite));
+            return FinishImport(action, PMR_ModulePackageImporter.ImportFromGit(gitUrl, request.overwrite));
         }
 
         private static PMR_ModulePackageAIResponse Import(PMR_ModulePackageAIRequest request)

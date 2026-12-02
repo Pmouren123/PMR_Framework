@@ -51,7 +51,7 @@ sealed class Explicit : CliCommand<Host, int>
 }
 sealed class NoReceipt : CliCommand<Host, int>
 {
-    protected override bool OnExecute(Host host, int amount) => true;
+    protected override bool OnExecute(Host host, int amount) { host.Coins += amount; return true; }
 }
 sealed class NoParameter : PMR_BaseCommand
 {
@@ -155,6 +155,7 @@ static class Program
         }
         System.IO.File.WriteAllText(System.IO.Path.Combine(directory, "TemplateHost.cs"),
             "namespace PMR_TemplateChecks { public sealed class TemplateHost : PMR_BaseSystem { } }");
+        BrowserAuthoringChecks.GenerateTemplates(directory);
         Console.WriteLine("Generated " + bases.Length + " command template variants for compilation.");
     }
 
@@ -207,7 +208,7 @@ static class Program
         Check(Run(first, host, rejected, 1).Code == "COMMAND_REJECTED" && first.UndoCount == 0, "business rejection adds no history");
         var untagged = new Untagged(); host.RegisterCommand(untagged);
         Run(first, host, untagged, 1);
-        Check(first.Undo().Code == "UNDO_UNSUPPORTED", "untagged command remains a barrier");
+        Check(first.UndoCount == 0 && first.Undo().Code == "UNDO_EMPTY", "command without receipt does not enter empty history");
         first.Reset(); first.SetAuthorityEnabled(true);
 
         Run(first, host, command, 4); host.RejectUndo = true;
@@ -225,8 +226,13 @@ static class Program
         Check(first.Undo().Succeeded && host.Coins == 0, "older explicit receipt");
         var noReceipt = new NoReceipt(); host.RegisterCommand(noReceipt);
         Run(first, host, noReceipt, 1);
-        Check(first.Undo().Code == "UNDO_UNSUPPORTED", "provider opting out is respected");
+        Check(first.UndoCount == 0 && first.Undo().Code == "UNDO_EMPTY" && host.Coins == 1, "successful mutation without receipt does not enter history");
+        Run(first, host, command, 4);
+        Run(first, host, noReceipt, 2);
+        Check(first.UndoCount == 1 && first.NextUndo == "coins", "missing receipt leaves previous Undo and count intact");
+        Check(first.Undo().Succeeded && host.Coins == 3, "Undo reverses previous receipt while preserving untracked mutation");
         first.Reset(); first.SetAuthorityEnabled(true);
+        host.Coins = 0;
 
         var noParameter = new NoParameter(); host.RegisterCommand(noParameter);
         Check(first.DispatchHosted(host, noParameter, noParameter.Execute).Succeeded && first.Undo().Succeeded && host.Coins == 0, "parameterless command");
@@ -244,23 +250,28 @@ static class Program
         host.Coins = 0;
 
         for (int i = 1; i <= 6; i++) Run(first, host, command, i);
-        Check(first.UndoCount == 5, "bounded history");
+        for (int i = 0; i < 8; i++) Run(first, host, noReceipt, 0);
+        Check(first.UndoCount == 5, "commands without receipts do not evict bounded Undo history");
         for (int i = 0; i < 5; i++) Check(first.Undo().Succeeded, "bounded reversal " + i);
         Check(host.Coins == 1, "eviction does not reverse discarded operation");
         Run(first, host, command, 4); first.Reset();
         Check(first.UndoCount == 0 && host.Coins == 5, "reset releases without reversal");
         first.SetAuthorityEnabled(true);
         Run(first, host, command, 2);
-        Check(first.Dispatch("/help").Succeeded && first.UndoCount == 1, "read-only help does not add a barrier");
+        Check(first.Dispatch("/help").Succeeded && first.UndoCount == 1, "read-only help does not enter history");
         Check(first.Undo().Succeeded && host.Coins == 5, "undo survives read-only query");
         first.Reset(); first.SetAuthorityEnabled(true);
         var readOnly = new ReadOnly(); host.RegisterCommand(readOnly);
         host.ExecuteCommand<Coins, int>(2); host.ExecuteCommand<ReadOnly>();
         Check(host.CommandUndoCount == 1 && host.UndoCommand() == CommandUndoResult.Succeeded, "System read-only policy matches CLI");
-        var barrier = new Untagged(); host.UnRegisterCommand<Untagged>(); host.RegisterCommand(barrier);
+        var untracked = new Untagged(); host.UnRegisterCommand<Untagged>(); host.RegisterCommand(untracked);
         host.ExecuteCommand<Coins, int>(3); host.ExecuteCommand<Untagged, int>(0);
-        Check(host.UndoCommand<Coins>() == CommandUndoResult.Rejected, "typed System undo cannot skip latest command");
-        Check(host.UndoCommand() == CommandUndoResult.Unsupported, "System irreversible barrier matches CLI");
+        Check(host.CommandUndoCount == 1 && host.UndoCommand<Coins>() == CommandUndoResult.Succeeded, "System ignores missing receipts and undoes latest recorded command");
+        Check(host.UndoCommand() == CommandUndoResult.Empty, "System has no unsupported entries");
+        host.ExecuteCommand<Coins, int>(3); host.ExecuteCommand<NoParameter>();
+        Check(host.UndoCommand<Coins>() == CommandUndoResult.Rejected, "typed System Undo cannot skip another recorded receipt");
+        Check(host.UndoCommand<NoParameter>() == CommandUndoResult.Succeeded && host.UndoCommand<Coins>() == CommandUndoResult.Succeeded,
+            "typed System Undo still follows receipt order");
         ((PMR_System.IPMR_SystemLifecycle)host).DisposeSystem(); ((PMR_System.IPMR_SystemLifecycle)host).InitSystem(false); host.RegisterCommand(command); host.Coins = 0;
         Check(host.CommandUndoCount == 0, "System disposal clears history");
         var systemAsync = new AsyncCoins(); host.RegisterCommand(systemAsync);
@@ -281,7 +292,7 @@ static class Program
         Check(host.CommandUndoCount == 5, "System history bound matches CLI");
         for (int i = 0; i < 5; i++) Check(host.UndoCommand() == CommandUndoResult.Succeeded, "System bounded reversal " + i);
         Check(host.Coins == 1, "System eviction releases without reversal");
-        // The common execution result is transferred once, even for irreversible operations.
+        // The common execution result is consumed once, including when no Undo receipt exists.
         using (var detached = CommandExecutor.Execute(command, () => command.Execute(2)))
         using (var detachedHistory = new CommandHistory<string>())
         {
@@ -289,6 +300,14 @@ static class Program
             try { detachedHistory.Record(detached, "duplicate"); Check(false, "duplicate history transfer must throw"); }
             catch (InvalidOperationException) { checks++; }
             Check(detachedHistory.Count == 1 && detachedHistory.TryUndo() == CommandUndoResult.Succeeded, "single ownership of receipt");
+        }
+        using (var untrackedExecution = CommandExecutor.Execute(untracked, () => untracked.Execute(0)))
+        using (var untrackedHistory = new CommandHistory<string>())
+        {
+            untrackedHistory.Record(untrackedExecution, "untracked");
+            Check(untrackedHistory.Count == 0 && untrackedHistory.Latest == null, "common history drops missing receipt");
+            try { untrackedHistory.Record(untrackedExecution, "duplicate"); Check(false, "untracked execution must still be consumed once"); }
+            catch (InvalidOperationException) { checks++; }
         }
         var failing = new ReceiptThenThrow(); host.RegisterCommand(failing);
         try { host.ExecuteCommand<ReceiptThenThrow>(); Check(false, "execution failure must throw"); }
@@ -339,6 +358,8 @@ static class Program
         try { await staleSystemPending; Check(false, "stale System async completion must fail"); }
         catch (CommandHostUnavailableException) { checks++; }
         Check(host.CommandUndoCount == 0 && !host.IsCommandBusy, "disposed System rejects stale completion");
-        Console.WriteLine("PASS: " + checks + " Command Undo checks");
+        await EditorCommandChecks.Run();
+        BrowserAuthoringChecks.Run();
+        Console.WriteLine("PASS: " + checks + " Command Undo checks plus EditorCommand bridge checks");
     }
 }

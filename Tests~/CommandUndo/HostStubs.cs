@@ -68,11 +68,12 @@ namespace PMR
     }
     public class CommandInstructionAttribute : Attribute
     {
+        public CommandInstructionAttribute(string instruction) { }
         public string Title => "";
         public string Instruction => "";
     }
     public class CommandParameterAttribute : Attribute { }
-    public class PMR_Framework
+    public partial class PMR_Framework
     {
         public static PMR_Framework Instance = new PMR_Framework();
         public bool IsInitialized = true;

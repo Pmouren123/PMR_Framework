@@ -2,13 +2,35 @@
 
 Source: `Editor/PMR_PackageManager/PMR_ModulePackageAI.cs`.
 
+## MCP entry
+
+Unity MCP exposes `pmr_package` through its default `core` and `full` profiles. Use flat tool arguments matching the API fields below, with `git_url` mapping to `gitUrl` and `workspace_path` mapping to `workspacePath`. `action` defaults to `status`; `confirm` and `overwrite` default to false. The tool returns the API JSON unchanged and returns `editor_busy` during compilation, asset refresh, or Play Mode. Custom Tool Exposure lists must explicitly include `pmr_package`.
+
+Example tool arguments:
+
+```json
+{"action":"list","scope":"local"}
+```
+
+```json
+{"action":"update","id":"PMR.UI","confirm":true,"overwrite":true}
+```
+
+```json
+{"action":"update_framework","confirm":true,"overwrite":true}
+```
+
+Run the update first with `confirm:false` to inspect its preflight. When `refreshQueued` is true, wait for refresh/compilation and reconnect if the MCP module reloaded. Inspect current state before retrying a write whose result was interrupted.
+
+## Editor API
+
 Call the public static method from the Unity Editor:
 
 ```csharp
 string responseJson = PMR_ModulePackageAI.Execute(requestJson);
 ```
 
-The protocol is `com.pmr.framework.package-ai` version `1.3.0`. The `protocol` request field is optional, but a supplied value must match.
+The protocol is `com.pmr.framework.package-ai` version `1.4.0`. The `protocol` request field is optional, but a supplied value must match.
 
 ## Operations
 
@@ -18,18 +40,18 @@ The protocol is `com.pmr.framework.package-ai` version `1.3.0`. The `protocol` r
 | `list` | optional `scope`, `query` | Lists `all`, `official`, `local`, or `custom` package records |
 | `get` | `id`; optional `scope` | Exact match against module ID, registry ID, package name, config path, or workspace path |
 | `sync` | `confirm:true` | Rebuilds the derived local module catalog |
-| `install` | `id`, then `confirm:true` | Resolves an official module registration and imports its Git source |
+| `download` / `install` | `id`, then `confirm:true` | Downloads the official registration's Git source and installs into `Modules`; both actions share the same implementation |
 | `import` | `source`; `path` for disk or bundle, or `gitUrl` for Git; then `confirm:true` | Imports one or more module workspaces |
 | `check_updates` | optional `id` | Fetches Git-backed local modules and reports the remote version without changing `Modules` |
 | `update` | `id`, then `confirm:true` and `overwrite:true` | Replaces the selected local module workspace with a newer Git package |
 | `update_framework` | `confirm:true` and `overwrite:true` | Overwrites local framework files from `PMR_Framework.GitUrl` and preserves `Modules` |
 | `uninstall` | `id`; then `confirm:true` and exact `workspacePath` | Deletes only a package-manager external import directly below `Modules` |
 
-Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `install`, `import`, `update`, or `update_framework`.
+Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `download`, `install`, `import`, `update`, or `update_framework`.
 
 Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source resolved from module JSON `gitUrl`, then import origin, then the official registry. The framework is not a package record; update it with `update_framework`.
 
-Package records may also carry declared module dependencies. `install` resolves only the named registration; it does not auto-install that module's dependencies. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Dependency resolution and install planning live in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
+Package records may also carry declared module dependencies. `download` and `install` resolve only the named registration; it does not auto-install that module's dependencies. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Dependency resolution and install planning live in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
 
 Important response codes:
 
@@ -82,14 +104,14 @@ Discover official packages:
 {"action":"list","scope":"official","query":"UI"}
 ```
 
-Preflight and confirm an official install:
+Download and install an official package using its returned exact ID (no Git URL required). `install` remains compatible. Existing packages return `already_installed`; use `update` to replace them:
 
 ```json
-{"action":"install","id":"PMR.UI"}
+{"action":"download","id":"PMR.UI"}
 ```
 
 ```json
-{"action":"install","id":"PMR.UI","confirm":true}
+{"action":"download","id":"PMR.UI","confirm":true}
 ```
 
 Import a disk workspace:

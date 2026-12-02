@@ -39,6 +39,8 @@ Place the framework directory under your Unity project's `Assets`, preserving `.
 
 In the startup scene, choose `GameObject > PMR_Framework > MainFrameWork`. Keep one global entry point; it persists across scenes.
 
+Optional modules own separate runtime assemblies. In addition to `PMRFramework`, custom business asmdefs explicitly reference the modules they use. See [assembly ownership and migration](Skills/pmr-framework/references/assemblies.md) for the source map and dependency graph. The complete built-in CLI, including `CLIRuntimeHelper`, remains in the core.
+
 ### 2. Define state and a business entry point
 
 Save these as separate `PlayerModel.cs` and `PlayerSystem.cs` files in your project's business directory:
@@ -218,8 +220,8 @@ Systems, runtime CLI and the editor invoke `CommandExecutor` and use `CommandHis
 
 - After successful mutation, call `RegisterUndo(() => ...)`, capturing this execution's exact target, old values or actual delta in locals. Typed CLI bases offer `RegisterUndo(host => ...)` as a convenience over the same receipt.
 - Returning `true` from the reversal consumes it. Returning `false` or throwing retains it for retry. Rejected, canceled or stale async executions do not enter history.
-- Override `IsReadOnly => true` for queries; they do not enter history. A successful mutation without a receipt creates an irreversible barrier that cannot be skipped.
-- `UndoCommand()` reverses only the latest System operation. `UndoCommand<T>()` additionally requires its type to match T. CLI and editor also reverse only their latest operation.
+- Override `IsReadOnly => true` for queries; they do not enter history. Operations without `RegisterUndo(...)` also stay out of the Undo stack, consuming no capacity and leaving earlier receipts unchanged.
+- `UndoCommand()` reverses only the latest recorded System receipt. `UndoCommand<T>()` additionally requires its type to match T. CLI and editor also reverse only their latest recorded receipt.
 - Await `system.ExecuteCommandAsync<TCommand, TParameter>(parameter)` for async work. Synchronous `ExecuteCommand` rejects async Commands before invoking them. Pending work blocks Undo; unregistering and re-registering invalidates old receipts.
 
 <a id="command-undo"></a>
@@ -394,6 +396,25 @@ Systems retain the latest five successful mutations as independent receipts, so 
 
 ### Query and execute
 
+Editor test commands derive from `PMR.Editor.EditorCommand`, carry `[EditorCommandAttribute("name", "<args>", "description")]`, and implement `Execute(CliContext context)`. Put them in an Editor-only assembly referencing `PMRFrameworkEditor` and `PMRFramework`. They require no System registration and are excluded from player builds. They share the CLI console/browser under the fixed `EditorCommand` folder and execute outside Play Mode without `/gm -1`. Queries override `IsReadOnly => true`; reversible mutations call `RegisterUndo(() => ...)`.
+
+Use `/editor.echo test` to test Editor output. AI reuses `pmr_cli` actions `list/execute/result/history/undo`, or `PMR.Editor.PMR_CLIBridge.Execute(...)`. Catalog fields `group="EditorCommand"` and `requiresAuthority=false` identify these commands.
+
+| EditorCommand input | Purpose |
+| --- | --- |
+| `ToolBarUse Window/General/Console` | Execute a Unity top menu item; this example opens Console |
+| `ToolBarUse PMR_Framework/Debug/PMR CLI 命令查询` | Open the PMR CLI browser; spaces are preserved in the menu path |
+| `AssetPing "Assets/My Folder/Config.asset"` | Ping an asset in Project; Packages paths are also supported |
+| `SelectionInfo` | Report selected object names, types, IDs and asset paths |
+
+Add `[EditorCommandPathMapping]` to an EditorCommand accepting one path argument to enable independent name mappings. The shared SO type is `EditorCommandPathMappingConfig`; each command stores its data at `Assets/PMRProjectSettings/CLI/<command name>PathMappings.asset`. Expand “EditorCommand 路径映射” in the CLI console and select a command, or select it in the command browser, to create/edit its SO.
+
+AI can read/write the same SO through `pmr_cli` actions `mapping_get`, `mapping_set`, and `mapping_remove`. Set `command` to the command name and use `mapping_alias` / `mapping_path` to edit one entry while preserving others. Reads return a `revision`; pass it as `expected_revision` on writes to detect intervening human edits. Conflicts return the latest config without writing. Saved changes apply immediately and support Unity Edit/Undo, leaving CLI Undo unchanged. See the [AI mapping API](Skills/pmr-cli-ai/SKILL.md#edit-path-mappings).
+
+ToolBarUse and AssetPing are enabled. `ToolBarUsePathMappings.asset` includes `Console`, `CLI` and `CLICommands`: `ToolBarUse Console` opens Console. Names match without case sensitivity and support Unicode/spaces; edits apply on the next invocation. The entire argument text is resolved once before execution; unmatched arguments or a missing SO are passed through. Duplicate names and empty target paths fail. AI list records expose `supportsPathMapping`; `pathMappingConfigs` returns asset paths and mappings for each command independently.
+
+The console accepts inputs without `/`; AI bridge `execute.command` uses full CLI text such as `/ToolBarUse path`. Paths accept matching single or double quotes. `ToolBarUse` reports whether the menu was triggered, without waiting for downstream asynchronous work; missing or unavailable items report failure. It registers no CLI Undo and does not enter the stack or affect earlier receipts. Use Unity's `Edit/Undo` if the menu operation supports Unity Undo. `AssetPing` and `SelectionInfo` do not modify project data or enter CLI Undo history.
+
 Enter Play Mode and open `PMR_Framework > Debug > PMR CLI`:
 
 ```text
@@ -410,7 +431,7 @@ Enter Play Mode and open `PMR_Framework > Debug > PMR CLI`:
 | `/Player Help`, `/Player Help 2` | Expand the Player folder/page |
 | `/help Player 2` | Equivalent category query |
 | `/gm -1`, `/gm 0` | Enable/disable this channel's privileged dispatch |
-| `/undo` | Reverse this channel's latest successful operation |
+| `/undo` | Reverse this channel's latest recorded Undo receipt |
 | `/clear` | Clear the current console transcript |
 
 Help, Tab completion, and query panels show only registered, initialized hosts in scope and hide empty folders. Help and completion additionally apply session authority filtering. Tags do not change invocation names: use `/coins 10`. Direct invocation of an unavailable command never creates its host.
@@ -454,7 +475,7 @@ string[] suggestions = cli.Suggestions("/co");
 
 The default invoker supports one primitive numeric, bool, char, enum, or string parameter, or one writable `CommandParameter` field on a parameterless Command. Implement `ICliArgumentCommand` for custom syntax; inside `CliCommand`, route it through `ExecuteWith(...)` to retain validation and result tracking.
 
-Each channel retains up to 200 output entries and the five latest operations returning `SUCCEEDED` or `INVOKED`. Undo targets only the latest record. Failures and help do not enter history. An entry without a receipt returns `UNDO_UNSUPPORTED` and cannot be skipped to reach older entries. Undo is rejected during async execution; failed reversal keeps the record. History eviction and session reset release receipts without reversing committed operations.
+Each channel retains up to 200 output entries and the five latest successful, non-read-only executions with `RegisterUndo(...)` receipts. Undo targets only the latest recorded receipt. Failures, read-only queries and operations without receipts do not enter history, consume capacity or change the next Undo target. Undo is rejected during async execution; failed reversal keeps the record. History eviction and session reset release receipts without reversing committed operations.
 
 Editor CLI and System Panel share `CLIEditorCore.Shared`; the default runtime channel is separate. Reset/disposal invalidates stale feedback without rolling back committed business changes. See the [CLI reference](Skills/pmr-framework/references/cli.md) for advanced sessions and interfaces.
 
@@ -511,7 +532,7 @@ Callers own these containers; no framework registration is needed. See [Utilitie
 | `PMR_Framework > Debug > Model Panel` | Inspect instantiated Models on demand and edit writable data |
 | `PMR_Framework > Debug > 事件统计` | Inspect events and listeners |
 | `PMR_Framework > Debug > PMR CLI` | Independent console: input, logs, detail copying, latest-operation Undo |
-| `PMR_Framework > Debug > PMR CLI 命令查询` | Independent query window: CommandTag folders, search, usage, hosts, and script location |
+| `PMR_Framework > Debug > PMR CLI 命令查询` | Independent query window: search, usage, hosts, script location, favorites, custom folders, and CLICommand / EditorCommand creation from templates |
 
 The console and query panel are independent windows that can be docked/resized separately. “填入 CLI” and command double-click prepare console input without executing. Closing either window does not dispose the shared session.
 
@@ -572,7 +593,7 @@ Runtime code belongs to `PMRFramework`; core editor code belongs to `PMRFramewor
 
 **Why is a command missing from CLI?** Check `[RegisterCLICommand]`, host registration/initialization, the active scene, and session authority. Deriving from `CliCommand` alone does not expose it. Unavailable hosts and empty folders are hidden.
 
-**Why is Undo unsupported?** The latest successful mutation did not call `RegisterUndo(...)`, so it is an irreversible barrier. Queries declare `IsReadOnly => true`; reversible mutations supply a callback.
+**What happens without registered Undo?** The command executes normally and stays out of the Undo stack, leaving earlier receipts unchanged. `/undo` reverses the latest recorded receipt, or returns `UNDO_EMPTY` when none exists. Queries declare `IsReadOnly => true`; reversible mutations call `RegisterUndo(...)` with a recovery callback.
 
 **Why does an object survive scene unload?** Global objects persist across scenes. Only objects registered with the scene owner follow its disposal boundary; unmanaged MonoBehaviours are outside PMR ownership.
 

@@ -37,6 +37,8 @@ PMR Framework 管理 System、Model、Command、Event 和场景生命周期。�
 
 将框架目录放入 Unity 项目的 `Assets`，保留 `.meta` 文件。当前 [PMRFramework.asmdef](PMRFramework.asmdef) 直接引用 `Unity.Addressables`、`Unity.ResourceManager`、`UnityEngine.UI` 和 `Unity.TextMeshPro`，请先通过 Unity Package Manager 安装 Addressables、uGUI 和 TextMeshPro（Unity 6 中 TMP 随 uGUI 提供）。首次使用 TMP 控件时按提示导入 TMP Essential Resources。业务程序集引用 `PMRFramework`，编辑器集成引用 `PMRFrameworkEditor`。
 
+可选模块拥有独立运行时程序集。业务 asmdef 除 `PMRFramework` 外，需显式引用实际使用的模块；目录归属、依赖图和迁移步骤见[程序集归属](Skills/pmr-framework/references/assemblies.md)。内置 CLI 及 `CLIRuntimeHelper` 始终归核心。
+
 在启动场景选择 `GameObject > PMR_Framework > MainFrameWork`。项目只保留一个全局入口，它会跨场景保留。
 
 ### 2. 定义状态与业务入口
@@ -218,8 +220,8 @@ System、运行时 CLI、编辑器都通过 `CommandExecutor` 执行，并使用
 
 - 命令成功修改后调用 `RegisterUndo(() => ...)`，在局部变量中捕获本次目标、旧值或实际变化量。类型化 CLI 基类另提供 `RegisterUndo(host => ...)`，底层使用同一份记录。
 - 撤销回调返回 `true` 后消费记录；返回 `false` 或抛异常保留记录供重试。失败执行、取消和失效的异步完成不入历史。
-- 只读命令覆盖 `IsReadOnly => true`，不占历史。不提供恢复动作的修改操作会形成不可跳过的撤销屏障。
-- `UndoCommand()` 只撤销 System 历史的最新操作；`UndoCommand<T>()` 还要求最新操作属于 T，不会跳过其他命令。CLI 和编辑器同样只撤销最新操作。
+- 只读命令覆盖 `IsReadOnly => true`，不占历史。没有注册 `RegisterUndo(...)` 的操作也不进入撤销栈，不占容量，也不影响已有的撤销记录。
+- `UndoCommand()` 只撤销 System 历史的最新记录；`UndoCommand<T>()` 还要求最新记录属于 T，不会跳过其他入栈记录。CLI 和编辑器同样只撤销最新记录。
 - 异步业务调用使用 `await system.ExecuteCommandAsync<TCommand, TParameter>(parameter)`。同步 `ExecuteCommand` 会在执行前拒绝异步命令。待完成时拒绝撤销；命令注销再注册会使旧记录失效。
 
 <a id="command-undo"></a>
@@ -394,6 +396,25 @@ System 同样保存最近五次成功修改的独立记录，连续两次执行�
 
 ### 查询与执行
 
+Editor 测试命令继承 `PMR.Editor.EditorCommand`，添加 `[EditorCommandAttribute("name", "<参数>", "说明")]` 并实现 `Execute(CliContext context)`。代码放入 Editor 专用程序集，引用 `PMRFrameworkEditor` 和 `PMRFramework`；不注册到 System，也不会进入 Player 构建。它与 CLICommand 共用控制台和查询面板，固定归入 `EditorCommand` 分组，非 Play 状态也可执行，无需 `/gm -1`。查询命令覆盖 `IsReadOnly => true`，可撤销修改调用 `RegisterUndo(() => ...)`。
+
+`/editor.echo test` 可测试 Editor 通道输出。AI 复用 `pmr_cli` 的 `list/execute/result/history/undo`，或调用 `PMR.Editor.PMR_CLIBridge.Execute(...)`；列表的 `group="EditorCommand"`、`requiresAuthority=false` 标明此类命令。
+
+| EditorCommand 输入 | 用途 |
+| --- | --- |
+| `ToolBarUse Window/General/Console` | 执行 Unity 顶部菜单路径，示例打开 Console |
+| `ToolBarUse PMR_Framework/Debug/PMR CLI 命令查询` | 打开 PMR CLI 命令查询面板，路径包含空格也可直接输入 |
+| `AssetPing "Assets/My Folder/Config.asset"` | 在 Project 中定位资源；也支持 Packages 路径 |
+| `SelectionInfo` | 查看当前选中对象的名称、类型、ID 和资源路径 |
+
+为接收单个路径参数的 EditorCommand 添加 `[EditorCommandPathMapping]`，即可启用独立的名称映射。通用 SO 类型为 `EditorCommandPathMappingConfig`，每个命令的数据位于 `Assets/PMRProjectSettings/CLI/<命令名>PathMappings.asset`。在 CLI 控制台展开“EditorCommand 路径映射”并选择命令，或在命令查询中选中该命令，即可创建 SO、增删“名称 → 路径”。
+
+AI 也可通过 `pmr_cli` 的 `mapping_get`、`mapping_set`、`mapping_remove` 读写同一份 SO。以命令名作为 `command`，用 `mapping_alias` / `mapping_path` 修改单条映射，其他条目会保留。读取返回 `revision`，写入时传入 `expected_revision` 可检测期间的人工修改；冲突会返回最新配置而不写入。修改保存后立即生效，支持 Unity 的 Edit/Undo，不进入 CLI 撤销栈。详见 [AI 映射接口](Skills/pmr-cli-ai/SKILL.md#edit-path-mappings)。
+
+ToolBarUse 和 AssetPing 已接入；前者的 `ToolBarUsePathMappings.asset` 默认提供 `Console`、`CLI`、`CLICommands`，例如输入 `ToolBarUse Console` 打开 Console。名称不区分大小写，支持中文和空格；改动保存后下一次执行立即生效。执行前自动把完整参数文本匹配为路径，不递归展开；未命中或缺少 SO 时保留原参数。重复名称或空目标路径会报错。AI 列表通过 `supportsPathMapping` 标记能力，并在 `pathMappingConfigs` 中返回各命令的资源路径和映射，数据互不混用。
+
+控制台可省略前导 `/`；AI 桥的 `execute.command` 使用 `/ToolBarUse 路径` 等完整 CLI 文本。路径可用成对单/双引号包裹。`ToolBarUse` 返回菜单是否成功触发，不能保证菜单后续异步工作已经完成；菜单不存在或当前不可执行时报告失败。它不注册 CLI Undo，因此不进入撤销栈，也不影响之前的撤销记录；如该操作支持 Unity Undo，可用 Unity 的 `Edit/Undo`。`AssetPing` 和 `SelectionInfo` 不修改项目数据，也不进入 CLI 撤销历史。
+
 进入 Play Mode 后打开 `PMR_Framework > Debug > PMR CLI`：
 
 ```text
@@ -410,7 +431,7 @@ System 同样保存最近五次成功修改的独立记录，连续两次执行�
 | `/Player Help`、`/Player Help 2` | 展开 Player 分类及指定页 |
 | `/help Player 2` | 等价的分类查询 |
 | `/gm -1`、`/gm 0` | 开启、关闭当前通道的调试调用 |
-| `/undo` | 撤销当前通道最近一次成功操作 |
+| `/undo` | 撤销当前通道最近一条有 Undo 凭据的记录 |
 | `/clear` | 清除当前控制台记录 |
 
 帮助、Tab 补全和查询面板只显示宿主已注册、初始化并处于当前作用域的命令，空分类隐藏；帮助和补全还会按会话权限过滤。Tag 不改变执行名，仍使用 `/coins 10`。直接输入未就绪命令也不会创建宿主。
@@ -454,7 +475,7 @@ string[] suggestions = cli.Suggestions("/co");
 
 默认调用器支持一个基础数值、布尔、字符、枚举或字符串参数，或无参 Command 上一个带 `CommandParameter` 的可写字段。复杂语法实现 `ICliArgumentCommand`，继承 `CliCommand` 时通过 `ExecuteWith(...)` 保留校验与结果追踪。
 
-每个通道保留最多 200 条输出，以及最近 5 次结果为 `SUCCEEDED` 或 `INVOKED` 的操作，只能撤销最新记录。失败操作和帮助不入栈；入栈操作没有撤销凭据时返回 `UNDO_UNSUPPORTED`，不能跳过它撤销更早记录。异步完成前拒绝 Undo，撤销失败保留记录。历史超限淘汰或会话重置只释放凭据，不回滚已执行的操作。
+每个通道保留最多 200 条输出，以及最近 5 次执行成功、非只读且注册了 `RegisterUndo(...)` 的操作，只能撤销最新入栈记录。失败、只读和没有撤销凭据的操作均不入栈，不占用容量，也不改变下一条撤销目标。异步完成前拒绝 Undo，撤销失败保留记录。历史超限淘汰或会话重置只释放凭据，不回滚已执行的操作。
 
 编辑器 CLI 与 System Panel 共用 `CLIEditorCore.Shared` 的会话；默认运行时通道独立。重置或释放会话会使旧反馈失效，不自动回滚已经提交的修改。高级会话和接口见 [CLI 参考](Skills/pmr-framework/references/cli.md)。
 
@@ -511,7 +532,7 @@ Model 除了业务字段，也提供 `Set<T>`、`Get<T>`、`TryGet<T>`、`Remove
 | `PMR_Framework > Debug > Model Panel` | 按需查看已实例化 Model，直接修改可写数据 |
 | `PMR_Framework > Debug > 事件统计` | 检查事件和监听情况 |
 | `PMR_Framework > Debug > PMR CLI` | 独立控制台：输入、日志、详情复制和最新操作 Undo |
-| `PMR_Framework > Debug > PMR CLI 命令查询` | 独立查询窗口：CommandTag 文件夹、搜索、用法、宿主和脚本定位 |
+| `PMR_Framework > Debug > PMR CLI 命令查询` | 独立查询窗口：搜索、用法、宿主和脚本定位；常用、自定义文件夹，以及从模板新建 CLICommand / EditorCommand |
 
 控制台和查询面板是两个独立窗口，可分别停靠和缩放。查询中的“填入 CLI”或命令双击只准备输入，不自动执行；关闭任一窗口不会释放共享会话。
 
@@ -572,7 +593,7 @@ System Panel 的命令输入支持基础数值、字符串、布尔、枚举、�
 
 **CLI 看不到命令？** 检查 `[RegisterCLICommand]`、宿主注册与初始化、活动场景和会话权限。继承 `CliCommand` 本身不会暴露命令，未就绪宿主和空分类不会显示。
 
-**为什么提示不支持撤销？** 本次成功的修改没有调用 `RegisterUndo(...)`，因此形成不可跳过的历史屏障。只读命令声明 `IsReadOnly => true`；可逆修改提供恢复回调。
+**没有注册 Undo 的命令会怎样？** 命令照常执行，但不进入撤销栈，也不影响之前的撤销记录。`/undo` 撤销最近一条有凭据的记录；没有记录时返回 `UNDO_EMPTY`。只读命令声明 `IsReadOnly => true`；可逆修改调用 `RegisterUndo(...)` 提供恢复回调。
 
 **场景卸载后对象仍存在？** Global 对象跨场景保留。只有登记到该场景入口的对象才按其生命周期清理，普通未登记 MonoBehaviour 不受 PMR 管理。
 

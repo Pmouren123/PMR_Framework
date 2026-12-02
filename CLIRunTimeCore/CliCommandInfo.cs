@@ -56,16 +56,22 @@ namespace PMR
         }
 
         public CliCommandInfo(CliInputCommand command, string name, string arguments, string description, params string[] aliases)
+            : this(command, name, arguments, description, string.Empty, aliases)
+        {
+        }
+
+        public CliCommandInfo(CliInputCommand command, string name, string arguments, string description, string tag, string[] aliases)
         {
             Command = command ?? throw new ArgumentNullException(nameof(command));
             CommandType = command.GetType();
             Name = name;
-            Tag = string.Empty;
+            Tag = tag?.Trim() ?? string.Empty;
             Arguments = arguments;
             Description = description;
             Details = string.Empty;
             Aliases = aliases ?? Array.Empty<string>();
             HostTypes = Array.Empty<Type>();
+            RequiresAuthority = false;
         }
 
         private CliCommandInfo(CliCommandInfo declaration, PMR_BaseSystem host, ICommand command)

@@ -26,6 +26,7 @@ Installed modules own their implementation guidance. Load the matching Skill ins
 | Storage | [pmr-storage](../../../Modules/pmr_-storage/Skills/pmr-storage/SKILL.md) |
 | UI | [pmr-ui](../../../Modules/pmr_-ui/Skills/pmr-ui/SKILL.md) |
 | UI structured automation | [pmr-ui-ai](../../../Modules/pmr_-ui/Skills/pmr-ui-ai/SKILL.md) |
+| Unity MCP tool surface and dispatch | [pmr-unity-mcp](../../../Modules/pmr_-unity-mcp/Skills/pmr-unity-mcp/SKILL.md) |
 | Project Matrix | [pmr-project-matrix](../../../Modules/unity-project-matrix/Skills/pmr-project-matrix/SKILL.md) |
 | Project Matrix structured automation | [pmr-project-matrix-ai](../../../Modules/unity-project-matrix/Skills/pmr-project-matrix-ai/SKILL.md) |
 
@@ -67,7 +68,7 @@ The core contract is that loaded concrete `PMR_BaseSystem` types participate in 
 - `Editor/Diagnostics/PMR_DebugAI.cs`: structured JSON debug bridge for Systems, events, and Models. Call `PMR_DebugAI.Execute`; do not scrape the debug windows.
 - `Editor/Menus/PMR_FrameworkMenu.cs`: framework entrance creation (`GameObject/PMR_Framework/MainFrameWork` and `ScenesFramework`). RoomNet hangs Punch/Room/Network on MainFrameWork from `GameObject/PMR_Framework/RoomNet`.
 
-When adding a runtime module, put runtime Systems and services under its `Runtime` directory and place serialized runtime configuration on the consuming component or asset. Add a dedicated runtime assembly only when the dependency boundary requires one. Keep package metadata in an adjacent `PMR.<Name>Module.json` using the `com.pmr.framework.module` protocol (`1.6.0`): identity, `version`, `frameworkVersion`, `codeType`/`codeAssembly`, optional `gitUrl`, optional `dependencies`, and `packageManager.summary`/`description`. The schema lives at `Schemas/pmr-module-config.schema.json`.
+When adding a runtime module, put runtime Systems and services under its `Runtime` directory and place serialized runtime configuration on the consuming component or asset. Give independently distributed runtime modules their own asmdef; installed Audio, UI, Storage, RoomNet and Project Matrix use `PMR.Audio`, `PMR.UI`, `PMR.Storage`, `PMR.RoomNet` and `PMR.ProjectMatrix`. Keep core independent and reference modules explicitly from their consumers. See [assembly ownership](assemblies.md). Keep package metadata in an adjacent `PMR.<Name>Module.json` using the `com.pmr.framework.module` protocol (`1.6.0`): identity, `version`, `frameworkVersion`, `codeType`/`codeAssembly`, optional `gitUrl`, optional `dependencies`, and `packageManager.summary`/`description`. The schema lives at `Schemas/pmr-module-config.schema.json`.
 
 The module creator and `Assets/PMR/创建PMR模块` both derive `id`/`registryId` as `PMR.<Name>`, `displayName` and `codeAssembly` from the module name, `codeType` from the generated `PMR.Editor.PMR_<Name>Module` class, and `frameworkVersion` from `PMR_Framework.Version`. Script file and type names also follow the module name (`PMR_<Name>Module` and `PMR_<Name>ModuleEditor`). Authors fill the module name, version, optional Git URL, and introduction; IDs are not author-editable. Creator options APIs are `GenerateModuleWithOptions` and `BuildModuleJsonWithOptions`; conversion uses `ConvertFolderToModule`.
 

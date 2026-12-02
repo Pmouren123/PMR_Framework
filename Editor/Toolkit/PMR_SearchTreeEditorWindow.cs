@@ -64,7 +64,10 @@ namespace PMR.Editor
         protected virtual bool AutoReloadOnProjectChange => true;
         protected virtual bool ExpandTreeOnFirstLoad => true;
         protected virtual bool ShowPingButton => true;
+        protected virtual bool ShowCreateButton => true;
         protected virtual bool ShowDeleteButton => true;
+        protected virtual bool ShowDefaultContextItems => true;
+        protected virtual bool EnableBackgroundContextMenu => false;
         protected virtual bool ShowDeleteForMultiSelection => false;
         protected virtual bool ShowDefaultContextItemsForMultiSelection => true;
         protected virtual float WindowHeaderHeight => 0f;
@@ -286,7 +289,7 @@ namespace PMR.Editor
             Rect refreshRect = new Rect(xMax - buttonWidth, rect.y, buttonWidth, rect.height);
             xMax -= buttonWidth;
 
-            bool canCreate = CanCreateItem(selectedNode);
+            bool canCreate = ShowCreateButton && CanCreateItem(selectedNode);
             Rect addRect = default;
             if (canCreate)
             {
@@ -425,9 +428,10 @@ namespace PMR.Editor
         {
             if (ReferenceEquals(selectedNode, node)) return;
 
+            // Rebuilding navigation nodes must not dispose an Inspector still editing the same object.
+            if (!ReferenceEquals(selectedNode?.Value, node?.Value)) DestroyCachedEditor();
             selectedNode = node;
             detailsScroll = Vector2.zero;
-            DestroyCachedEditor();
             OnNodeSelected(node);
             Repaint();
         }
@@ -440,11 +444,16 @@ namespace PMR.Editor
 
         private void ShowNodeContextMenu(PMR_SearchTreeNode<T> node)
         {
-            if (node == null) return;
-
             var menu = new GenericMenu();
+            if (node == null)
+            {
+                if (!EnableBackgroundContextMenu) return;
+                BuildItemContextMenu(menu, null);
+                if (menu.GetItemCount() > 0) menu.ShowAsContext();
+                return;
+            }
             bool hasMultiSelection = SelectedNodes.Count > 1;
-            bool showDefaultItems = !hasMultiSelection || ShowDefaultContextItemsForMultiSelection;
+            bool showDefaultItems = ShowDefaultContextItems && (!hasMultiSelection || ShowDefaultContextItemsForMultiSelection);
             if (showDefaultItems && !node.IsGroup && node.Value is Object unityObject && unityObject != null)
             {
                 menu.AddItem(new GUIContent("Locate"), false, () =>
