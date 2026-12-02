@@ -96,6 +96,7 @@ Override `WindowHeaderHeight` and `DrawWindowHeader(Rect)` to draw a full-width 
 Override only the behavior the window owns:
 
 - `DrawItemEditor(T item)` for non-Unity data or a specialized detail form.
+- `DrawDetails(Rect)` to replace the full right content rectangle. `BaseDataWindow<T>.CreateItemEditorElement(item)` hosts UI Toolkit detail components without the IMGUI scroll wrapper; return a `BaseGraphEditor<TGraph>` for embedded graph editing. The data-window base caches by selected object and disposes views on target change/close.
 - `DrawGroupEditor(node)` for group summaries.
 - `DrawDetailsToolbar(node)` for right-toolbar actions.
 - `OnNodeSelected(node)` and `OnItemDoubleClicked(item)` for navigation behavior.

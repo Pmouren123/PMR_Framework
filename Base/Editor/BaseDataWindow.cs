@@ -1,12 +1,75 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace PMR.Editor
 {
     // Shared navigation only. Each game module owns its data type, inspector and operations.
     public abstract class BaseDataWindow<T> : PMR_SearchTreeEditorWindow<T> where T : ScriptableObject
     {
+        private VisualElement detailElement;
+        private T detailTarget;
+
+        /// <summary>Return a retained-mode detail view (including BaseGraphEditor), or null for the existing IMGUI Inspector.</summary>
+        protected virtual VisualElement CreateItemEditorElement(T item) => null;
+
+        public virtual void CreateGUI()
+        {
+            ReleaseDetailElement();
+            rootVisualElement.Clear();
+            var navigation = new IMGUIContainer(OnGUI);
+            navigation.StretchToParentSize();
+            rootVisualElement.Add(navigation);
+            UpdateDetailElement(SelectedItem);
+        }
+
+        protected override void OnNodeSelected(PMR_SearchTreeNode<T> node)
+        {
+            base.OnNodeSelected(node);
+            UpdateDetailElement(node != null && !node.IsGroup ? node.Value : null);
+        }
+
+        private void UpdateDetailElement(T item)
+        {
+            if (detailTarget == item) return;
+            ReleaseDetailElement();
+            detailTarget = item;
+            if (item == null) return;
+            detailElement = CreateItemEditorElement(item);
+            if (detailElement == null) return;
+            detailElement.style.position = Position.Absolute;
+            // Stay hidden until the IMGUI host reports the exact right-hand rectangle.
+            detailElement.style.display = DisplayStyle.None;
+            rootVisualElement.Add(detailElement);
+        }
+
+        protected override void DrawDetails(Rect rect)
+        {
+            UpdateDetailElement(SelectedItem);
+            if (detailElement == null) { base.DrawDetails(rect); return; }
+            detailElement.style.left = rect.x;
+            detailElement.style.top = rect.y;
+            detailElement.style.width = rect.width;
+            detailElement.style.height = rect.height;
+            detailElement.style.display = DisplayStyle.Flex;
+        }
+
+        private void ReleaseDetailElement()
+        {
+            if (detailElement is IDisposable disposable) disposable.Dispose();
+            detailElement?.RemoveFromHierarchy();
+            detailElement = null;
+            detailTarget = null;
+        }
+
+        protected override void OnDisable()
+        {
+            ReleaseDetailElement();
+            base.OnDisable();
+        }
+
         protected override void OnEnable()
         {
             base.OnEnable();

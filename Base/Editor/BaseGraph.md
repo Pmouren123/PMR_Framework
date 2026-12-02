@@ -6,6 +6,26 @@
 
 `BaseDataWindow<T>` 提供数据窗口基类，`SearchRoot` 默认是 `Assets`。框架同目录保留 `ModuleWindow<T> : BaseDataWindow<T>` 和 `ModuleDataWindow<T> : ModuleWindow<T>` 两层兼容入口，命名空间均为 `PMR.Editor`。业务编辑器继续使用原类名，通过 `using PMR.Editor` 引用框架；需要限定搜索范围时在具体业务窗口重写 `SearchRoot`。
 
+## 嵌入数据窗口右侧
+
+`BaseGraphEditor<TGraph>` 是可复用的 `VisualElement`，同时提供画布、可拉伸节点 Inspector 和可选黑板。`BaseGraphWindow<TGraph>` 只作为独立窗口适配器，内部也使用同一组件。组件自身不弹窗口、不创建 SO，默认隐藏资源选择器，图资源由上层数据选择决定。
+
+在业务数据窗口重写 `CreateItemEditorElement`，返回图组件即可嵌入右侧；返回 `null` 则继续使用原有 IMGUI Inspector。图资源可以是选中数据本身，也可以由该数据引用：
+
+```csharp
+protected override VisualElement CreateItemEditorElement(MyModuleConfig item)
+{
+    if (item.flowGraph == null) return null;
+    var editor = new MyFlowGraphEditor(); // 派生自 BaseGraphEditor<MyFlowGraph>
+    editor.OpenGraph(item.flowGraph);
+    return editor;
+}
+```
+
+`MyFlowGraphEditor` 按模块重写 `NodeTypes`、`CreateNodeView`、`DrawNodeInspector`、`CreateBlackboardView` 等扩展点。右侧视图按真实选中数据对象缓存；导航树刷新且对象未变时保留实例，切换到其他数据、清空选择或关闭窗口时自动移除并调用 `IDisposable.Dispose`。组件在挂载时订阅 Undo/播放模式事件，移除时取消订阅及运行时观察。`CaptureState` / `RestoreState` 可用于宿主保存画布、选择和黑板布局；独立图窗口在域重载前保存该状态。
+
+搜索树窗口的 `DrawDetails(Rect)` 现在是受保护的虚方法。`BaseDataWindow` 用它把右侧组件放到准确的内容区域，左树与右侧工具栏继续使用原有逻辑，窗口尺寸和左侧分隔条变化会更新组件边界。
+
 ## 分层
 
 ```text

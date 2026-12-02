@@ -360,7 +360,7 @@ namespace PMR.Editor
             GUILayout.EndArea();
         }
 
-        private void DrawDetails(Rect rect)
+        protected virtual void DrawDetails(Rect rect)
         {
             GUILayout.BeginArea(rect, EditorStyles.inspectorDefaultMargins);
             detailsScroll = EditorGUILayout.BeginScrollView(detailsScroll);
