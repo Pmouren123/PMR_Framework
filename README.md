@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Branding/PMR_Logo.svg" alt="PMR Framework logo" width="128" height="128">
+  <img src="https://gitee.com/PXY2333/pmr_-framework/raw/master/Branding/PMR_Logo.svg" alt="PMR Framework logo" width="128" height="128">
 </p>
 
 <h1 align="center">PMR Framework</h1>
@@ -7,7 +7,7 @@
 <p align="center"><strong>v2.0.0</strong> · Unity 分层双态开发框架</p>
 
 <p align="center">
-  <a href="./README.md" aria-current="page">简体中文</a> · <a href="./README.en.md">English</a> · <a href="/PXY2333/pmr_-framework/wikis/Home">完整文档 Wiki</a>
+  <a href="https://gitee.com/PXY2333/pmr_-framework/blob/master/README.md" aria-current="page">简体中文</a> · <a href="https://gitee.com/PXY2333/pmr_-framework/blob/master/README.en.md">English</a> · <a href="https://gitee.com/PXY2333/pmr_-framework/wikis/Home">完整文档 Wiki</a> · <a href="https://gitee.com/PXY2333/pmr_-framework/wikis/index">AI 阅读入口</a>
 </p>
 
 **PMR（Per Module Revolution）** 为 Unity 项目提供业务分层、Global / Scene 生命周期、命令执行与撤销，以及配套的运行调试工具。编辑态配置场景和资源，运行态由框架装配并管理业务实例。
@@ -83,7 +83,7 @@ MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
 int coins = MainFrameWork.Query((PlayerSystem system) => system.CurrentCoins);
 ```
 
-进入 Play Mode，打开 `PMR_Framework > Debug > Model Panel`，选择 `PlayerModel` 查看金币。包含就绪等待脚本的完整示例见 Wiki 的「接入指南」。
+进入 Play Mode，打开 `PMR_Framework > Debug > Model Panel`，选择 `PlayerModel` 查看金币。包含就绪等待脚本的完整示例见 Wiki 的[接入指南](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南)。
 
 <a id="lifecycle"></a>
 
@@ -151,7 +151,7 @@ system.UndoCommand<AdjustCoinsCommand>();
 
 <a id="runtime-cli-ui"></a>
 
-游戏内控制台可在自己的 Canvas 添加 `PMR > CLI > CLI Runtime Helper`，设置 TMP `Input` 和可选按钮、输出引用，即可接入提交、补全和历史。详细接线、执行结果和旧版迁移见 Wiki 的「CLI 运行时接入」。
+游戏内控制台可在自己的 Canvas 添加 `PMR > CLI > CLI Runtime Helper`，设置 TMP `Input` 和可选按钮、输出引用，即可接入提交、补全和历史。详细接线、执行结果和旧版迁移见 Wiki 的[CLI 运行时接入](https://gitee.com/PXY2333/pmr_-framework/wikis/02-核心功能/04-命令与CLI/CLI运行时接入)。
 
 <a id="editor-tools"></a>
 
@@ -171,15 +171,17 @@ Editor 专用命令继承 `PMR.Editor.EditorCommand`，无需 System 或 Play Mo
 
 ## 文档与源码
 
-[完整使用手册与架构图 → Wiki](/PXY2333/pmr_-framework/wikis/Home)
+[完整使用手册与架构图 → Wiki](https://gitee.com/PXY2333/pmr_-framework/wikis/Home)
 
-首次使用从「快速开始 → 接入指南」开始；详细 API、生命周期、CLI、包管理和常见问题按 Wiki 分类查阅。
+首次使用从[接入指南](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南)开始；详细 API、生命周期、CLI、包管理和常见问题见[完整文档索引](https://gitee.com/PXY2333/pmr_-framework/wikis/文档索引)。
 
-- [项目开发流程](Skills/pmr-framework/references/game-development-workflow.md)：需求、模块选择、实现与交付。
-- [图基础与编辑器扩展](Base/Editor/BaseGraph.md)：运行时图驱动、独立窗口与嵌入式编辑器。
-- [源码](Core/) / [编辑器目录](Editor/README.md) / [程序集归属](Skills/pmr-framework/references/assemblies.md)。
-- AI 开发入口：[AGENTS.md](AGENTS.md) → [Skill Bus](Skills/skill-bus/SKILL.md)。
+给 AI 阅读时，从 [AI 阅读入口](https://gitee.com/PXY2333/pmr_-framework/wikis/index)开始，按任务选择文档。该页汇总框架约定、推荐阅读顺序与全部页面的完整 Wiki 页面 URL。
+
+- [项目开发流程](https://gitee.com/PXY2333/pmr_-framework/blob/master/Skills/pmr-framework/references/game-development-workflow.md)：需求、模块选择、实现与交付。
+- [图基础与编辑器扩展](https://gitee.com/PXY2333/pmr_-framework/blob/master/Base/Editor/BaseGraph.md)：运行时图驱动、独立窗口与嵌入式编辑器。
+- [源码](https://gitee.com/PXY2333/pmr_-framework/tree/master/Core) / [编辑器目录](https://gitee.com/PXY2333/pmr_-framework/blob/master/Editor/README.md) / [程序集归属](https://gitee.com/PXY2333/pmr_-framework/blob/master/Skills/pmr-framework/references/assemblies.md)。
+- AI 开发入口：[AGENTS.md](https://gitee.com/PXY2333/pmr_-framework/blob/master/AGENTS.md) → [Skill Bus](https://gitee.com/PXY2333/pmr_-framework/blob/master/Skills/skill-bus/SKILL.md)。
 
 ## 许可证
 
-[LICENSE](LICENSE)
+[LICENSE](https://gitee.com/PXY2333/pmr_-framework/blob/master/LICENSE)

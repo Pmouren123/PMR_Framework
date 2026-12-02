@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Branding/PMR_Logo.svg" alt="PMR Framework logo" width="128" height="128">
+  <img src="https://gitee.com/PXY2333/pmr_-framework/raw/master/Branding/PMR_Logo.svg" alt="PMR Framework logo" width="128" height="128">
 </p>
 
 <h1 align="center">PMR Framework</h1>
@@ -7,7 +7,7 @@
 <p align="center"><strong>v2.0.0</strong> · Layered Unity framework for authoring and runtime</p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md" aria-current="page">English</a> · <a href="/PXY2333/pmr_-framework/wikis/Home">Wiki (Chinese)</a>
+  <a href="https://gitee.com/PXY2333/pmr_-framework/blob/master/README.md">简体中文</a> · <a href="https://gitee.com/PXY2333/pmr_-framework/blob/master/README.en.md" aria-current="page">English</a> · <a href="https://gitee.com/PXY2333/pmr_-framework/wikis/Home">Wiki (Chinese)</a> · <a href="https://gitee.com/PXY2333/pmr_-framework/wikis/index">AI reading guide</a>
 </p>
 
 **PMR (Per Module Revolution)** provides business layers, Global / Scene lifecycles, command execution and Undo, and runtime debugging tools for Unity. Configure scenes and assets in the editor; the framework assembles and manages business instances at runtime.
@@ -83,7 +83,7 @@ MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
 int coins = MainFrameWork.Query((PlayerSystem system) => system.CurrentCoins);
 ```
 
-Enter Play Mode, open `PMR_Framework > Debug > Model Panel`, and select `PlayerModel` to inspect coins. The Wiki's “接入指南” includes a complete example with a readiness-waiting script.
+Enter Play Mode, open `PMR_Framework > Debug > Model Panel`, and select `PlayerModel` to inspect coins. The Wiki's [setup guide](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南) includes a complete example with a readiness-waiting script.
 
 <a id="lifecycle"></a>
 
@@ -151,7 +151,7 @@ system.UndoCommand<AdjustCoinsCommand>();
 
 <a id="runtime-cli-ui"></a>
 
-For an in-game console, add `PMR > CLI > CLI Runtime Helper` to your Canvas and assign its TMP `Input` and optional button/output references. It handles submission, completion, and input history. See “CLI 运行时接入” in the Wiki for wiring, results, and migration.
+For an in-game console, add `PMR > CLI > CLI Runtime Helper` to your Canvas and assign its TMP `Input` and optional button/output references. It handles submission, completion, and input history. See the Wiki's [runtime CLI guide](https://gitee.com/PXY2333/pmr_-framework/wikis/02-核心功能/04-命令与CLI/CLI运行时接入) for wiring, results, and migration.
 
 <a id="editor-tools"></a>
 
@@ -171,15 +171,17 @@ Editor-only commands derive from `PMR.Editor.EditorCommand`, requiring no System
 
 ## Documentation and source
 
-[Full user guide and architecture diagrams → Wiki (Chinese)](/PXY2333/pmr_-framework/wikis/Home)
+[Full user guide and architecture diagrams → Wiki (Chinese)](https://gitee.com/PXY2333/pmr_-framework/wikis/Home)
 
-Start with “快速开始 → 接入指南”. Browse the Wiki for detailed APIs, lifecycles, CLI, package management, and troubleshooting.
+Start with the [setup guide](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南). Browse the [full document index](https://gitee.com/PXY2333/pmr_-framework/wikis/文档索引) for detailed APIs, lifecycles, CLI, package management, and troubleshooting.
 
-- [Game development workflow](Skills/pmr-framework/references/game-development-workflow.md): requirements, module selection, implementation, and delivery.
-- [Graph and editor foundations](Base/Editor/BaseGraph.md): runtime graph drivers, standalone windows, and embedded editors.
-- [Source](Core/) / [Editor directory](Editor/README.md) / [Assembly ownership](Skills/pmr-framework/references/assemblies.md).
-- AI development entry: [AGENTS.md](AGENTS.md) → [Skill Bus](Skills/skill-bus/SKILL.md).
+For AI readers, start with the [AI reading guide](https://gitee.com/PXY2333/pmr_-framework/wikis/index), then select pages by task. It collects framework conventions, a recommended reading order, and full Wiki page URLs without .md suffixes.
+
+- [Game development workflow](https://gitee.com/PXY2333/pmr_-framework/blob/master/Skills/pmr-framework/references/game-development-workflow.md): requirements, module selection, implementation, and delivery.
+- [Graph and editor foundations](https://gitee.com/PXY2333/pmr_-framework/blob/master/Base/Editor/BaseGraph.md): runtime graph drivers, standalone windows, and embedded editors.
+- [Source](https://gitee.com/PXY2333/pmr_-framework/tree/master/Core) / [Editor directory](https://gitee.com/PXY2333/pmr_-framework/blob/master/Editor/README.md) / [Assembly ownership](https://gitee.com/PXY2333/pmr_-framework/blob/master/Skills/pmr-framework/references/assemblies.md).
+- AI development entry: [AGENTS.md](https://gitee.com/PXY2333/pmr_-framework/blob/master/AGENTS.md) → [Skill Bus](https://gitee.com/PXY2333/pmr_-framework/blob/master/Skills/skill-bus/SKILL.md).
 
 ## License
 
-[LICENSE](LICENSE)
+[LICENSE](https://gitee.com/PXY2333/pmr_-framework/blob/master/LICENSE)
