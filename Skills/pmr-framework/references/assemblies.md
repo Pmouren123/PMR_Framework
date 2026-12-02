@@ -8,7 +8,7 @@
 
 | 程序集 | 源码范围 | 平台 | 直接引用 | 边界用途 |
 | --- | --- | --- | --- | --- |
-| `PMRFramework` | `Base`、`Core`、`Interfaces`、`AttributeRegistration`、`Utilities`、`CLIRunTimeCore`、根目录 AssemblyInfo | 全平台 | Addressables、ResourceManager、uGUI、TMP | 框架生命周期、注册、基础设施及完整内置 CLI；不包含可选模块源码 |
+| `PMRFramework` | `Base`（排除 `Base/Editor`，包含 `Base/Graphs`）、`Core`、`Interfaces`、`AttributeRegistration`、`Utilities`、`CLIRunTimeCore`、根目录 AssemblyInfo | 全平台 | Addressables、ResourceManager、uGUI、TMP | 框架生命周期、注册、基础设施及完整内置 CLI；不包含可选模块源码 |
 | `PMR.Audio` | `Modules/pmr_-audio/Runtime` | 全平台 | PMRFramework、Addressables、ResourceManager | 音频加载、播放、配置和组件 |
 | `PMR.UI` | `Modules/pmr_-ui/Runtime`，排除 InputSystem 子程序集 | 全平台 | PMRFramework、uGUI | 面板、装饰器、排序和 UI 路由 |
 | `PMR.UI.InputSystem` | UI 的 `Runtime/InputSystem` | Input System 已安装且启用 | PMRFramework、PMR.UI、Unity.InputSystem、uGUI | 可选输入系统适配，不反向引用到 PMR.UI |
@@ -27,7 +27,7 @@ Audio 和 Project Matrix 的 `PMR_ADDRESSABLES` 分别由自己的 `versionDefin
 
 | 程序集 | 源码范围 | 直接引用与用途 |
 | --- | --- | --- |
-| `PMRFrameworkEditor` | 框架 `Editor` | PMRFramework；公共编辑器工具、调试、CLI 和包管理，不引用可选模块 |
+| `PMRFrameworkEditor` | 框架 `Editor`，及通过 `.asmref` 接入的 `Base/Editor` | PMRFramework；公共编辑器基类、工具、调试、CLI 和包管理，不引用可选模块 |
 | `PMR.Audio.Editor` | Audio `Editor` | PMR.Audio、PMRFramework、PMRFrameworkEditor、Addressables 运行时及编辑器 API |
 | `PMRUIEditor` | UI `Editor`，排除 MCP | PMR.UI、PMRFramework、PMRFrameworkEditor、uGUI、TMP |
 | `PMRUIEditor.MCP` | UI `Editor/MCP` | PMRUIEditor、PMR.UnityMCP.Editor、PMRFramework、PMRFrameworkEditor；显式桥接两个可选工具 |

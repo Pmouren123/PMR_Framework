@@ -1,18 +1,22 @@
 ---
 name: pmr-editor-toolkit
-description: Build or refactor PMR Unity inspectors and editor windows with the shared PMR Inspector controls and searchable tree-detail window base. Use for Inspector tabs, hierarchical sections or breadcrumbs, and left-tree/right-editor tools; do not use for runtime UI or PMR panel-registry automation.
+description: Build or refactor PMR inspectors, data windows and GraphView editor bases, including node/port contracts, optional custom blackboards and editor host APIs. Use for Inspector tabs, tree-detail tools and BaseGraph authoring; not runtime UI or PMR panel-registry automation.
 ---
 
 # PMR Editor Toolkit
 
 Use the reusable APIs under `pmr_-framework/Editor/Toolkit` instead of rebuilding tabs, search fields, split panes, or tree selection in each window.
 
-See [the Editor directory guide](../../Editor/README.md) for source ownership. Shared editor bases and tab interfaces live in `Editor/Toolkit`; module authoring lives in `Editor/Modules`, and debug consumers live in `Editor/Diagnostics`. Preserve existing type identities and script GUIDs when reorganizing files.
+For game data authoring, build separate functional editors owned by the game's system modules (levels, combat, inventory, etc.), not by installable PMR packages. Follow [data authoring delivery](../pmr-framework/references/game-development-workflow.md#4-按游戏系统模块交付数据与编辑器). A shared base or launcher is appropriate; a single all-game config form is not. Provide domain operations and validation beyond a raw default Inspector. Put game consumers in their own module's Editor directory/assembly; keep the shared toolkit itself in PMRFrameworkEditor. Persist edits with SerializedObject or Undo, save only affected assets, and state when runtime reads them.
+
+See [the Editor directory guide](../../Editor/README.md) for source ownership. Inspector controls, search-tree infrastructure and tab interfaces live in `Editor/Toolkit`; `BaseDataWindow`, `BaseGraphWindow`, GraphView and editor host contracts live in `Base/Editor`, sharing `PMRFrameworkEditor` via `.asmref`. Runtime graph bases live in `Base/Graphs` and `PMRFramework`. Module authoring lives in `Editor/Modules`, and debug consumers live in `Editor/Diagnostics`. Preserve existing type identities and script GUIDs when reorganizing files.
 
 ## Choose The Surface
 
 - Use `PMR_InspectorGUI` for Inspector tabs, three-level foldout section bars, and hierarchy breadcrumbs.
 - Derive from `PMR_SearchTreeEditorWindow<T>` for searchable left navigation with a resizable right editor.
+- Use `BaseDataWindow<T>` for reusable data authoring. Framework compatibility adapters `ModuleWindow<T> : BaseDataWindow<T>` and `ModuleDataWindow<T> : ModuleWindow<T>` also live in `Base/Editor` under `PMR.Editor`, so existing consumers keep their class names. Put game folder conventions in concrete business windows by overriding `SearchRoot`; do not move reusable adapters into game code.
+- Use abstract `BaseGraphWindow<TGraph>` and `BaseGraphAsset` for visual flow authoring; read [the BaseGraph contract](../../Base/Editor/BaseGraph.md). The base supplies no standalone menu, window instance or SO creation. Nodes and blackboards are extension bases; create only concrete business nodes. Port connectability/limits are code APIs, and only port names appear in their Inspector section. Blackboard is disabled by default; enabling it requires module-supplied property types, runtime blackboard and editor view. Upper layers supply APIs through `IBaseGraphEditorHost` and the runtime host type, rather than views/drivers locating concrete windows, Systems or Models.
 - Use `PMR_SearchTreeNode<T>.Group` and `.Item` to describe the tree. A flat list is a sequence of root item nodes.
 - Override `WindowHeaderHeight` and `DrawWindowHeader` for a full-width tab bar or similar header above the split panes.
 - For event diagnostics, use `Editor/Diagnostics/PMR_EventRegister.cs` as the reference consumer: group the left tree by EventCenter or declaring script, assign the matching `MonoScript` icon to group nodes, and render the selected concrete event in the right detail pane.

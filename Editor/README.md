@@ -2,6 +2,8 @@
 
 本目录的脚本统一由根目录的 `PMRFrameworkEditor.asmdef` 编译，仅用于 Unity Editor。
 
+框架 `Base/Editor` 下的 `BaseDataWindow`、`BaseGraphWindow`、GraphView 与宿主接口通过 `PMRFrameworkEditor.asmref` 共享此程序集。运行时图数据与驱动在 `Base/Graphs`，属于 `PMRFramework`。图编辑基类的继承、端口与可选黑板约定见 [BaseGraph](../Base/Editor/BaseGraph.md)。
+
 | 目录 | 职责 |
 | --- | --- |
 | [Build](Build/) | 构建前校验，例如 CLI 代码归属检查 |
