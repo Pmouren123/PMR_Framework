@@ -51,7 +51,7 @@ Set `pretty:true` for indented responses. `overwrite` defaults to false and is c
 
 Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source resolved from module JSON `gitUrl`, then import origin, then the official registry. The framework is not a package record; update it with `update_framework`.
 
-Package records may also carry declared module dependencies. `download` and `install` resolve only the named registration; it does not auto-install that module's dependencies. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Dependency resolution and install planning live in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
+Package records may also carry declared module dependencies. `download` and `install` resolve the named registration to its Git source; they do not parse `module.dependencies` to install missing dependencies. The shared importer then discovers all top-level module workspaces in that source, without filtering them again by the selected package ID. One Git source can therefore import multiple workspaces; inspect `importedWorkspacePaths` for the actual result. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Verify discovery in `PMR_ModulePackageImporter.FindWorkspaceRoots` and the AI dispatch in `PMR_ModulePackageAI.Install`; dependency planning lives in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
 
 Important response codes:
 
