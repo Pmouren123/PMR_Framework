@@ -204,6 +204,7 @@ internal static class Program
         Check(typeof(PMR_BaseSystem).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic) == null &&
             typeof(PMR_BaseSystem).GetMethod("OnDestroy", BindingFlags.Instance | BindingFlags.NonPublic) == null, "business base exposes no Unity lifecycle hooks");
         checks += FailureChecks.Run();
+        checks += SlotChecks.Run();
         Console.WriteLine($"PASS: {checks} lifecycle checks");
     }
 }

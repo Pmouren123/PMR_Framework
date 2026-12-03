@@ -51,7 +51,9 @@ Set `pretty:true` for indented responses. `overwrite` defaults to false and is c
 
 Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source resolved from module JSON `gitUrl`, then import origin, then the official registry. The framework is not a package record; update it with `update_framework`.
 
-Package records may also carry declared module dependencies. `download` and `install` resolve the named registration to its Git source; they do not parse `module.dependencies` to install missing dependencies. The shared importer then discovers all top-level module workspaces in that source, without filtering them again by the selected package ID. One Git source can therefore import multiple workspaces; inspect `importedWorkspacePaths` for the actual result. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Verify discovery in `PMR_ModulePackageImporter.FindWorkspaceRoots` and the AI dispatch in `PMR_ModulePackageAI.Install`; dependency planning lives in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
+Package records do not expose a dependencies field; read the module JSON at `configPath` or use the package-manager dependency UI. `download` and `install` resolve the named registration to its Git source; they do not parse `module.dependencies` to install missing dependencies. The shared importer then discovers all top-level module workspaces in that source, without filtering them again by the selected package ID. One Git source can therefore import multiple workspaces; inspect `importedWorkspacePaths` for the actual result. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Verify discovery in `PMR_ModulePackageImporter.FindWorkspaceRoots` and the AI dispatch in `PMR_ModulePackageAI.Install`; dependency planning lives in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
+
+For `check_updates`, inspect each package's `updateStatus`: a top-level `ok:true` can still contain `check_failed: ...` entries. `update` checks version availability before confirmation and returns `up_to_date` when no newer version is found, even with `overwrite:true`; that flag acknowledges replacement and does not force same-version refresh.
 
 Important response codes:
 
@@ -124,7 +126,7 @@ Import a disk workspace:
 {"action":"import","source":"disk","path":"D:/PMRModules/MyModule","confirm":true}
 ```
 
-Import a module integration pack JSON (`com.pmr.framework.module-bundle`). The pack stores a package name plus module display names, Git URLs, and optional dependency ids; each Git URL is imported in order, with listed dependencies ordered before the entries that require them:
+Import a module integration pack JSON (`com.pmr.framework.module-bundle`). The pack stores a package name plus module display names, Git URLs, and optional dependency references. Its current ordering matches references against each entry's trimmed displayName, not the imported module JSON's module.id; blank names have no dependency-match identity. Each Git URL is imported in the resulting order, with matched dependencies before their dependents:
 
 ```json
 {"action":"import","source":"bundle","path":"Assets/pmr_-framework/Editor/PMR_PackageManager/Config/Bundles/Starter.json"}

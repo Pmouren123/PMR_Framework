@@ -33,6 +33,8 @@ Before changing persistence, inspect `PMR_StorageSystem.LoadModel` and the selec
 
 ## Add a System
 
+For optional Model Slots, follow [Slot contracts and examples](../../../Base/Models/Slots.md). Keep ordinary Model state as fields/properties unless cache lifetime warrants Slots. A Model stores Position handles and uses its base API; Slot subclasses implement typed Read/Modify and cleanup. There is no Slot registration or universal Add/Remove. Model Panel lists occupancies, reads selected Slot data, and supports ordinary fill. Play Mode EditorCommands `/DigSlot <Model,Slot>` and `/FillSlot <Model,Slot>` use shared CLI Undo; fills require explicit detached snapshots.
+
 From UI or other consumers, prefer `MainFrameWork.Call<CombatSystem>(system => system.BusinessMethod())` or the owning `ScenesFramework.Call`. For a return value, use `Query((CombatSystem system) => system.Value)`. Use Try variants when the target can legitimately be absent. Within a System, use protected `GetLocalModel<T>()` and `GetLocalSystem<T>()` for dependencies in its own owner; keep explicit facade calls when deliberately addressing a different owner. Lookup only queries, and business dispatch requires synchronous initialization; use the owner's `InitializeSystem<T>()` / `InitializeModel<T>()` for explicitly deferred instances. Direct invocation is synchronous and has no automatic Undo; compose hosted Commands inside the business method when reversal is required.
 
 ```csharp

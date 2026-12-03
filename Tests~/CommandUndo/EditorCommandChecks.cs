@@ -75,6 +75,7 @@ internal static class EditorCommandChecks
         Check(!runtime.Logs.Any(log => log.Message == "hello"), "runtime output isolation");
         Check(Call("execute", "/gm -1").code == "COMMAND_REJECTED", "offline editor does not authorize business commands");
         BasicCommands();
+        SlotCommandChecks.Run();
         ToolBarMappings();
         MappingWrites();
         Console.WriteLine("PASS: EditorCommand AI bridge discovery, authority, output, completion, Undo, async polling, idempotency, reset and runtime isolation");

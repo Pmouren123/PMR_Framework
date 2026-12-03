@@ -6,6 +6,8 @@ These checks compile the production PMR_BaseSystem, CommandExecutor, CommandHist
 
 The framework-owned CLIRuntimeHelper remains excluded because its UI bindings require Unity UI and TextMeshPro. These checks supplement full Unity compilation and an editor smoke check.
 
+Slot command checks use the production Model/Slot implementations and both EditorCommands. They verify comma/quoted arguments, Model ambiguity, exact Position selection, fill snapshot rejection before mutation, data and original-handle restoration, dig/fill Undo ordering and lifecycle isolation. Append `-p:BaseIntermediateOutputPath=E:/UnityProject/PMRTest/Temp/PMRSlotCommandChecks/obj/ -p:OutputPath=E:/UnityProject/PMRTest/Temp/PMRSlotCommandChecks/bin/` to keep build output outside the checkout (adjust the project path).
+
 EditorCommand checks also compile the production Editor core, discovery catalog and PMR_CLIBridge with Unity/service stubs. They cover offline AI discovery, command groups, execution without GM, shared output, completion/help, retry idempotency, Undo, async polling/busy state, reset retention and isolation from runtime sessions. They do not replace a real Unity UI or MCP transport smoke check.
 
 Basic command checks cover ToolBarUse path handling (spaces, Unicode and quotes), invalid/failed menu dispatch, AI retry deduplication, exclusion of menu actions without Undo while preserving earlier receipts, AssetPing asset lookup, and SelectionInfo output without changing Undo history.

@@ -94,6 +94,18 @@ namespace PMR
         public ModelTagAttribute(params string[] tags) : base(tags) { }
     }
 
+    [AttributeUsage(AttributeTargets.Class, Inherited = true)]
+    public sealed class SlotAliasAttribute : PMR_AliasAttribute
+    {
+        public SlotAliasAttribute(string alias) : base(alias) { }
+    }
+
+    [AttributeUsage(AttributeTargets.Class, Inherited = true)]
+    public sealed class SlotTagAttribute : PMR_TagAttribute
+    {
+        public SlotTagAttribute(params string[] tags) : base(tags) { }
+    }
+
     [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
     public sealed class CommandAliasAttribute : PMR_AliasAttribute
     {

@@ -12,7 +12,7 @@ Use read-only discovery during new-game or substantial-feature planning even whe
 ## Workflow
 
 1. Confirm Unity is ready and scripts are compiled, then call `status`.
-2. Use `list` or `get` to resolve exact package IDs and installation state. For official packages, use `list(scope="official", query="...")`, then `download(id="<returned id>")` to preview. `download` downloads and installs from the registered Git URL into `Modules`; `install` is a compatible alias. No caller-supplied URL is needed. It does not automatically install dependencies; use the package window dependency plan or install dependencies explicitly.
+2. Use `list` or `get` to resolve exact package IDs and installation state. Records do not expose dependencies; inspect the returned `configPath` JSON or the package window dependency plan. For official packages, use `list(scope="official", query="...")`, then `download(id="<returned id>")` to preview. `download` downloads and installs from the registered Git URL into `Modules`; `install` is a compatible alias. No caller-supplied URL is needed. It does not automatically install dependencies; use the package window dependency plan or install dependencies explicitly.
 3. Use `check_updates` to fetch Git-backed packages and compare local and remote versions. This does not replace local workspaces.
 4. Send a mutation without `confirm` to obtain its preflight response.
 5. After checking the returned target and paths, repeat the request with `confirm:true`.

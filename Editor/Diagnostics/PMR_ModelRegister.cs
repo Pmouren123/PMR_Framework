@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using PMR.Editor;
 using PMR_Model;
 using UnityEditor;
@@ -13,6 +12,9 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
     private List<PMR_DebugModelItem> models = new List<PMR_DebugModelItem>();
     private List<PMR_ModelValueNode> valueRows;
     private string selectedModelId;
+    private SlotPosition selectedPosition;
+    private readonly Dictionary<Type, MonoScript> scriptCache = new Dictionary<Type, MonoScript>();
+    private string releaseError;
     private double nextRefreshTime;
 
     [MenuItem("PMR_Framework/Debug/Model Panel")]
@@ -39,6 +41,7 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
     {
         EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
         valueRows = null;
+        selectedPosition = null;
         base.OnDisable();
     }
 
@@ -55,7 +58,7 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
 
         nextRefreshTime = EditorApplication.timeSinceStartup + RefreshInterval;
         List<PMR_DebugModelItem> current = CollectLiveModels();
-        // Value changes invalidate only the selected snapshot; keep tree selection and scroll stable.
+        // Model discovery reads metadata only. Data snapshots belong exclusively to the selected Slot.
         valueRows = null;
         if (HasModelListChanged(current))
             ReloadTree();
@@ -66,6 +69,8 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
     {
         models.Clear();
         valueRows = null;
+        selectedPosition = null;
+        releaseError = null;
         EditorApplication.delayCall += () =>
         {
             if (this != null)
@@ -76,7 +81,7 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
     protected override void DrawWindowHeader(Rect rect)
     {
         string subtitle = Application.isPlaying
-            ? "选择 Model 查看当前值，展开对象、列表或字典后读取内容"
+            ? "选择 Model 查看 Slots，选择 Slot 查看实时数据或填坑释放"
             : "运行后显示已实例化的 Model";
         PMR_DebugPanelUtility.DrawHeader(rect, "Models", subtitle);
     }
@@ -113,31 +118,114 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
     {
         string id = node?.Value?.id;
         if (selectedModelId != id)
+        {
             expandedPaths.Clear();
+            selectedPosition = null;
+            releaseError = null;
+        }
         selectedModelId = id;
         valueRows = null;
     }
 
     protected override void DrawGroupEditor(PMR_SearchTreeNode<PMR_DebugModelItem> group)
     {
-        EditorGUILayout.LabelField(group.Children.Count == 0 ? "暂无已实例化的 Model" : "选择 Model 查看数据");
+        EditorGUILayout.LabelField(group.Children.Count == 0 ? "暂无已实例化的 Model" : "选择 Model 查看 Slots");
     }
 
     protected override void DrawItemEditor(PMR_DebugModelItem summary)
     {
-        if (valueRows == null)
+        PMR_BaseModel model = PMR_DebugInspector.FindLiveModel(summary.id);
+        if (model == null)
         {
-            PMR_BaseModel model = PMR_DebugInspector.FindLiveModel(summary.id);
-            if (model == null)
-            {
-                EditorGUILayout.LabelField("实例已释放");
-                return;
-            }
-            valueRows = PMR_ModelValueNode.CreateModelRows(model);
+            valueRows = null;
+            selectedPosition = null;
+            EditorGUILayout.LabelField("Model 实例已释放");
+            return;
         }
+
+        using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
+        {
+            EditorGUILayout.LabelField(string.IsNullOrEmpty(summary.alias) ? summary.typeName : summary.alias,
+                PMR_DebugPanelUtility.HeadingStyle);
+            EditorGUILayout.LabelField(summary.fullName, EditorStyles.miniLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                PMR_DebugPanelUtility.DrawBadge(model.IsInitialized ? "Initialized" : "Not initialized", model.IsInitialized);
+                PMR_DebugPanelUtility.DrawBadge(model.SlotCount + " Slots");
+                GUILayout.FlexibleSpace();
+                PMR_DebugPanelUtility.DrawScriptButton(model.GetType(), scriptCache, "PMR Model Panel");
+            }
+        }
+
+        PMR_DebugPanelUtility.DrawSection("Slots", "Slot 为可选能力；选择一个槽位查看本次占用的实时数据。");
+        if (!string.IsNullOrEmpty(releaseError)) EditorGUILayout.HelpBox(releaseError, MessageType.Error);
+        if (model.SlotCount == 0)
+        {
+            valueRows = null;
+            selectedPosition = null;
+            EditorGUILayout.HelpBox("暂无 Slot。此 Model 可以继续使用普通字段和属性。", MessageType.Info);
+            return;
+        }
+
+        foreach (SlotPosition position in model.Positions)
+        {
+            PMR_RegistrationMetadata metadata = PMR_RegistrationMetadata.Get(position.SlotType);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                string title = metadata.DisplayName(position.SlotType) + "  #" + position.Id;
+                if (metadata.Tags.Length > 0) title = string.Join(" / ", metadata.Tags) + " / " + title;
+                if (GUILayout.Toggle(ReferenceEquals(selectedPosition, position), title, "Button") &&
+                    !ReferenceEquals(selectedPosition, position))
+                {
+                    selectedPosition = position;
+                    valueRows = null;
+                    releaseError = null;
+                    expandedPaths.Clear();
+                    expandedPaths.Add(summary.id + "/slot:" + position.Id + "/Data");
+                }
+                if (GUILayout.Button("填坑（释放）", GUILayout.Width(100f))) QueueFill(summary.id, position);
+            }
+        }
+
+        if (selectedPosition == null || !model.TryGetSlot(selectedPosition, out BaseSlot slot))
+        {
+            selectedPosition = null;
+            valueRows = null;
+            EditorGUILayout.HelpBox("选择 Slot 查看实时数据。", MessageType.Info);
+            return;
+        }
+
+        EditorGUILayout.Space(8);
+        PMR_DebugPanelUtility.DrawSection("Slot 实时数据", slot.GetType().FullName);
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            PMR_DebugPanelUtility.DrawBadge("Position #" + selectedPosition.Id, true);
+            GUILayout.FlexibleSpace();
+            PMR_DebugPanelUtility.DrawScriptButton(slot.GetType(), scriptCache, "PMR Slot Panel");
+            if (GUILayout.Button("填坑（释放）", GUILayout.Width(100f))) QueueFill(summary.id, selectedPosition);
+        }
+        if (valueRows == null) valueRows = PMR_ModelValueNode.CreateSlotRows(slot);
         var ancestors = new List<object>();
         foreach (PMR_ModelValueNode row in valueRows)
-            DrawValue(row, summary.id + "/" + row.Name, ancestors);
+            DrawValue(row, summary.id + "/slot:" + selectedPosition.Id + "/" + row.Name, ancestors);
+    }
+
+    private void QueueFill(string modelId, SlotPosition position)
+    {
+        EditorApplication.delayCall += () =>
+        {
+            if (this == null || !Application.isPlaying) return;
+            PMR_BaseModel model = PMR_DebugInspector.FindLiveModel(modelId);
+            if (model == null || !model.TryGetSlot(position, out BaseSlot _)) return;
+            try { model.FillSlot(position); releaseError = null; }
+            catch (Exception error) { releaseError = error.ToString(); Debug.LogException(error); }
+            finally
+            {
+                valueRows = null;
+                if (ReferenceEquals(selectedPosition, position)) selectedPosition = null;
+                Repaint();
+            }
+        };
     }
 
     private void DrawValue(PMR_ModelValueNode node, string path, List<object> ancestors)
@@ -157,6 +245,7 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
             if (node.Error != null) EditorGUILayout.LabelField(new GUIContent("读取失败", node.Error));
             else if (target == null) EditorGUILayout.LabelField("null");
             else if (ancestors.Exists(parent => ReferenceEquals(parent, target))) EditorGUILayout.LabelField("↻");
+            else if (ancestors.Count >= 32) EditorGUILayout.LabelField("达到显示深度上限");
             else
             {
                 ancestors.Add(target);
@@ -172,38 +261,8 @@ public class PMR_ModelRegister : PMR_SearchTreeEditorWindow<PMR_DebugModelItem>
         }
 
         object current = node.GetValue();
-        if (!node.IsEditable || node.Error != null)
-        {
-            EditorGUILayout.LabelField(content, new GUIContent(node.Error == null
-                ? PMR_ModelValueNode.FormatSimple(current) : "读取失败", node.Error));
-            return;
-        }
-
-        EditorGUI.BeginChangeCheck();
-        object edited = DrawEditableValue(content, node.ValueType, current);
-        if (EditorGUI.EndChangeCheck()) node.SetValue(edited);
-    }
-
-    private static object DrawEditableValue(GUIContent label, Type type, object value)
-    {
-        if (type == typeof(string)) return EditorGUILayout.TextField(label, (string)value ?? string.Empty);
-        if (type == typeof(bool)) return EditorGUILayout.Toggle(label, (bool)value);
-        if (type == typeof(int)) return EditorGUILayout.IntField(label, (int)value);
-        if (type == typeof(long)) return EditorGUILayout.LongField(label, (long)value);
-        if (type == typeof(float)) return EditorGUILayout.FloatField(label, (float)value);
-        if (type == typeof(double)) return EditorGUILayout.DoubleField(label, (double)value);
-        if (type.IsEnum) return type.IsDefined(typeof(FlagsAttribute), false)
-            ? EditorGUILayout.EnumFlagsField(label, (Enum)value) : EditorGUILayout.EnumPopup(label, (Enum)value);
-        if (type == typeof(Vector2)) return EditorGUILayout.Vector2Field(label, (Vector2)value);
-        if (type == typeof(Vector3)) return EditorGUILayout.Vector3Field(label, (Vector3)value);
-        if (type == typeof(Vector4)) return EditorGUILayout.Vector4Field(label, (Vector4)value);
-        if (type == typeof(Vector2Int)) return EditorGUILayout.Vector2IntField(label, (Vector2Int)value);
-        if (type == typeof(Vector3Int)) return EditorGUILayout.Vector3IntField(label, (Vector3Int)value);
-        if (type == typeof(Color)) return EditorGUILayout.ColorField(label, (Color)value);
-        string text = EditorGUILayout.DelayedTextField(label, PMR_ModelValueNode.FormatSimple(value));
-        try { return Convert.ChangeType(text, type, CultureInfo.InvariantCulture); }
-        catch (FormatException) { return value; }
-        catch (OverflowException) { return value; }
+        EditorGUILayout.LabelField(content, new GUIContent(node.Error == null
+            ? PMR_ModelValueNode.FormatSimple(current) : "读取失败", node.Error));
     }
     private static List<PMR_DebugModelItem> CollectLiveModels()
     {

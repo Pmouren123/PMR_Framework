@@ -19,7 +19,7 @@
 | System / Model / Command / Event | Systems organize flows, Models hold state, Commands perform operations, Events notify changes |
 | Global / Scene ownership | Initialize, update, and dispose persistent and scene-owned objects |
 | Commands and CLI | Reuse operations across business code, debug panels, and text input, with per-execution Undo |
-| Runtime debugging | Inspect Systems, edit live Models, examine events, and execute commands |
+| Runtime debugging | Inspect Systems, view live Model Slot data, examine events, and execute commands |
 | Graph and editor foundations | Extend business graphs, data windows, Inspectors, and node editors |
 | Utilities | Pools, mailboxes, collections, service containers, and scene object routing |
 
@@ -83,7 +83,7 @@ MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
 int coins = MainFrameWork.Query((PlayerSystem system) => system.CurrentCoins);
 ```
 
-Enter Play Mode, open `PMR_Framework > Debug > Model Panel`, and select `PlayerModel` to inspect coins. The Wiki's [setup guide](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南) includes a complete example with a readiness-waiting script.
+Enter Play Mode and read coins with Query above. Model Panel shows Model metadata and optional Slots; it no longer monitors ordinary fields. The Wiki's [setup guide](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南) includes a complete example with a readiness-waiting script.
 
 <a id="lifecycle"></a>
 
@@ -160,12 +160,14 @@ For an in-game console, add `PMR > CLI > CLI Runtime Helper` to your Canvas and 
 | Unity menu (under `PMR_Framework > Debug`) | Purpose |
 | --- | --- |
 | `System Panel` | Select a System, execute Commands, and Undo |
-| `Model Panel` | Inspect instantiated Models and edit writable data; business code owns persistence |
+| `Model Panel` | List Model Slots, inspect a selected Slot's live data, and fill/release its occupancy |
 | `事件统计` | Inspect events and listeners |
 | `PMR CLI` | Command input, logs, and Undo |
 | `PMR CLI 命令查询` | Search commands, inspect usage, manage favorites, and create command scripts |
 
-Editor-only commands derive from `PMR.Editor.EditorCommand`, requiring no System or Play Mode. Configure panel names and folders with `SystemAlias/Tag`, `ModelAlias/Tag`, and `CommandAlias/Tag`, independently of CLI invocation names.
+Editor-only commands derive from `PMR.Editor.EditorCommand` and need no System host; individual commands decide whether Play Mode is required. Configure panel names and folders with `SystemAlias/Tag`, `ModelAlias/Tag`, and `CommandAlias/Tag`, independently of CLI invocation names.
+
+Slots are optional, mainly for medium and large projects. Models retain `SlotPosition` handles and use the base `DigSlot/GetSlot/FillSlot` APIs for fixed-shape data and cache lifetimes; ordinary fields and Data APIs remain available. Slots need no registration; optional `SlotAlias/Tag` metadata controls presentation. Play Mode Editor commands `/DigSlot <Model,Slot>` and `/FillSlot <Model,Slot>` support CLI Undo; undoable fills require a restorable Slot snapshot. See the [Slot contract and examples](Base/Models/Slots.md).
 
 <a id="source"></a>
 

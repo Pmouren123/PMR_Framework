@@ -21,7 +21,7 @@ See [the Editor directory guide](../../Editor/README.md) for source ownership. I
 - Use `PMR_SearchTreeNode<T>.Group` and `.Item` to describe the tree. A flat list is a sequence of root item nodes.
 - Override `WindowHeaderHeight` and `DrawWindowHeader` for a full-width tab bar or similar header above the split panes.
 - For event diagnostics, use `Editor/Diagnostics/PMR_EventRegister.cs` as the reference consumer: group the left tree by EventCenter or declaring script, assign the matching `MonoScript` icon to group nodes, and render the selected concrete event in the right detail pane.
-- Runtime event test controls must be selected from the reflected generic argument type. Use typed controls for supported primitives, vectors, colors, and enums; do not accept an arbitrary string and call `Convert.ChangeType` for every event type. Unsupported custom types must remain non-invokable until a type-specific control is added.
+- Keep the event statistics window observational: show subscribers, scopes and invocation counts; do not add parameter injection, reflective event invocation, or subscription clearing (including on Play Mode transitions). Reflection is used only for discovery and diagnostic reads; runtime dispatch uses UnityAction delegates directly.
 
 Read [references/api.md](references/api.md) for signatures, examples, and extension hooks.
 For the batch C# creator's base-class presets and generation rules, see [script creation](references/api.md#batch-c-script-creation).
@@ -31,6 +31,7 @@ For the batch C# creator's base-class presets and generation rules, see [script 
 - Keep these tools in the `PMRFrameworkEditor` assembly and `PMR.Editor` namespace. Never reference `UnityEditor` from runtime PMR code.
 - Give every tree node a stable key derived from persistent identity such as an asset GUID or database ID. Display names are not identity.
 - Keep `BuildTree` read-only. Perform asset creation, deletion, Undo, and saving only in explicit command hooks. Folder creation belongs in those command hooks, not in `BuildTree`.
+- Model diagnostics list actual Slot Positions without reading Model fields. Read only the selected Slot's `ReadData()` output for live details; keep it read-only and route fill through the owning Model's `FillSlot`, deferred outside GUI drawing. Use Position identity, not Slot type/display name, and revalidate before actions. See [Slot contracts](../../Base/Models/Slots.md).
 - The default detail editor works for `UnityEngine.Object`. Override `DrawItemEditor` for plain C# data.
 - Rebuilding tree nodes for the same selected value preserves its cached Inspector and transient operations. Changing or clearing the selected value destroys the old Inspector and triggers its cleanup; do not tie Inspector lifetime to navigation-node object identity.
 - If a derived window overrides `OnEnable`, `OnDisable`, or `OnGUI`, it must call the base implementation.

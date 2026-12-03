@@ -33,6 +33,8 @@
 ExportedObj/
 .consulo/
 *.csproj
+!Tests~/Lifecycle/LifecycleChecks.csproj
+!Tests~/CommandUndo/CommandUndoChecks.csproj
 *.unityproj
 *.sln
 *.suo

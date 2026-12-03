@@ -19,7 +19,7 @@
 | System / Model / Command / Event | System 组织流程，Model 保存状态，Command 封装操作，Event 通知变化 |
 | Global / Scene 归属 | 管理跨场景对象与场景内对象的初始化、更新和释放 |
 | Command 与 CLI | 业务代码、调试面板与文本入口复用同一操作，按次登记撤销 |
-| 运行调试 | 检查 System、修改运行中的 Model、查看事件和执行命令 |
+| 运行调试 | 检查 System、查看 Model 的 Slot 实时数据、查看事件和执行命令 |
 | 图与编辑器基础 | 扩展业务图、数据窗口、Inspector 和节点编辑器 |
 | 基础工具 | 对象池、消息容器、集合、服务容器与场景对象路由 |
 
@@ -83,7 +83,7 @@ MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
 int coins = MainFrameWork.Query((PlayerSystem system) => system.CurrentCoins);
 ```
 
-进入 Play Mode，打开 `PMR_Framework > Debug > Model Panel`，选择 `PlayerModel` 查看金币。包含就绪等待脚本的完整示例见 Wiki 的[接入指南](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南)。
+进入 Play Mode，通过上面的 Query 读取金币。`Model Panel` 展示 Model 元信息与可选 Slot；普通字段不再在面板实时监控。包含就绪等待脚本的完整示例见 Wiki 的[接入指南](https://gitee.com/PXY2333/pmr_-framework/wikis/01-快速开始/接入指南)。
 
 <a id="lifecycle"></a>
 
@@ -160,12 +160,14 @@ system.UndoCommand<AdjustCoinsCommand>();
 | Unity 菜单（`PMR_Framework > Debug` 下） | 用途 |
 | --- | --- |
 | `System Panel` | 选择 System，执行 Command 并撤销 |
-| `Model Panel` | 查看已实例化 Model，编辑可写数据；保存到磁盘由业务实现 |
+| `Model Panel` | 查看 Model 的 Slot 列表，选中 Slot 查看实时数据并填坑释放 |
 | `事件统计` | 查看事件与监听 |
 | `PMR CLI` | 命令输入、日志和撤销 |
 | `PMR CLI 命令查询` | 搜索命令、查看用法、收藏与创建命令脚本 |
 
-Editor 专用命令继承 `PMR.Editor.EditorCommand`，无需 System 或 Play Mode。面板名称和目录分别用 `SystemAlias/Tag`、`ModelAlias/Tag`、`CommandAlias/Tag` 配置，与 CLI 执行名独立。
+Editor 专用命令继承 `PMR.Editor.EditorCommand`，无需 System 宿主；是否需要 Play Mode 由具体命令决定。面板名称和目录分别用 `SystemAlias/Tag`、`ModelAlias/Tag`、`CommandAlias/Tag` 配置，与 CLI 执行名独立。
+
+Slot 是主要面向中大型项目的可选能力，不影响普通 Model 字段与 Data API。Model 保存 `SlotPosition`，通过基类 `DigSlot/GetSlot/FillSlot` 管理固定结构的数据与缓存。Slot 不注册，可用 `SlotAlias/Tag` 设置展示信息。Play Mode 下的 `/DigSlot <Model,Slot>` 和 `/FillSlot <Model,Slot>` 支持 CLI Undo；填坑撤销需要 Slot 提供可恢复快照。详见 [Slot 契约与示例](Base/Models/Slots.md)。
 
 <a id="source"></a>
 

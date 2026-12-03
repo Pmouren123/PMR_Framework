@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Base/Systems/PMR_BaseSystem.cs" />
+    <Compile Include="../../Core/Runtime/PMR_LifecycleErrors.cs" />
+    <Compile Include="../../Base/Models/PMR_BaseModel.cs" />
+    <Compile Include="../../Base/Models/BaseSlot.cs" />
+    <Compile Include="../../Base/Models/SlotPosition.cs" />
+    <Compile Include="../../Base/Commands/PMR_BaseCommand.cs" />
+    <Compile Include="../../Core/Commands/*.cs" />
+    <Compile Include="../../Core/Registry/PMR_SystemMgr.cs" />
+    <Compile Include="../../Core/Registry/PMR_ModelMgr.cs" />
+    <Compile Include="../../Core/Runtime/PMR_RuntimeScheduler.cs" />
+    <Compile Include="../../Core/Runtime/PMR_RuntimeContext.cs" />
+    <Compile Include="../../Core/Runtime/PMR_SystemLifecycleBridge.cs" />
+    <Compile Include="../../Interfaces/ICommand*.cs" />
+    <Compile Include="../../Interfaces/IAsyncCommand.cs" />
+    <Compile Include="../../Interfaces/ISystem.cs" />
+    <Compile Include="../../Interfaces/IModel.cs" />
+    <Compile Include="../../Interfaces/IUpdateSystem.cs" />
+    <Compile Include="../../Interfaces/IAsyncInitSystem.cs" />
+    <Compile Include="*.cs" Exclude="*UnityChecks.cs" />
+  </ItemGroup>
+</Project>

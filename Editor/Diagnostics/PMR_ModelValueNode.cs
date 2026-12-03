@@ -8,31 +8,29 @@ using UnityEngine;
 
 namespace PMR.Editor
 {
-    /// <summary>A lazy editor value: collection/object getters run only when their row is expanded.</summary>
+    /// <summary>A read-only Slot data value; nested getters run only when their row is expanded.</summary>
     internal sealed class PMR_ModelValueNode
     {
         public readonly string Name;
         public readonly Type ValueType;
         private readonly Func<object> reader;
-        private readonly Action<object> writer;
+        private const int MaxChildren = 256;
         private readonly Func<List<PMR_ModelValueNode>> childrenFactory;
         private object value;
         private bool loaded;
         private List<PMR_ModelValueNode> children;
         public string Error { get; private set; }
 
-        public PMR_ModelValueNode(string name, Type type, Func<object> read, Action<object> write = null,
+        public PMR_ModelValueNode(string name, Type type, Func<object> read,
             Func<List<PMR_ModelValueNode>> getChildren = null)
         {
             Name = name;
             ValueType = type;
             reader = read;
-            writer = write;
             childrenFactory = getChildren;
         }
 
         public bool IsExpandable => childrenFactory != null || !IsSimple(ValueType);
-        public bool IsEditable => writer != null && IsEditableType(ValueType);
 
         public object GetValue()
         {
@@ -43,26 +41,6 @@ namespace PMR.Editor
                 catch (Exception e) { Error = (e.InnerException ?? e).Message; }
             }
             return value;
-        }
-
-        public bool SetValue(object next)
-        {
-            // Class/collection identities are never replaced by the debugger.
-            if (!IsEditable) return false;
-            try
-            {
-                writer(next);
-                value = next;
-                loaded = true;
-                children = null;
-                Error = null;
-                return true;
-            }
-            catch (Exception e)
-            {
-                Error = (e.InnerException ?? e).Message;
-                return false;
-            }
         }
 
         public List<PMR_ModelValueNode> GetChildren()
@@ -79,45 +57,37 @@ namespace PMR.Editor
                     if (target is IDictionary dictionary) AddDictionary(dictionary, children);
                     else if (target is IList list) AddList(list, children);
                     else if (target is IEnumerable enumerable) AddEnumerable(enumerable, children);
-                    else if (target != null) children = CreateMembers(target, writer);
+                    else if (target != null) children = CreateMembers(target);
                 }
             }
             catch (Exception e) { Error = (e.InnerException ?? e).Message; }
             return children;
         }
 
-        public static List<PMR_ModelValueNode> CreateModelRows(PMR_BaseModel model)
+        public static List<PMR_ModelValueNode> CreateSlotRows(BaseSlot slot)
         {
-            var result = CreateMembers(model, null);
-            if (model.DataCount > 0)
-                result.Add(new PMR_ModelValueNode("Data", typeof(Dictionary<string, object>), () => model,
-                    getChildren: () => CreateDataRows(model)));
-            return result;
+            return new List<PMR_ModelValueNode>
+            {
+                new PMR_ModelValueNode("Data", slot.DataType, slot.ReadData)
+            };
         }
 
-        private static List<PMR_ModelValueNode> CreateMembers(object target, Action<object> writeBack)
+        private static List<PMR_ModelValueNode> CreateMembers(object target)
         {
             var result = new List<PMR_ModelValueNode>();
-            bool canWrite = !target.GetType().IsValueType || writeBack != null;
-            for (Type type = target.GetType(); type != null && type != typeof(PMR_BaseModel) && type != typeof(object); type = type.BaseType)
+            for (Type type = target.GetType(); type != null && type != typeof(BaseSlot) && type != typeof(object); type = type.BaseType)
             {
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
                 foreach (FieldInfo field in type.GetFields(flags))
                 {
                     if (field.IsStatic || field.Name.Contains("<") ||
                         (!field.IsPublic && field.GetCustomAttribute<SerializeField>() == null)) continue;
-                    Action<object> set = null;
-                    if (canWrite && !field.IsInitOnly && !field.IsLiteral)
-                        set = next => { field.SetValue(target, next); writeBack?.Invoke(target); };
-                    result.Add(new PMR_ModelValueNode(field.Name, field.FieldType, () => field.GetValue(target), set));
+                    result.Add(new PMR_ModelValueNode(field.Name, field.FieldType, () => field.GetValue(target)));
                 }
                 foreach (PropertyInfo property in type.GetProperties(flags))
                 {
                     if (property.GetGetMethod() == null || property.GetIndexParameters().Length != 0) continue;
-                    Action<object> set = null;
-                    if (canWrite && property.GetSetMethod(true) != null)
-                        set = next => { property.SetValue(target, next); writeBack?.Invoke(target); };
-                    result.Add(new PMR_ModelValueNode(property.Name, property.PropertyType, () => property.GetValue(target), set));
+                    result.Add(new PMR_ModelValueNode(property.Name, property.PropertyType, () => property.GetValue(target)));
                 }
             }
             return result;
@@ -127,45 +97,38 @@ namespace PMR.Editor
         {
             foreach (DictionaryEntry entry in dictionary)
             {
+                if (result.Count >= MaxChildren) { AddTruncated(result); break; }
                 object key = entry.Key;
                 object current = entry.Value;
                 result.Add(new PMR_ModelValueNode(FormatSimple(key), current?.GetType() ?? typeof(object),
-                    () => dictionary[key], dictionary.IsReadOnly ? null : (Action<object>)(next => dictionary[key] = next)));
+                    () => dictionary[key]));
             }
         }
 
         private static void AddList(IList list, List<PMR_ModelValueNode> result)
         {
-            for (int i = 0; i < list.Count; i++)
+            for (int i = 0; i < Math.Min(list.Count, MaxChildren); i++)
             {
                 int index = i;
                 object current = list[index];
                 result.Add(new PMR_ModelValueNode("[" + index + "]", current?.GetType() ?? typeof(object),
-                    () => list[index], list.IsReadOnly ? null : (Action<object>)(next => list[index] = next)));
+                    () => list[index]));
             }
+            if (list.Count > MaxChildren) AddTruncated(result);
         }
 
         private static void AddEnumerable(IEnumerable enumerable, List<PMR_ModelValueNode> result)
         {
             foreach (object current in enumerable)
             {
+                if (result.Count >= MaxChildren) { AddTruncated(result); break; }
                 object item = current;
                 result.Add(new PMR_ModelValueNode("[" + result.Count + "]", item?.GetType() ?? typeof(object), () => item));
             }
         }
 
-        private static List<PMR_ModelValueNode> CreateDataRows(PMR_BaseModel model)
-        {
-            var result = new List<PMR_ModelValueNode>();
-            foreach (string key in model.DataKeys)
-            {
-                model.TryGet(key, out object current);
-                string dataKey = key;
-                result.Add(new PMR_ModelValueNode(key, current?.GetType() ?? typeof(object),
-                    () => { model.TryGet(dataKey, out object value); return value; }, next => model.Set(dataKey, next)));
-            }
-            return result;
-        }
+        private static void AddTruncated(List<PMR_ModelValueNode> result) => result.Add(
+            new PMR_ModelValueNode("…", typeof(string), () => "仅显示前 " + MaxChildren + " 项"));
 
         public static bool IsSimple(Type type)
         {
