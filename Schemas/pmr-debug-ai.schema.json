@@ -24,6 +24,7 @@
       ]
     },
     "scope": {
+      "description": "System/Model ownership filter only; events have no scope and ignore this filter.",
       "enum": [
         "all",
         "global",
@@ -32,7 +33,7 @@
     },
     "scene": {
       "type": "string",
-      "description": "Scene or ScenesFramework key filter for scene-owned records."
+      "description": "Scene or ScenesFramework key filter for Systems/Models only; events ignore this filter."
     },
     "query": {
       "type": "string"

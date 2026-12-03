@@ -9,7 +9,7 @@ Each `ScenesFramework` is a scene-level entry. It owns Systems and Models for it
 1. `MainFrameWork.Awake` establishes the `PMR_MonoSingleton`, calls `DontDestroyOnLoad`, subscribes to Unity scene events, and initializes without a project-wide configuration asset.
 2. `Initialize` discovers placed declared System components (including inactive ones), then creates the global service container, one framework-owned `PMR_RuntimeScheduler`, and Model/System managers sharing that scheduler. It sets `MainFrameWork.IsInitialized` only after all synchronous services, Models and Systems have initialized successfully, before starting the asynchronous batch.
 3. Internal `PMR_SystemMgr` owns ordered registration and lookup; lifecycle calls delegate to the scheduler. Neither manager exposes a consumer entry point or subscribes to registration events for mutation. Consumers use the Global facade or an explicit scene framework.
-4. `PMR_RuntimeRegistry` applies explicitly registered services, injectors, System bindings, and System factories. `[RegisterModel]` / `[RegisterSystem]` are copied into that registry by `AttributeRegistration/PMR_AttributeBootstrap.cs` before `MainFrameWork.Awake`. The framework creates each missing registered Global System as a framework child and each missing registered Global Model in the Model manager. Core folders do not scan player assemblies or attributes.
+4. `PMR_RuntimeRegistry` applies explicitly registered services, injectors, System bindings, and System factories. The bundled compiler generator turns registration attributes into per-assembly factories and installs them at `AfterAssembliesLoaded`, before `MainFrameWork.Awake`. `PMR_AttributeBootstrap` retains reflection compatibility in Editor/Mono and replays generated providers after registry Reset; IL2CPP skips scanning. The framework creates each missing registered Global System as a framework child and each missing registered Global Model in the Model manager. See [AOT registration](aot.md).
 5. The framework registers Global System instances with the service container, injects them, and dispatches initialization through the scheduler in manager order. The scheduler runs registered, initialized `IAsyncInitSystem` implementations sequentially from a priority-ordered snapshot.
 6. Framework Unity `Update`, `LateUpdate`, and `FixedUpdate` enter the scheduler, which forwards to initialized, still-registered Systems implementing the matching PMR interfaces. Each phase has a reusable snapshot; removed/destroyed targets are skipped and new registrations join the next invocation of that phase.
 7. `Shutdown` stops its async coroutine and invalidates progress callbacks, disposes Systems in reverse order through the scheduler, then clears Models.
@@ -81,9 +81,9 @@ Module-owned static state must not require a direct core-to-module reference. `P
 
 - `PMR_RuntimeRegistry.RegisterSystem<T>(scope, priority)` defines auto-creation, default scope, and optional priority. A pre-placed component still requires an explicit `PMR_Framework.RegisterSystem` call unless the type is already in the registry from `[RegisterSystem]` or `RegisterSystem<T>`; registry entries are used for framework-created Systems and priority metadata.
 - `PMR_RuntimeRegistry.RegisterService`, `RegisterSystemBinding`, and `RegisterInjector` replace runtime `[PMR_Service]` and `[PMR_Inject]` discovery with typed delegates.
-- `PMR_RuntimeRegistry.RegisterModel<T>(scope, sceneKey)` defines auto-creation and default owner. Its typed factory and the manager's typed Create path first try `RegisterModelFactory<T>`, then fall back to `new T()`; their `new()` constraint still requires a public parameterless constructor. Attribute-discovered Models use the bootstrap's separate reflection factory. Ordinary Models need no additional factory registration.
+- `PMR_RuntimeRegistry.RegisterModel<T>(scope, sceneKey)` defines auto-creation and default owner. Its typed factory and the manager's typed Create path first try `RegisterModelFactory<T>`, then fall back to `new T()`; their `new()` constraint still requires a public parameterless constructor. Generated attribute registrations use direct constructor factories, preserving the attribute path's separate factory semantics; Editor/Mono reflection remains a compatibility fallback. Ordinary Models need no additional factory registration.
 - `PMR_RuntimeRegistry.RegisterFlow<T>` supplies flow metadata returned by `PMR_FlowMetadata`.
-- `[RegisterSystem]`, `[RegisterModel]`, and `[RegisterCommand]` are applied into `PMR_RuntimeRegistry` by `AttributeRegistration/PMR_AttributeBootstrap.cs` before `MainFrameWork.Awake`. Tagged Global Systems/Models are created during MainFrameWork init; tagged Scene Systems/Models are created when the matching `ScenesFramework` enters. Tagged Commands are constructed when their host System instance is created. Consumers `Get` tagged Systems/Models and `ExecuteCommand` tagged Commands. Other Attribute types remain metadata for Editor tooling.
+- `[RegisterSystem]`, `[RegisterModel]`, and `[RegisterCommand]` are applied into `PMR_RuntimeRegistry` by generated providers before `MainFrameWork.Awake`, with an Editor/Mono reflection fallback. Tagged Global Systems/Models are created during MainFrameWork init; tagged Scene Systems/Models are created when the matching `ScenesFramework` enters. Tagged Commands are constructed when their host System instance is created. Consumers `Get` tagged Systems/Models and `ExecuteCommand` tagged Commands. Other Attribute types remain metadata for Editor tooling.
 - `PMR_RuntimeRegistry.RegisterCommand<TSystem, TCommand>()` is the typed factory equivalent of `[RegisterCommand]`. The host System `new`s each registered Command through that factory.
 
 ## Model Contract
@@ -125,9 +125,8 @@ Important source files: [Command bases](../../../Base/Commands/PMR_BaseCommand.c
 `PMR_Event` and `PMR_Event<T>` hold unique UnityAction listeners.
 
 - `Register(listener, triggerCount)` auto-removes after the requested number of invocations.
-- Plain `Register` records the subscriber as `Global`. Scoped overloads accept `PMR_RegistrationScope` and a scene name, with or without `triggerCount`.
-- `GetSubscribers()` exposes `PMR_EventSubscriberInfo`: method name, target, scope, scene name, and remaining invocation count for editor diagnostics.
-- Scope is explicit registration metadata; `Register` does not infer it from the delegate target, and scene-scoped metadata does not auto-unregister a live subscriber.
+- Events and static event centers have no Global/Scene ownership. `Register` accepts only a listener and optional trigger count; dispatch reaches every subscriber of that event instance.
+- `GetSubscribers()` exposes `PMR_EventSubscriberInfo`: method name, target, and remaining invocation count for editor diagnostics. The Event Panel and AI event queries do not classify or filter events by scope or scene.
 - Invocation uses a cached snapshot, catches listener exceptions, and continues other listeners.
 - Destroyed Unity object targets are removed automatically.
 - Non-Unity subscribers still require explicit `UnRegister` during their owner lifecycle.
@@ -135,9 +134,11 @@ Important source files: [Command bases](../../../Base/Commands/PMR_BaseCommand.c
 
 Project convention is a small static event-center class per domain. Events signal that state changed; persistent state remains in a Model.
 
-`PMR_RegistrationScope` currently has `Global` and `Scene`. `PMR_SystemRegistrationInfo` stores System scope and scene name; `PMR_EventSubscriberInfo` adds delegate and invocation-count diagnostics. Scene names are retained only for `Scene` registrations.
+`PMR_RegistrationScope` has `Global` and `Scene` for System/Model ownership. `PMR_SystemRegistrationInfo` stores that scope and scene name; it is not event metadata.
 
 ## Configuration and Assets
+
+Project packaging policy is editor-only: `PMR_Setting` stores independent platform templates in `ProjectSettings/PMR_Setting.asset`, defaults to Windows x64, and delegates native-setting writes to separate `Editor/Build/Platforms` processors through `PMR_BuildPolicy`. Apply before building; the build callback validates without changing compilation settings. Runtime `Core/Platform/PMR_Environment` uses Unity compilation symbols and does not read this policy. See [project build settings](../../../Editor/Build/README.md).
 
 Runtime configuration is owned by the concrete component or asset that consumes it. `PMR_AudioSystem` serializes its `PMR_AudioConfig`, `PMR_UISystem` serializes its `PMR_Panel` database, and Storage/RoomNet configuration lives directly on their System components. Auto-created Systems use source defaults; pre-place configured components before `MainFrameWork.Awake` when a project needs asset references or overridden values. RoomNet editor entry is `GameObject/PMR_Framework/RoomNet`, not a separate top-level `PMR` menu.
 

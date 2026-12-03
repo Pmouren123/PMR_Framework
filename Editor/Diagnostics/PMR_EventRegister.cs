@@ -11,7 +11,6 @@ public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.Ev
     private readonly List<EventFieldInfo> events = new List<EventFieldInfo>();
     private readonly Dictionary<Type, MonoScript> scripts = new Dictionary<Type, MonoScript>();
     private bool refresh = true;
-    private int scope;
 
     [MenuItem("PMR_Framework/Debug/事件统计")]
     public static void Open() { GetWindow<PMR_EventRegister>("事件统计").Show(); }
@@ -35,10 +34,8 @@ public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.Ev
     protected override void DrawWindowHeader(Rect rect)
     {
         PMR_DebugPanelUtility.DrawHeader(new Rect(rect.x, rect.y, rect.width, 64f),
-            "Events", "Inspect subscriptions · scopes · invocation counts");
+            "Events", "Inspect subscriptions · invocation counts");
         GUILayout.BeginArea(new Rect(rect.x, rect.y + 66f, rect.width, 24f), EditorStyles.toolbar); EditorGUILayout.BeginHorizontal();
-        int nextScope = GUILayout.Toolbar(scope, PMR_DebugPanelUtility.ScopeTabs, EditorStyles.toolbarButton, GUILayout.Width(180));
-        if (nextScope != scope) { scope = nextScope; ReloadTree(); }
         GUILayout.FlexibleSpace();
         if (Application.isPlaying)
         {
@@ -54,7 +51,7 @@ public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.Ev
         var groups = new Dictionary<string, PMR_SearchTreeNode<EventFieldInfo>>();
         for (int i = 0; i < events.Count; i++)
         {
-            EventFieldInfo e = events[i]; if (!MatchesScope(e)) continue;
+            EventFieldInfo e = events[i];
             PMR_SearchTreeNode<EventFieldInfo> group;
             if (!groups.TryGetValue(e.DeclaringTypeName, out group))
             {
@@ -98,14 +95,12 @@ public class PMR_EventRegister : PMR_SearchTreeEditorWindow<PMR_EventRegister.Ev
         GUILayout.FlexibleSpace();
         EditorGUILayout.EndHorizontal();
         PMR_DebugPanelUtility.DrawSection("Subscribers");
-        for (int i = 0; i < subs.Count; i++) if (ShowScope(subs[i].Scope))
+        for (int i = 0; i < subs.Count; i++)
             using (new EditorGUILayout.VerticalScope(PMR_DebugPanelUtility.CardStyle))
                 GUILayout.Label(Describe(subs[i]), EditorStyles.wordWrappedLabel);
     }
 
-    private bool ShowScope(PMR_RegistrationScope s) { return PMR_DebugPanelUtility.MatchesScopeTab(scope, s == PMR_RegistrationScope.Scene, false); }
-    private bool MatchesScope(EventFieldInfo e) { if (scope == 0) return true; IReadOnlyList<PMR_EventSubscriberInfo> s = Subscribers(e.Instance); for (int i = 0; i < s.Count; i++) if (ShowScope(s[i].Scope)) return true; return false; }
-    private static string Describe(PMR_EventSubscriberInfo s) { string t = s.MethodName + " | Scope: " + PMR_DebugPanelUtility.GetScopeLabel(s.Scope == PMR_RegistrationScope.Scene, s.SceneName); if (s.Target != null) t += " | Target: " + s.Target; if (s.RemainingInvocations > 0) t += " | Remaining: " + s.RemainingInvocations; return t; }
+    private static string Describe(PMR_EventSubscriberInfo s) { string t = s.MethodName; if (s.Target != null) t += " | Target: " + s.Target; if (s.RemainingInvocations > 0) t += " | Remaining: " + s.RemainingInvocations; return t; }
     private static int Count(object o, string p) { PropertyInfo x = o == null ? null : o.GetType().GetProperty(p); return x == null ? 0 : (int)x.GetValue(o); }
     private static IReadOnlyList<PMR_EventSubscriberInfo> Subscribers(object o) { MethodInfo m = o == null ? null : o.GetType().GetMethod("GetSubscribers"); return m == null ? Array.Empty<PMR_EventSubscriberInfo>() : m.Invoke(o, null) as IReadOnlyList<PMR_EventSubscriberInfo> ?? Array.Empty<PMR_EventSubscriberInfo>(); }
     private Type FindType(string name) { for (int i = 0; i < events.Count; i++) if (events[i].DeclaringTypeName == name) return events[i].DeclaringType; return null; }

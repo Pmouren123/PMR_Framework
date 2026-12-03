@@ -9,7 +9,6 @@ All entry paths are relative to the `pmr_-framework` root. The Skill table conta
 | `pmr-editor-toolkit` | PMR inspectors, data windows, GraphView bases, node/port authoring, optional custom blackboards or editor host APIs | Runtime UI, module behavior, or structured automation | `Skills/pmr-editor-toolkit/SKILL.md` |
 | `pmr-prefab` | Creating, organizing, or reviewing non-UI PMR Prefab hierarchies, responsibility groups, node names, or nested Prefabs | UI Prefabs, panels, Canvas internals, or visual art direction alone | `Skills/pmr-prefab/SKILL.md` |
 | `pmr-package-ai` | Official/local capability discovery during planning, choosing a missing module, package installation/import/update, catalog sync or guarded uninstall | Manual package-manager window design or runtime module lifecycle work | `Skills/pmr-package-ai/SKILL.md` |
-| `pmr-unity-mcp` | Maintaining installed MCP client configuration (including DeepSeek Harness), tool registry, grouped schemas, dispatch, exposure profiles, or generated client guidance | Using the package update tool alone or generic Unity runtime changes | `Modules/pmr_-unity-mcp/Skills/pmr-unity-mcp/SKILL.md` |
 | `pmr-debug-ai` | AI needs structured inspection of PMR Systems, events, or Models | Changing lifecycle/registration behavior or designing Debug editor windows | `Skills/pmr-debug-ai/SKILL.md` |
 | `pmr-cli-ai` | AI needs to discover, execute, undo or poll CLI Commands or EditorCommands, or edit their path mappings through MCP | Read-only System/Model/event inspection or implementing CLI internals | `Skills/pmr-cli-ai/SKILL.md` |
 | `skill-accumulator` | Creating, refining, validating, cataloging, or extracting durable knowledge into PMR Skills | Recording transient task state, unverified guesses, raw logs, or one-off implementation details | `Skills/skill-accumulator/SKILL.md` |
@@ -46,7 +45,7 @@ For capabilities without an installed Skill, use `pmr-package-ai` and `list(scop
 | Develop PMR business code outside the framework folder | `skill-bus`, then `pmr-framework` or the matching installed module Skill |
 | Inspect or install PMR module packages through AI | `pmr-package-ai` |
 | Use the MCP tool for framework/module updates | `pmr-package-ai` |
-| Consolidate Unity MCP tools into action groups | `pmr-unity-mcp` |
+| Consolidate Unity MCP tools into action groups | `pmr-package-ai` → discover Unity MCP → load its module-owned Skill when installed |
 | Inspect live Systems, events, or Models | `pmr-debug-ai` |
 | Discover or invoke registered console commands through MCP | `pmr-cli-ai` |
 | Inspect/register a UI panel or organize UI Prefab hierarchy | `pmr-package-ai` → official UI discovery if missing → installed UI Skill |

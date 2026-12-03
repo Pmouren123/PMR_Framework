@@ -12,6 +12,8 @@
 
 **PMR（Per Module Revolution）** 为 Unity 项目提供业务分层、Global / Scene 生命周期、命令执行与撤销，以及配套的运行调试工具。编辑态配置场景和资源，运行态由框架装配并管理业务实例。
 
+支持 Unity 2022.3 LTS 与 Unity 6，适用于 2D 和 3D 项目。核心不绑定相机投影、2D/3D 物理、渲染管线或输入系统；这些由项目选择。各版本的实测范围见 [IL2CPP 验证记录](Skills/pmr-framework/references/aot.md#verification)。
+
 ## 核心能力
 
 | 能力 | 用途 |
@@ -35,6 +37,13 @@ UI、音频、存储、网络等可选功能按需安装，用法见各模块 RE
 2. 在 Unity Package Manager 安装 Addressables、uGUI 和 TextMeshPro。Unity 6 的 TMP 随 uGUI 提供，首次使用时按提示导入 TMP Essential Resources。
 3. 业务 asmdef 引用 `PMRFramework`；编辑器扩展另引 `PMRFrameworkEditor`，使用可选模块时另引对应程序集。
 4. 在启动场景选择 `GameObject > PMR_Framework > MainFrameWork`，保存场景。项目保留一个全局入口，它会跨场景保留。
+
+| Unity 版本 | 核心依赖配置 |
+| --- | --- |
+| 2022.3 LTS | Addressables 1.22.3、uGUI 1.0.0、TextMeshPro 3.0.7 |
+| Unity 6 | 使用对应 Editor 支持的 Addressables 2.x 与 uGUI 2.x；TMP 随 uGUI 提供 |
+
+以上是验证基线，不代表其他包版本均不兼容。导入后 Unity 自动编译核心为 `PMRFramework.dll`，现有业务和模块 asmdef 继续引用 `PMRFramework`。
 
 ### 2. 定义状态和业务
 
@@ -169,7 +178,27 @@ Editor 专用命令继承 `PMR.Editor.EditorCommand`，无需 System 宿主；�
 
 Slot 是主要面向中大型项目的可选能力，不影响普通 Model 字段与 Data API。Model 保存 `SlotPosition`，通过基类 `DigSlot/GetSlot/FillSlot` 管理固定结构的数据与缓存。Slot 不注册，可用 `SlotAlias/Tag` 设置展示信息。Play Mode 下的 `/DigSlot <Model,Slot>` 和 `/FillSlot <Model,Slot>` 支持 CLI Undo；填坑撤销需要 Slot 提供可恢复快照。详见 [Slot 契约与示例](Base/Models/Slots.md)。
 
+<a id="il2cpp"></a>
+
+## IL2CPP 与编译期注册
+
+框架随附 Roslyn 代码生成器，将注册特性编译为各程序集内的类型工厂、CLI 元数据和类型化调用。IL2CPP Player 不再扫描程序集注册类型；Editor / Mono 保留反射兼容路径。保留 `Analyzers/PMR.RegistrationGenerator.dll` 及其 `.meta` 中的 `RoslynAnalyzer` 标签。
+
+用户无需自行构建生成器、安装 .NET SDK 或运行脚本。随附 DLL 只在 Unity 编译时工作，不进入 Player；生成的核心代码编入 `PMRFramework.dll`，业务代码编入各自程序集。构建游戏时 Unity 自动处理这些程序集；IL2CPP 会进一步转换为原生代码，因此最终游戏目录不一定保留同名 DLL。`Tools~/RegistrationGenerator/build.ps1` 仅供框架维护者修改生成器后重建发布 DLL。
+
+构建顺序是 **生成注册代码并编译 C# → Unity Linker 裁剪 → IL2CPP 转换**。生成器在裁剪前已写入启动入口、`RegisterSystem<T>()` 和直接 `new Model/Command()` 工厂；Linker 沿入口与委托引用保留注册所需代码，无需等游戏运行时才发现类型。此机制不代表注册类型的所有反射成员都会保留，其他反射用途仍需单独处理。
+
+IL2CPP 编译中的 `PMRAOT001` 会指出无法静态访问的注册类型或 CLI 参数字段等问题。迁移规则、裁剪边界与实测范围见 [IL2CPP 指南](Skills/pmr-framework/references/aot.md)。其他目标平台的 Player 构建和运行仍需单独验证。
+
+统一 AOT 入口 `PMR_AotProcessor` 负责注册提供器的安装、Reset 重放和 CLI 静态注册。CLI 的专用处理器位于 `CLIRunTimeCore/Registration/CliAotProcessor.cs`；生成代码通过 `RegisterCli` 一并注册工厂、元数据和类型化调用。IL2CPP 缺少静态声明时明确报错，不再回退到反射。显式接入方式见 [统一处理器](Skills/pmr-framework/references/aot.md#unified-aot-processor-and-cli-handler)。
+
 <a id="source"></a>
+
+## 项目构建设置
+
+通过 `PMR_Framework > Settings > PMR Setting` 打开配置页，默认目标为 Windows x64，支持 Android、iOS、Windows、macOS 和 WebGL。选择平台、切换 Unity 目标后，点击“应用到 Unity Project Settings”，实际更新脚本后端、托管裁剪级别及 Android 的 APK/AAB、ARM 架构设置；随后仍从 Unity 构建界面打包。
+
+所有构建必须与 PMR 配置一致，目标或设置不一致会在构建前报错，此规则不可关闭。各端模板保存于 `ProjectSettings/PMR_Setting.asset`；Windows/macOS 共用 Unity 的 Standalone 后端与裁剪设置，换端后需重新应用模板。运行时代码通过 `PMR_Environment` 读取 Unity 宏确定的实际环境，编辑器配置不会进入 Player。详见 [构建设置与平台隔离](Editor/Build/README.md)。
 
 ## 文档与源码
 

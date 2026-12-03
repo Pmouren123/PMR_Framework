@@ -150,7 +150,7 @@ namespace PMR.Editor
         }
 
         public static List<PMR_DebugEventItem> CollectEvents(
-            string scope, string scene, string query, bool includeState, int limit)
+            string query, bool includeState, int limit)
         {
             var items = new List<PMR_DebugEventItem>();
             IReadOnlyList<Assembly> assemblies = PMR_DebugPanelUtility.GetLoadedAssemblies();
@@ -171,7 +171,7 @@ namespace PMR.Editor
                 }
 
                 for (int typeIndex = 0; typeIndex < types.Length; typeIndex++)
-                    ScanEventFields(types[typeIndex], items, scope, scene, query, includeState);
+                    ScanEventFields(types[typeIndex], items, query, includeState);
             }
 
             items.Sort(CompareEvents);
@@ -401,8 +401,6 @@ namespace PMR.Editor
         private static void ScanEventFields(
             Type type,
             List<PMR_DebugEventItem> items,
-            string scope,
-            string scene,
             string query,
             bool includeState)
         {
@@ -449,7 +447,7 @@ namespace PMR.Editor
                 IReadOnlyList<PMR_EventSubscriberInfo> subscribers = ReadSubscribers(instance);
                 PMR_DebugEventItem item = ToEventItem(
                     type, field.Name, isGeneric, payloadType, instance, subscribers, includeState);
-                if (MatchesEvent(item, subscribers, scope, scene, query))
+                if (ContainsQuery(query, item.id, item.center, item.fieldName, item.payloadType))
                     items.Add(item);
             }
         }
@@ -480,19 +478,6 @@ namespace PMR.Editor
             item.invokeCount = ReadIntProperty(instance, "InvokeCount");
             subscribers = subscribers ?? Array.Empty<PMR_EventSubscriberInfo>();
 
-            int globalCount = 0;
-            int sceneCount = 0;
-            for (int i = 0; i < subscribers.Count; i++)
-            {
-                if (subscribers[i].Scope == PMR_RegistrationScope.Scene)
-                    sceneCount++;
-                else
-                    globalCount++;
-            }
-
-            item.globalCount = globalCount;
-            item.sceneCount = sceneCount;
-
             if (includeState)
             {
                 int count = Math.Min(subscribers.Count, MaxSubscribers);
@@ -509,8 +494,6 @@ namespace PMR.Editor
             {
                 methodName = subscriber.MethodName ?? string.Empty,
                 target = FormatTarget(subscriber.Target),
-                scope = ScopeName(subscriber.Scope),
-                sceneName = subscriber.SceneName ?? string.Empty,
                 remainingInvocations = subscriber.RemainingInvocations
             };
         }
@@ -629,38 +612,6 @@ namespace PMR.Editor
                 return false;
             return ContainsQuery(query, item.id, item.typeName, item.fullName, item.gameObjectName, item.sceneName,
                 item.alias, string.Join(" ", item.tags));
-        }
-
-        private static bool MatchesEvent(
-            PMR_DebugEventItem item,
-            IReadOnlyList<PMR_EventSubscriberInfo> subscribers,
-            string scope,
-            string scene,
-            string query)
-        {
-            if (!ContainsQuery(query, item.id, item.center, item.fieldName, item.payloadType))
-                return false;
-            if (scope == "all" && string.IsNullOrWhiteSpace(scene))
-                return true;
-
-            subscribers = subscribers ?? Array.Empty<PMR_EventSubscriberInfo>();
-            if (!string.IsNullOrWhiteSpace(scene))
-            {
-                for (int i = 0; i < subscribers.Count; i++)
-                {
-                    if (subscribers[i].Scope == PMR_RegistrationScope.Scene &&
-                        PMR_DebugPanelUtility.ContainsIgnoreCase(subscribers[i].SceneName, scene))
-                        return true;
-                }
-
-                return false;
-            }
-
-            if (scope == "global")
-                return item.globalCount > 0 || item.subscriberCount == 0;
-            if (scope == "scene")
-                return item.sceneCount > 0;
-            return true;
         }
 
         private static bool MatchesModel(PMR_DebugModelItem item, string scope, string scene, string query)

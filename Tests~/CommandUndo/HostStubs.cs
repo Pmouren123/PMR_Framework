@@ -31,6 +31,10 @@ namespace UnityEngine
         public static void LogException(Exception error, object context = null) { }
     }
 }
+namespace UnityEngine.Scripting
+{
+    public sealed class PreserveAttribute : Attribute { }
+}
 namespace PMR
 {
     public class PMR_SystemLifecycleBridge { public void Track(PMR_BaseSystem host) { } }
@@ -44,6 +48,7 @@ namespace PMR
     }
     public static class PMR_RuntimeRegistry
     {
+        public static void RegisterCommand(Type host, Type command, Func<PMR_Command.ICommand> factory) { }
         public static int ResolveSystemPriority(PMR_BaseSystem host, int priority) => priority;
         public static bool IsCreatingSystem => false;
         public static bool TryGetSystemRegistration(Type type, out PMR_SystemRegistrationInfo info) { info = null; return false; }

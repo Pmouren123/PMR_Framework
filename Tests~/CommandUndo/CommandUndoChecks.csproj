@@ -15,7 +15,7 @@
     <Compile Include="../../Interfaces/ICommand*.cs" />
     <Compile Include="../../Interfaces/IAsyncCommand.cs" />
     <Compile Include="../../Interfaces/ISystem.cs" />
-    <Compile Include="../../CLIRunTimeCore/**/*.cs" Exclude="../../CLIRunTimeCore/CLIRunTimeCore.cs;../../CLIRunTimeCore/CLIRuntimeHelper.cs" />
+    <Compile Include="../../CLIRunTimeCore/**/*.cs" Exclude="../../CLIRunTimeCore/CLIRunTimeCore.cs;../../CLIRunTimeCore/UI/CLIRuntimeHelper.cs" />
     <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptTemplate.cs" />
     <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptNameUtility.cs" />
     <Compile Include="../../Editor/CreateMultipleMonoScripts/MonoScriptCreateSpec.cs" />

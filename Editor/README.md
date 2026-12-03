@@ -6,7 +6,7 @@
 
 | 目录 | 职责 |
 | --- | --- |
-| [Build](Build/) | 构建前校验，例如 CLI 代码归属检查 |
+| [Build](Build/) | PMR_Setting 项目构建策略、独立平台处理器及构建前校验 |
 | [CLIEditorCore](CLIEditorCore/) | CLI 编辑器会话、窗口和桥接 |
 | [CreateMultipleMonoScripts](CreateMultipleMonoScripts/) | 批量 C# 脚本创建、模板与 AI 入口 |
 | [Diagnostics](Diagnostics/) | System、Model、事件调试面板，数据采集与 AI 查询 |

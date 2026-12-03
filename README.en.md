@@ -12,6 +12,8 @@
 
 **PMR (Per Module Revolution)** provides business layers, Global / Scene lifecycles, command execution and Undo, and runtime debugging tools for Unity. Configure scenes and assets in the editor; the framework assembles and manages business instances at runtime.
 
+Supports Unity 2022.3 LTS and Unity 6 for both 2D and 3D projects. The core leaves camera projection, physics, render pipeline, and input system choices to the project. See [IL2CPP verification](Skills/pmr-framework/references/aot.md#verification) for the verified versions and scope.
+
 ## Core capabilities
 
 | Capability | Purpose |
@@ -35,6 +37,13 @@ Install optional UI, audio, storage, and networking capabilities as needed; each
 2. Install Addressables, uGUI, and TextMeshPro through Unity Package Manager. Unity 6 includes TMP in uGUI; import TMP Essential Resources when prompted.
 3. Reference `PMRFramework` from business asmdefs. Editor extensions also reference `PMRFrameworkEditor`; consumers of optional modules reference their assemblies.
 4. In the startup scene, select `GameObject > PMR_Framework > MainFrameWork` and save. Keep one global entry point; it persists across scenes.
+
+| Unity version | Core dependency configuration |
+| --- | --- |
+| 2022.3 LTS | Addressables 1.22.3, uGUI 1.0.0, TextMeshPro 3.0.7 |
+| Unity 6 | Addressables 2.x and uGUI 2.x supported by the selected Editor; TMP is included in uGUI |
+
+These are verification baselines, not exclusive package requirements. Unity automatically compiles the imported core into `PMRFramework.dll`; existing business and module asmdefs continue to reference `PMRFramework`.
 
 ### 2. Define state and business logic
 
@@ -169,7 +178,27 @@ Editor-only commands derive from `PMR.Editor.EditorCommand` and need no System h
 
 Slots are optional, mainly for medium and large projects. Models retain `SlotPosition` handles and use the base `DigSlot/GetSlot/FillSlot` APIs for fixed-shape data and cache lifetimes; ordinary fields and Data APIs remain available. Slots need no registration; optional `SlotAlias/Tag` metadata controls presentation. Play Mode Editor commands `/DigSlot <Model,Slot>` and `/FillSlot <Model,Slot>` support CLI Undo; undoable fills require a restorable Slot snapshot. See the [Slot contract and examples](Base/Models/Slots.md).
 
+<a id="il2cpp"></a>
+
+## IL2CPP and compile-time registration
+
+The bundled Roslyn generator compiles registration attributes into per-assembly factories, CLI metadata and typed invokers. IL2CPP Players skip assembly-wide attribute discovery; Editor / Mono retain reflection compatibility. Keep `Analyzers/PMR.RegistrationGenerator.dll` and its `RoslynAnalyzer` label in the `.meta` file.
+
+Users do not need to build the generator, install the .NET SDK, or run a script. The shipped DLL runs only during Unity compilation and is excluded from Players. Generated core code compiles into `PMRFramework.dll`; generated business code stays in its own assembly. Unity handles these assemblies during game builds; IL2CPP converts them to native code, so the final game directory may not contain the original DLL files. `Tools~/RegistrationGenerator/build.ps1` is only for framework maintainers rebuilding the release DLL after generator changes.
+
+The build order is **registration generation and C# compilation → UnityLinker stripping → IL2CPP conversion**. Before stripping, the generator has emitted a startup entry point, `RegisterSystem<T>()` calls and direct Model/Command constructor factories. UnityLinker follows these roots and delegate references to retain registration code. This does not preserve every reflected member of a registered type; unrelated reflection still needs its own retention rules.
+
+`PMRAOT001` reports registration types or CLI parameter fields that cannot be accessed statically during IL2CPP compilation. See [AOT registration](Skills/pmr-framework/references/aot.md) for migration, stripping boundaries and verified configurations. Other target platforms still require their own Player builds and execution.
+
+The unified `PMR_AotProcessor` owns provider installation, reset replay and static CLI registration. Its dedicated CLI handler lives in `CLIRunTimeCore/Registration/CliAotProcessor.cs`; generated code uses `RegisterCli` to register factories, metadata and typed calls together. IL2CPP reports missing static declarations instead of falling back to reflection. See [the unified processor](Skills/pmr-framework/references/aot.md#unified-aot-processor-and-cli-handler) for explicit integration.
+
 <a id="source"></a>
+
+## Project build settings
+
+Open `PMR_Framework > Settings > PMR Setting`. Windows x64 is selected by default; Android, iOS, Windows, macOS and WebGL have separate policy templates. Switch Unity to the selected target, then apply the profile to update the actual scripting backend, managed stripping and Android APK/AAB/ARM settings. Continue building through Unity's build interface.
+
+All builds must match the PMR policy; target/settings mismatches fail before building, with no opt-out. Profiles persist in `ProjectSettings/PMR_Setting.asset`. Unity shares backend/stripping through the Standalone group for Windows/macOS, so reapply the template after switching desktop platforms. Runtime `PMR_Environment` values describe the actual Unity compilation environment; Editor policy is excluded from Players. See [build settings and platform isolation](Editor/Build/README.md).
 
 ## Documentation and source
 

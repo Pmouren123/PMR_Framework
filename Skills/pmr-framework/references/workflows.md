@@ -181,6 +181,8 @@ public static class CombatEvents
 }
 ```
 
+Static event centers have no Global/Scene ownership. Register listeners with an optional trigger count, and unregister them when their owning lifecycle ends.
+
 Use events for notifications rather than as the authoritative state store. Name payload types when arguments become ambiguous or exceed the supported generic event shape.
 
 ## Add a Panel

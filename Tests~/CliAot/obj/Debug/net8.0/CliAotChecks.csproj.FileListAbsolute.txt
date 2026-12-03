@@ -1,0 +1,16 @@
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\bin\Debug\net8.0\CliAotChecks.exe
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\bin\Debug\net8.0\CliAotChecks.deps.json
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\bin\Debug\net8.0\CliAotChecks.runtimeconfig.json
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\bin\Debug\net8.0\CliAotChecks.runtimeconfig.dev.json
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\bin\Debug\net8.0\CliAotChecks.dll
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\bin\Debug\net8.0\CliAotChecks.pdb
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotChecks.GeneratedMSBuildEditorConfig.editorconfig
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotChecks.AssemblyInfoInputs.cache
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotChecks.AssemblyInfo.cs
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotChecks.csproj.CoreCompileInputs.cache
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotChecks.dll
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\refint\CliAotChecks.dll
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotChecks.pdb
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotChecks.genruntimeconfig.cache
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\ref\CliAotChecks.dll
+E:\UnityProject\PMRTest\Assets\pmr_-framework\Tests~\CliAot\obj\Debug\net8.0\CliAotCh.80D2480C.Up2Date

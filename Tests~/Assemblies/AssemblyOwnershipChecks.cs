@@ -55,7 +55,7 @@ public static class AssemblyOwnershipChecks
         }
         Require(typeof(CLIRunTimeCore).Assembly == typeof(CLIRuntimeHelper).Assembly &&
             typeof(CLIRuntimeHelper).Assembly.GetName().Name == "PMRFramework", "CLI ownership changed.");
-        Require(byName["PMRFramework"].sourceFiles.Any(p => Normalize(p).EndsWith("/CLIRunTimeCore/CLIRuntimeHelper.cs")),
+        Require(byName["PMRFramework"].sourceFiles.Any(p => Normalize(p).EndsWith("/CLIRunTimeCore/UI/CLIRuntimeHelper.cs")),
             "CLI Helper left the core directory.");
         Require(byName["PMR.SteamNet"].assemblyReferences.Any(a => a.name == "PMR.RoomNet"), "SteamNet must reference RoomNet.");
         Require(!byName["PMR.RoomNet"].assemblyReferences.Any(a => a.name.StartsWith("PMR.SteamNet", StringComparison.Ordinal)),

@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: bc00e96f27bfe4b1596c404ee6082ff8
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 20004029
+  packageName: PMR MCP for Unity
+  packageVersion: 0.4.4
+  assetPath: Assets/pmr_-framework/Modules/pmr_-unity-mcp/Editor/Tools/ToolRegistry.cs
+  uploadId: 0

@@ -42,7 +42,7 @@ public sealed class PMR_CliOwnershipBuildValidator : IPreprocessBuildWithReport
         }
         else
         {
-            string expectedPath = root + "/CLIRunTimeCore/CLIRuntimeHelper.cs";
+            string expectedPath = root + "/CLIRunTimeCore/UI/CLIRuntimeHelper.cs";
             MonoScript helperScript = AssetDatabase.LoadAssetAtPath<MonoScript>(expectedPath);
             if (helperScript == null || helperScript.GetClass() != typeof(CLIRuntimeHelper))
                 failures.Add("CLIRuntimeHelper must be defined by " + expectedPath +

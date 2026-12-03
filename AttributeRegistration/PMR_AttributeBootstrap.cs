@@ -23,6 +23,17 @@ namespace PMR
         private static void Apply()
         {
             CliCommandCatalog.Clear();
+#if UNITY_EDITOR || !ENABLE_IL2CPP
+            ApplyReflection();
+#endif
+            PMR_AotProcessor.Apply();
+        }
+
+        // Editor/Mono retain compatibility with old precompiled assemblies. IL2CPP uses only
+        // generated or explicit registrations, so discovery cannot silently depend on stripped metadata.
+#if UNITY_EDITOR || !ENABLE_IL2CPP
+        private static void ApplyReflection()
+        {
 #if UNITY_6000_6_OR_NEWER
             var assemblies = UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
 #else
@@ -192,5 +203,6 @@ namespace PMR
                    !name.StartsWith("Bee.", StringComparison.Ordinal) &&
                    !name.StartsWith("nunit", StringComparison.OrdinalIgnoreCase);
         }
+#endif
     }
 }

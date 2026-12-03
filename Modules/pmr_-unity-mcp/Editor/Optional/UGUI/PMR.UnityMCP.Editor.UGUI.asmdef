@@ -1,0 +1,29 @@
+{
+    "name": "PMR.UnityMCP.Editor.UGUI",
+    "rootNamespace": "PMR.UnityMCP.Editor",
+    "references": [
+        "PMR.UnityMCP.Editor",
+        "UnityEngine.UI",
+        "PMRFramework",
+        "PMRFrameworkEditor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PMR_MCP_UGUI"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.ugui",
+            "expression": "1.0.0",
+            "define": "PMR_MCP_UGUI"
+        }
+    ],
+    "noEngineReferences": false
+}

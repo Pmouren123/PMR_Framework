@@ -1,0 +1,18 @@
+{
+  "protocol": "com.pmr.framework.module",
+  "protocolVersion": "1.5.0",
+  "module": {
+    "id": "PMR.UnityMCP",
+    "registryId": "PMR.UnityMCP",
+    "displayName": "Unity MCP",
+    "version": "0.4.4",
+    "frameworkVersion": "1.0.0",
+    "codeType": "PMR.UnityMCP.Editor.MCP.Server.PMRUnityMCPWindow",
+    "codeAssembly": "PMR.UnityMCP.Editor",
+    "gitUrl": "https://gitee.com/PXY2333/pmr_-unity-mcp.git"
+  },
+  "packageManager": {
+    "summary": "Editor-only MCP server for Unity.",
+    "description": "PMR MCP tools for Unity Editor automation, scene editing, scripting, screenshots, resources, and prompts."
+  }
+}

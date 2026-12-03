@@ -9,7 +9,7 @@ PMR CLI, including its attachable input Helper, belongs to the framework. Its ru
 - `CliCommandRegistry` resolves declarations against the current registered System instances. It never creates Systems or Commands.
 - `ICliCommandInvoker` handles argument conversion and invocation; pass an alternative to `CreateSession` to extend invocation without editing the session or UI.
 - `PMR_CliSession` owns local authority state, history, async execution and output. Independent consoles have independent sessions but call the same hosted business Command instances.
-- `CLIRuntimeHelper` is the framework-owned attachable input UI glue in `CLIRunTimeCore/CLIRuntimeHelper.cs` (`PMRFramework` assembly). It owns input/button subscriptions, completion, input history and focus after submit. It calls CLIRunTimeCore directly and has no network, room or session configuration.
+- `CLIRuntimeHelper` is the framework-owned attachable input UI glue in `CLIRunTimeCore/UI/CLIRuntimeHelper.cs` (`PMRFramework` assembly). It owns input/button subscriptions, completion, input history and focus after submit. It calls CLIRunTimeCore directly and has no network, room or session configuration.
 - `CLIEditorCore` owns a shared local session offline and attaches to the existing framework core when available. `PMR_CliWindow` is the console at `PMR_Framework/Debug/PMR CLI`; `PMR_CliCommandWindow` is the query window at `PMR_Framework/Debug/PMR CLI 命令查询`. CommandTag controls folders and CommandAlias controls display names; CLI Tag independently groups textual help. “填入 CLI” and double-click prefill input without executing. Both windows and the AI bridge share `CLIEditorCore.Shared`; closing either window never disposes it. EditorCommand types need no System registration; individual commands may require Play Mode. They appear under the fixed `EditorCommand` folder, with optional CommandTag subfolders. They require no `/gm -1`; that gate remains for hosted System commands. Runtime attachment, scene changes and Play transitions reset authorization and Undo history.
 - `PMR_CLIBridge` provides structured editor responses; the MCP module exports it as `pmr_cli` in its default Core tool profile. The bridge uses `CLIEditorCore.Shared`, sharing Editor history with the CLI window and System panel; runtime UI has separate output and Undo history. See [AI workflow](../../pmr-cli-ai/SKILL.md).
 
@@ -20,6 +20,19 @@ The query window's “新建” menu and tree/background context menus create lo
 The command creation window previews the selected template, validates names and destinations, refuses overwrites and checks known target-assembly dependencies. The invocation name defaults to `Test`. For CLICommand, type the host System name directly (simple name when unique, otherwise the fully qualified name); the window resolves a compiled public concrete System and generates `CliCommand<TSystem, string>` plus `RegisterCLICommand`. It becomes queryable when the host is ready. EditorCommand is generated under an Editor directory with full `EditorCommandAttribute` naming, an optional path-mapping marker and no System registration. Creation from a custom folder stores a pending type shortcut before import/recompilation. Templates leave business execution explicitly unfinished with `NotImplementedException`; generated code does not advertise working Undo. Implement the operation and its per-execution `RegisterUndo` as appropriate.
 
 Runtime CLI source is under `CLIRunTimeCore/`; editor source is under `Editor/CLIEditorCore/`. Both belong to the existing framework assemblies. Attribute and parameter reflection stays outside `Base/`, `Core/`, `Interfaces/` and `Utilities/`.
+
+Keep `CLIRunTimeCore.cs` at the runtime directory root as the service entry point. Group supporting scripts by responsibility:
+
+| Directory | Responsibility |
+| --- | --- |
+| `Base/` | Synchronous, asynchronous and session-local CLI Command bases |
+| `Commands/` | Built-in authority, help, clear and Undo Commands |
+| `Registration/` | Registration attribute, declaration catalog, host resolution, metadata and AOT processor |
+| `Execution/` | Argument parsing, invocation contracts/implementation and execution results |
+| `Session/` | Session state, input context, output routing and log entries |
+| `UI/` | Framework-owned `CLIRuntimeHelper` input integration |
+
+These subdirectories all compile into `PMRFramework`; do not add separate asmdefs. Move scripts with their `.meta` files, and update the ownership build validator and explicit test-project source paths when changing this layout.
 
 Define a test command in an Editor assembly by deriving from `PMR.Editor.EditorCommand` and adding `[EditorCommandAttribute("name", "<args>", "description")]`. Implement `Execute(CliContext)` and use `context.Arguments` to parse the CLI text. The Editor-only base inherits the session-local CLI command contract, so the type is not registered to a System or included in player builds. `EditorCommand` commands do not require cheat authority; keep privileged checks on hosted business commands.
 
@@ -62,6 +75,10 @@ Use `[RegisterCommand(typeof(HostSystem))]` for Commands that should not be expo
 `CliCommand<TSystem, TParameter>` only adds typed host access and `ICommandStatus.LastSucceeded`; its `RegisterUndo(host => ...)` forwards to the ordinary BaseCommand receipt mechanism. Use the same host type in registration and the base. `AsyncCliCommand` adds `Task<bool> OnExecuteAsync`, `Completion`, `LastExecution` and `IsRunning`; business callers await the host's `ExecuteCommandAsync` API. CLI awaits the same `IAsyncCommand.Completion` through the common executor. Exceptions and cancellation propagate to the caller, and pending work blocks Undo. Business code owns cancellation and compensation.
 
 The default invoker supports one primitive, enum or string `ICommand<T>` parameter, or one writable `CommandParameter` field on a parameterless Command. Implement `ICliArgumentCommand.ExecuteCli(string)` for custom syntax; in `CliCommand`, call protected `ExecuteWith(system => ...)` for result tracking. Ordinary Commands can implement `ICommandStatus` and `IAsyncCommand` from `PMR_Command` without depending on CLI contracts.
+
+The bundled compiler generator emits CLI metadata and typed invokers for attributed source Commands, including decimal arguments. These calls still pass through the common executor and Undo history. For IL2CPP, registration types must be accessible within their assembly; private/protected `CommandParameter` fields require an `ICliArgumentCommand` implementation or an accessible field. `PMRAOT001` reports unsupported cases during Player compilation. See [AOT registration and verification](aot.md) before modifying generated registration, stripping or invocation behavior.
+
+`PMR_AotProcessor` is the unified AOT entry: it installs/replays providers and routes `RegisterCli` / `DeclareCli` to the internal `CLIRunTimeCore/Registration/CliAotProcessor`. Generated CLI code registers a concrete factory, metadata and typed invoker together through `RegisterCli`. IL2CPP excludes reflection fallback and reports missing declarations; Editor/Mono keep compatibility. Custom parsers retain precedence. See [processor ownership and explicit registration](aot.md#unified-aot-processor-and-cli-handler).
 
 ## Unified Undo
 

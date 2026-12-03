@@ -1,0 +1,16 @@
+{
+    "name": "PMR.UnityMCP.Editor",
+    "rootNamespace": "PMR.UnityMCP.Editor",
+    "references": ["PMRFramework", "PMRFrameworkEditor"],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
