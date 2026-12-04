@@ -946,6 +946,7 @@ namespace PMR.Editor
                 parts.Add(module.registryId);
                 parts.Add(module.displayName);
                 parts.Add(module.version);
+                parts.Add(module.minUnityVersion);
                 parts.Add(jsonFile.ConfigPath);
                 if (jsonFile.Document.packageManager != null)
                 {

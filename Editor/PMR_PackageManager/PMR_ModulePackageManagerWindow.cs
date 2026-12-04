@@ -987,6 +987,7 @@ namespace PMR.Editor
                 package.PackageDescription,
                 package.Version,
                 package.FrameworkVersion,
+                package.MinUnityVersion,
                 GetCloneGitUrl(package),
                 package.ConfigPath,
                 GetDependencySearchText(package));
@@ -995,7 +996,12 @@ namespace PMR.Editor
             // Surface dependency health directly in the list so problems are visible without
             // opening every package.
             PMR_ModuleDependencyReport report = GetDependencyReport(package);
-            if (report != null && report.HasDeclaredDependencies)
+            if (!PMR_ModuleUnityCompatibility.CanInstall(package.MinUnityVersion))
+            {
+                node.StatusText = "Unity 版本不兼容";
+                node.StatusBackground = GetWarningBadgeBackground();
+            }
+            else if (report != null && (report.HasDeclaredDependencies || report.HasUnityCompatibilityIssue))
             {
                 node.StatusText = GetDependencyStatusLabel(report);
                 node.StatusBackground = GetDependencyStatusBackground(report);
