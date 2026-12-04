@@ -27,6 +27,7 @@ namespace PMR.Editor
         public string packageDescription;
         public string version;
         public string frameworkVersion;
+        public string minUnityVersion;
         public string gitUrl;
         public string codeType;
         public string codeAssembly;
@@ -48,7 +49,7 @@ namespace PMR.Editor
     public static class PMR_ModuleCatalogStore
     {
         public const string Protocol = "com.pmr.framework.module-catalog";
-        public const string ProtocolVersion = "1.2.0";
+        public const string ProtocolVersion = "1.3.0";
 
         public static string CatalogPath => PMR_ModulePackagePathUtility.NormalizePath(Path.Combine(
             Directory.GetParent(Application.dataPath).FullName,
@@ -142,6 +143,7 @@ namespace PMR.Editor
             entry.packageDescription = package.PackageDescription;
             entry.version = package.Version;
             entry.frameworkVersion = package.FrameworkVersion;
+            entry.minUnityVersion = package.MinUnityVersion;
             entry.gitUrl = package.GitPath;
             entry.codeType = package.Document?.module?.codeType;
             entry.codeAssembly = package.Document?.module?.codeAssembly;

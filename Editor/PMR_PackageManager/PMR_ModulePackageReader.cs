@@ -44,6 +44,7 @@ namespace PMR.Editor
         public string PackageDescription => Document?.packageManager?.description ?? string.Empty;
         public string Version => Document?.module?.version ?? string.Empty;
         public string FrameworkVersion => Document?.module?.frameworkVersion ?? string.Empty;
+        public string MinUnityVersion => Document?.module?.minUnityVersion ?? string.Empty;
         /// <summary>
         /// Git URL from the module JSON, then import origin, then the official/source registry.
         /// </summary>

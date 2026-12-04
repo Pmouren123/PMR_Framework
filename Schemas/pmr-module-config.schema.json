@@ -14,7 +14,7 @@
         },
         "protocolVersion": {
             "type": "string",
-            "description": "Module config protocol version. Current value is 1.6.0."
+            "description": "Module config protocol version. Current value is 1.7.0. Versions before 1.7 may omit minUnityVersion."
         },
         "module": {
             "type": "object",
@@ -74,6 +74,11 @@
                         },
                         "additionalProperties": false
                     }
+                },
+                "minUnityVersion": {
+                    "type": "string",
+                    "pattern": "^(?:|\\d+\\.\\d+(?:\\.\\d+(?:[abfp]\\d+)?)?)$",
+                    "description": "Minimum compatible Unity editor version, e.g. 2022.3, 6000.4.0 or 6000.5.3f1. Compare numerically, including alpha/beta/final/patch order. Missing or empty in legacy documents means undeclared, not guaranteed compatibility."
                 }
             },
             "additionalProperties": false
@@ -94,5 +99,31 @@
             "additionalProperties": false
         }
     },
-    "additionalProperties": false
+    "additionalProperties": false,
+    "allOf": [
+        {
+            "if": {
+                "properties": {
+                    "protocolVersion": {
+                        "const": "1.7.0"
+                    }
+                }
+            },
+            "then": {
+                "properties": {
+                    "module": {
+                        "required": [
+                            "minUnityVersion"
+                        ],
+                        "properties": {
+                            "minUnityVersion": {
+                                "type": "string",
+                                "pattern": "^\\d+\\.\\d+(?:\\.\\d+(?:[abfp]\\d+)?)?$"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ]
 }

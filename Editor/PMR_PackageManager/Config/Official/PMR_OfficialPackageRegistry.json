@@ -1,6 +1,6 @@
 {
     "protocol": "com.pmr.framework.package-registry",
-    "protocolVersion": "1.3.0",
+    "protocolVersion": "1.4.0",
     "displayName": "PMR Official Registry",
     "sources": [
         {
@@ -27,7 +27,8 @@
             "dependencies": [],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-excel",
@@ -53,7 +54,8 @@
             "dependencies": [],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-net",
@@ -79,7 +81,8 @@
             "dependencies": [],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-project-matrix",
@@ -106,7 +109,8 @@
             "dependencies": [],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-room-net",
@@ -132,7 +136,8 @@
             "dependencies": [],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-steam-net",
@@ -164,7 +169,8 @@
             ],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-storage",
@@ -190,7 +196,8 @@
             "dependencies": [],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-tutorial-framework",
@@ -223,7 +230,8 @@
             ],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-ui",
@@ -256,7 +264,8 @@
             ],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         },
         {
             "id": "pmr-unity-mcp",
@@ -282,7 +291,8 @@
             "dependencies": [],
             "tags": [],
             "images": [],
-            "enabled": true
+            "enabled": true,
+            "minUnityVersion": ""
         }
     ]
 }

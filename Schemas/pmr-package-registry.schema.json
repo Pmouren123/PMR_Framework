@@ -13,7 +13,8 @@
             "const": "com.pmr.framework.package-registry"
         },
         "protocolVersion": {
-            "type": "string"
+            "type": "string",
+            "description": "Current version is 1.4.0. Legacy registrations may leave minUnityVersion undeclared."
         },
         "displayName": {
             "type": "string"
@@ -143,6 +144,11 @@
                     },
                     "enabled": {
                         "type": "boolean"
+                    },
+                    "minUnityVersion": {
+                        "type": "string",
+                        "pattern": "^(?:|\\d+\\.\\d+(?:\\.\\d+(?:[abfp]\\d+)?)?)$",
+                        "description": "Minimum compatible Unity editor version, e.g. 2022.3, 6000.4.0 or 6000.5.3f1. Compare numerically, including alpha/beta/final/patch order. Missing or empty in legacy documents means undeclared, not guaranteed compatibility."
                     }
                 },
                 "additionalProperties": false

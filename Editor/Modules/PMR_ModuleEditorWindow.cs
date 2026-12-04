@@ -33,6 +33,7 @@ namespace PMR.Editor
         [Serializable]
         private sealed class OfficialDraft
         {
+            public string MinUnityVersion;
             public string FilePath;
             public string SourceId;
             public string Id;
@@ -58,6 +59,7 @@ namespace PMR.Editor
             public string DisplayName;
             public string Version;
             public string FrameworkVersion;
+            public string MinUnityVersion;
             public string GitUrl;
             public string Summary;
             public string Description;
@@ -600,6 +602,9 @@ namespace PMR.Editor
                     draft.DisplayName = EditorGUILayout.TextField(
                         PMR_Text.ModuleConfigModifierDisplayName, draft.DisplayName);
                     draft.Version = EditorGUILayout.TextField(PMR_Text.ModuleCreatorVersion, draft.Version);
+                    draft.MinUnityVersion = EditorGUILayout.TextField(PMR_Text.PackageManagerMinUnityVersion, draft.MinUnityVersion);
+                    if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(draft.MinUnityVersion, out string versionError))
+                        EditorGUILayout.HelpBox(versionError, MessageType.Warning);
                     EditorGUILayout.BeginHorizontal();
                     draft.FrameworkVersion = EditorGUILayout.TextField(
                         PMR_Text.PackageManagerFrameworkVersion, draft.FrameworkVersion);
@@ -778,6 +783,7 @@ namespace PMR.Editor
                 DisplayName = draft.DisplayName,
                 Version = draft.Version,
                 FrameworkVersion = draft.FrameworkVersion,
+                MinUnityVersion = draft.MinUnityVersion,
                 GitUrl = draft.GitUrl,
                 Summary = draft.Summary,
                 Description = draft.Description,
@@ -815,6 +821,7 @@ namespace PMR.Editor
                 DisplayName = module.displayName ?? string.Empty,
                 Version = module.version ?? string.Empty,
                 FrameworkVersion = module.frameworkVersion ?? string.Empty,
+                MinUnityVersion = module.minUnityVersion ?? string.Empty,
                 GitUrl = module.gitUrl ?? string.Empty,
                 Summary = packageManager.summary ?? string.Empty,
                 Description = packageManager.description ?? string.Empty,
@@ -1011,6 +1018,9 @@ namespace PMR.Editor
                     draft.DisplayName = EditorGUILayout.TextField(
                         PMR_Text.ModuleConfigModifierDisplayName, draft.DisplayName);
                     draft.Id = EditorGUILayout.TextField(PMR_Text.ModuleCreatorModuleId, draft.Id);
+                    draft.MinUnityVersion = EditorGUILayout.TextField(PMR_Text.PackageManagerMinUnityVersion, draft.MinUnityVersion);
+                    if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(draft.MinUnityVersion, out string versionError))
+                        EditorGUILayout.HelpBox(versionError, MessageType.Warning);
                     if (EditorGUI.EndChangeCheck())
                         StoreOfficialDraft(draft);
                 });
@@ -1237,6 +1247,11 @@ namespace PMR.Editor
             else
             {
                 OfficialDraft draft = GetOfficialDraft(target);
+                if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(draft.MinUnityVersion, out string versionError))
+                {
+                    SetStatus(versionError, true);
+                    return;
+                }
                 ApplyOfficialDraft(target.Source, draft);
                 if (!PMR_ModulePackageRegistry.TryWrite(target.FilePath, target.Registry, out string error))
                 {
@@ -1357,6 +1372,7 @@ namespace PMR.Editor
                 SourceId = GetSourceId(source),
                 Id = GetDisplayId(source),
                 DisplayName = source.displayName ?? string.Empty,
+                MinUnityVersion = source.minUnityVersion ?? string.Empty,
                 Summary = source.summary ?? string.Empty,
                 Description = JoinParagraphs(source),
                 GitUrl = source.gitUrl ?? string.Empty
@@ -1422,6 +1438,7 @@ namespace PMR.Editor
             source.moduleId = id;
             source.registryId = id;
             source.displayName = (draft.DisplayName ?? string.Empty).Trim();
+            source.minUnityVersion = (draft.MinUnityVersion ?? string.Empty).Trim();
             source.summary = (draft.Summary ?? string.Empty).Trim();
             source.gitUrl = (draft.GitUrl ?? string.Empty).Trim();
             source.descriptionParagraphs = SplitParagraphs(draft.Description);

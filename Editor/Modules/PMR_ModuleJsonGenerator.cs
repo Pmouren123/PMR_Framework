@@ -14,6 +14,7 @@ namespace PMR.Editor
         public sealed class ModuleCreationOptions
         {
             public string Version;
+            public string MinUnityVersion;
             public string GitUrl;
             public string Summary;
             public string Description;
@@ -44,6 +45,7 @@ namespace PMR.Editor
         {
             public string DisplayName;
             public string Version;
+            public string MinUnityVersion;
             public string FrameworkVersion;
             public string GitUrl;
             public string Summary;
@@ -335,6 +337,8 @@ namespace PMR.Editor
         {
             string stem = NormalizeModuleName(moduleName);
             options = NormalizeOptions(stem, options);
+            if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(options.MinUnityVersion, out string versionError))
+                throw new ArgumentException(versionError, nameof(options));
             string moduleId = BuildModuleId(stem);
             PMR_ModuleJsonDocument document = PMR_ModuleJsonDocument.Create(
                 moduleId,
@@ -344,7 +348,8 @@ namespace PMR.Editor
                 BuildCodeType(stem),
                 stem,
                 moduleId,
-                options.GitUrl);
+                options.GitUrl,
+                options.MinUnityVersion);
             document.packageManager.summary = options.Summary;
             document.packageManager.description = string.IsNullOrWhiteSpace(options.Description)
                 ? "Generated PMR module scaffold."
@@ -463,6 +468,10 @@ namespace PMR.Editor
                 return false;
             }
 
+            if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(document.module.minUnityVersion, out error))
+                return false;
+            document.protocolVersion = PMR_ModuleJsonProtocol.ProtocolVersion;
+
             string absolutePath = PMR_ModulePath.ToAbsolutePath(path);
             if (string.IsNullOrWhiteSpace(absolutePath))
             {
@@ -518,6 +527,8 @@ namespace PMR.Editor
             document.module.displayName = Trim(edit.DisplayName);
             document.module.version = Trim(edit.Version);
             document.module.frameworkVersion = Trim(edit.FrameworkVersion);
+            if (edit.MinUnityVersion != null)
+                document.module.minUnityVersion = Trim(edit.MinUnityVersion);
             document.module.gitUrl = Trim(edit.GitUrl);
             document.packageManager.summary = Trim(edit.Summary);
             document.packageManager.description = Trim(edit.Description);
@@ -570,6 +581,7 @@ namespace PMR.Editor
             return new ModuleCreationOptions
             {
                 Version = "0.1.0",
+                MinUnityVersion = Application.unityVersion,
                 Summary = stem + " PMR module"
             };
         }
@@ -688,6 +700,7 @@ namespace PMR.Editor
             return new ModuleCreationOptions
             {
                 Version = ValueOrDefault(options.Version, defaults.Version),
+                MinUnityVersion = options.MinUnityVersion == null ? defaults.MinUnityVersion : Trim(options.MinUnityVersion),
                 GitUrl = Trim(options.GitUrl),
                 Summary = ValueOrDefault(options.Summary, defaults.Summary),
                 Description = Trim(options.Description)

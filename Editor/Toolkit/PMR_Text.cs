@@ -65,6 +65,8 @@ namespace PMR.Editor
         internal const string ModuleCreateConvertFailed = "\u521B\u5EFA PMR \u6A21\u5757\u5931\u8D25";
         internal const string ModuleCreateMustBeDirectChild = "\u5DE5\u4F5C\u533A\u5FC5\u987B\u662F Modules \u7684\u76F4\u63A5\u5B50\u6587\u4EF6\u5939\u3002";
         internal const string PackageManagerModuleVersion = "\u6A21\u5757\u7248\u672C";
+        internal const string PackageManagerMinUnityVersion = "最低 Unity 版本";
+        internal const string PackageManagerUnityUndeclared = "未声明";
         internal const string PackageManagerFrameworkVersion = "\u6846\u67B6\u7248\u672C";
 
         internal const string PackageManagerSectionOverview = "\u6982\u89C8";

@@ -141,6 +141,9 @@ namespace PMR.Editor
             DrawIndented(() =>
             {
                 options.Version = EditorGUILayout.TextField(PMR_Text.ModuleCreatorVersion, options.Version);
+                options.MinUnityVersion = EditorGUILayout.TextField(PMR_Text.PackageManagerMinUnityVersion, options.MinUnityVersion);
+                if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(options.MinUnityVersion, out string versionError))
+                    EditorGUILayout.HelpBox(versionError, MessageType.Warning);
                 options.GitUrl = EditorGUILayout.TextField(PMR_Text.ModuleCreatorGitUrl, options.GitUrl);
             });
         }

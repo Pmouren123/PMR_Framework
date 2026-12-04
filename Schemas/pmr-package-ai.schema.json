@@ -9,7 +9,7 @@
   "properties": {
     "protocol": {
       "const": "com.pmr.framework.package-ai",
-      "description": "Protocol 1.4.0 adds download for official packages (alias of install)."
+      "description": "Protocol 1.5.0 adds minimum Unity version and compatibility information to package records; official downloads retain the install alias."
     },
     "action": {
       "enum": [
