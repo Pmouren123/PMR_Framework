@@ -163,7 +163,8 @@ namespace PMR
             try
             {
                 // Discover placed components, including inactive ones, before automatic factories run.
-#if UNITY_6000_6_OR_NEWER
+                // Unity 6.4+ deprecates the sort-mode parameter; earlier Unity 6 versions still require it.
+#if UNITY_6000_4_OR_NEWER
                 var placedSystems = FindObjectsByType<PMR_BaseSystem>(FindObjectsInactive.Include);
 #elif UNITY_2023_1_OR_NEWER
                 var placedSystems = FindObjectsByType<PMR_BaseSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
