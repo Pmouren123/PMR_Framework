@@ -27,6 +27,16 @@ Supports Unity 2022.3 LTS and Unity 6 for both 2D and 3D projects. The core leav
 
 Install optional UI, audio, storage, and networking capabilities as needed; each module owns its README. The built-in CLI and `CLIRuntimeHelper` ship with the core.
 
+## Recommended workflow
+
+1. Assign each business module's configuration, Model state, System/Command operations and event centers, with explicit Global / Scene ownership.
+2. Prefer `PMR_EventCenter` for new shared business notifications: define named events with `CreateEvent` in its constructor, declare registration before startup, and acquire the instance through MainFrameWork or a specific ScenesFramework.
+3. Reuse one business path for UI, gameplay and CLI: validate → update the Model → publish the change. Successful Undo also notifies after restoration; give each change one publisher.
+4. Subscribe for the Panel/View's active lifetime. On open, subscribe then query current state; on close or pooling, unsubscribe from the same center. Reacquire Scene centers after re-entry.
+5. Verify execution, rejection, Undo, reopening and Scene exit/re-entry. Inspect actual subscriptions in Event statistics; explicitly start recording for observed counts and callers.
+
+Use explicit System/Command calls for required work and return values. Events announce completed facts; Models retain authoritative state. See the [project workflow](Skills/pmr-framework/references/game-development-workflow.md) for planning and delivery, and the [business loop](Skills/pmr-framework/references/workflows.md#recommended-business-loop) for code recipes.
+
 <a id="getting-started"></a>
 
 ## Getting started

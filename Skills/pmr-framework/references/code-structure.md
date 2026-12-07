@@ -107,6 +107,7 @@ Game/Modules/Combat/
 | System | PMR_BaseSystem，仍是 MonoBehaviour | 预放到场景/Prefab 的适当对象上并配置；注册不补建实例，动态创建须显式调用 CreateSystem |
 | Model | PMR_BaseModel，纯 C# 对象 | 由对应框架创建、管理、查询；不挂 GameObject，不直接拖进 Inspector |
 | Command | BaseCommand 或 BaseCommand<T> | 由注册宿主 System 托管；不挂 GameObject，不制作 Prefab |
+| EventCenter | PMR_EventCenter，纯 C# 对象 | 按业务放 Scripts/Events；声明后由 Global/Scene owner 创建，不挂 GameObject；构造函数定义事件，运行状态仍放 Model |
 | Component / View | MonoBehaviour | 挂角色、交互物、特效、生成点等对象上，保存局部引用和表现 |
 | Panel | PMR_BasePanel 派生类 | 挂 UI Prefab 根，注册到 PMR UI 数据库 |
 | Item / Widget | 按需使用 MonoBehaviour | 挂独立 UI Prefab，保存内部控件引用和交互，不因可复用就注册成 Panel |
@@ -172,7 +173,7 @@ Battle 场景
 场景中的 Pickup 组件
     → 对应 System 的拾取入口
     → InventorySystem 增加物品
-    → 发布库存变化通知
+    → Global InventoryEvents 发布库存变化通知
     → InventoryPanel 查询状态并刷新
 
 战斗结算：
@@ -188,7 +189,8 @@ CombatSystem 提供 CombatResult
 - 必需依赖缺失应明确报告；可以合法不存在的目标用 TryCall/TryQuery。Try 成功表示目标调用完成，业务是否成功通过明确结果表达。
 - 外部模块不直接改另一个模块的 Model，也不通过引用某个 Panel 完成业务。System 不持有具体 UI 对象来修改文字，状态变化通过事件通知，界面重新查询。
 - 事件发布已经发生的事实；需要返回值或可靠完成状态的操作不改成无约束广播。跨模块调用保持明确方向，出现相互依赖时识别共同流程，交给合适的组织者。
-- 需要框架归属的业务事件中心继承 `PMR_EventCenter`，在构造函数用 `CreateEvent` 定义事件，再用 `[RegisterEventCenter(FrameworkType.Main/Scene)]` 注册。通过 MainFrameWork 或指定 ScenesFramework 的 `GetEventCenter<T>()` 获取；场景实例彼此隔离，退出时自动清理。旧静态事件仍共享实例；详见 [事件中心契约](architecture.md#event-contract)。
+- 新增跨 System、模块或 UI 的业务通知优先使用归属框架管理的 `PMR_EventCenter`，按业务职责放入所属模块的 `Scripts/Events`。在构造函数用 `CreateEvent` 定义具名事件，通过 `[RegisterEventCenter(FrameworkType.Main)]` 或 `[RegisterEventCenter(FrameworkType.Scene)]` 声明归属。长期库存与当局战斗按实际寿命选择 Global/Scene，不集中到一个全局静态类；旧静态事件仍支持，但共享实例。
+- 通过 MainFrameWork 或明确的 ScenesFramework 的 `GetEventCenter<T>()` 获取实际实例，查询不补建、不跨归属回退。中心先于所属 Models/Systems 初始化；Scene 退出后重新进入会创建新实例，消费者必须重新获取。具体订阅、发布和清理见 [推荐业务闭环](workflows.md#recommended-business-loop)，API 见 [事件中心契约](architecture.md#event-contract)。
 - 跨模块多步骤流程定义失败、重复请求、保存和补偿行为，不假定多个 Command 或事件自动成为事务。
 
 ## 7. 脚本生命周期与 Command
@@ -210,7 +212,7 @@ CombatSystem 提供 CombatResult
 - SO 配置与运行状态分开。修改玩家生命、库存、选择状态不直接修改作为共享模板的 .asset，避免 Editor Play Mode 中污染配置。需要存档时验证所用 Storage 后端和数据格式。
 - 项目专属面板留在自己的模块，PMR UI 是公共运行能力。跨模块主界面可以由 GameFlow 的界面控制器组织多个 System 查询。
 - Panel 脚本挂 Prefab 根；Item/Widget 保存自身控件引用。Item 使用独立 Prefab，不运行时逐节点拼装，也不为每个动态 Item 内部控件都生成面板字段。
-- Panel 的 OnOpen/OnClose 订阅成对，Refresh 查询完整状态；OnInit 注册的固定按钮监听不要重开时重复添加。派生 OnDestroy 调用基类实现；Item 池化时清理旧数据、临时效果和回调。
+- Panel 的 OnOpen/OnClose 订阅成对：打开时获取明确 owner 的中心，先订阅再 Refresh 查询完整状态；关闭时从缓存的同一实例解绑。监听 Global 中心的 Scene UI 也必须如此，不等全局退出。OnInit 注册的固定按钮监听不要重开时重复添加。派生 OnDestroy 调用基类实现；Item 池化时清理旧数据、临时效果和回调。
 - UI 制作和装饰器依照已安装 UI 模块的 [UI Prefab 规范](../../../Modules/pmr_-ui/Skills/pmr-ui/references/ui-prefab.md)；未安装该模块时先确认可用能力。普通物件依照 [非 UI Prefab 规范](../../pmr-prefab/SKILL.md)。
 
 ## 9. 命名、类内顺序与 Unity 文件保护
@@ -237,7 +239,7 @@ CombatSystem 提供 CombatResult
 1. 先确定业务模块、需要的多个 System 及状态归属，再放脚本和对应资源；不为凑目录生成空层级。
 2. 区分挂场景/Prefab 的组件、纯 C# Model/Command、SO 类型及配置实例，Inspector 引用已配置，Global/Scene 注册正确。
 3. 多 System 有明确分工和状态写入口，跨模块流程有组织者，没有循环调用或重复状态仓库。
-4. Prefab/UI 引用有效，Item 复用无重复回调；多场景操作选择明确 owner，退出时不残留场景引用。
+4. Prefab/UI 引用有效，首次打开可查询已有状态；正常业务、CLI 与成功 Undo 后视图一致，拒绝操作不发成功通知。面板重开、Item 复用无重复订阅，多场景中心隔离，Scene 重进重新绑定；短寿命对象退出后不残留 Global 订阅与场景引用。
 5. 移动脚本与资源保留 GUID；涉及 C#/asmdef 变化验证 Unity 编译，涉及资产与生命周期变化验证实际场景、开关界面和场景重进。
 6. 本文是制作规范，变更文档不等于已经重组项目。仅修改文档时报告格式与链接检查，未做的 Unity 运行验证不宣称通过。
 
@@ -251,4 +253,5 @@ CombatSystem 提供 CombatResult
 - [Command 与撤销凭据](../../../Base/Commands/PMR_BaseCommand.cs)
 - [Global 公共入口](../../../Core/Runtime/PMR_Framework.cs)
 - [场景入口](../../../Core/Bootstrap/ScenesFramework.cs)
+- [事件中心及生命周期](../../../Base/Events/PMR_EventCenter.cs)
 - [事件广播](../../../Base/Events/PMR_Event.cs)

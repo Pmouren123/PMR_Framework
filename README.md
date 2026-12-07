@@ -27,6 +27,16 @@
 
 UI、音频、存储、网络等可选功能按需安装，用法见各模块 README。内置 CLI 和 `CLIRuntimeHelper` 随核心提供。
 
+## 推荐工作流
+
+1. 按业务模块确定配置、Model 状态、System/Command 操作和事件中心，并明确各自的 Global / Scene 归属。
+2. 新增共享业务通知优先定义 `PMR_EventCenter`：构造函数用 `CreateEvent` 定义具名事件，启动前声明注册，通过 MainFrameWork 或明确的 ScenesFramework 获取所属实例。
+3. UI、玩法与 CLI 复用同一业务入口：校验 → 修改 Model → 发布变化通知。成功 Undo 恢复状态后也通知；每次变化由一个入口负责发布。
+4. Panel/View 在自身有效期间订阅，打开时先订阅再查询完整状态，关闭或回收时从同一中心解绑。Scene 重进重新获取中心。
+5. 验证执行、拒绝、Undo、界面重开与场景退出/重进；使用事件统计检查实际订阅，需要次数和调用点时主动开启录制。
+
+需要返回值或必须完成的业务继续通过 System/Command 明确调用，事件用于通知已发生的事实，权威状态保存在 Model。完整规划与交付见[项目开发流程](Skills/pmr-framework/references/game-development-workflow.md)，代码示例见[业务闭环](Skills/pmr-framework/references/workflows.md#recommended-business-loop)。
+
 <a id="getting-started"></a>
 
 ## 快速开始

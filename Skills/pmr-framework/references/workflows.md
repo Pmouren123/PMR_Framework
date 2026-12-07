@@ -4,6 +4,28 @@ For Unity module folders, scripts/assets, multiple Systems, scene placement, Ins
 
 For a new game, a one-sentence brief or a substantial new feature, start with [game development workflow](game-development-workflow.md). It establishes the plan, official-module discovery and user decisions before these implementation recipes, and requires cleanup of task-only generators and verification menus before delivery.
 
+## Recommended Business Loop
+
+For new business notifications shared by Systems, modules or UI, prefer an owner-managed `PMR_EventCenter`. Choose the Model's state owner, the System/Command mutation entry and the center's Global/Scene owner before wiring subscribers. Keep local component callbacks local when framework ownership adds no value.
+
+```text
+UI / gameplay / CLI
+    -> System business entry / hosted Command
+    -> validate and update the authoritative Model
+    -> owning EventCenter publishes the completed change
+    -> active subscribers query current state and refresh / present effects
+
+Successful Undo -> restore state -> publish the corresponding change
+Panel open     -> subscribe -> query current state immediately
+Panel close    -> unsubscribe from the same center instance
+```
+
+Required operations and results use direct System calls or hosted Commands. Events synchronously notify current listeners, do not replay history, and catch listener exceptions while continuing dispatch; they cannot establish completion of a required save/reward step or a transaction. Give each mutation one notification publisher, including its Undo path, so wrappers and views do not publish duplicates. A rejected operation must not emit a success notification.
+
+Declare centers before owner startup and acquire them through `MainFrameWork.GetEventCenter<T>()` or an explicitly selected `ScenesFramework.GetEventCenter<T>()`. A missing required center is an ownership/startup error, not a reason to construct a replacement. Cache the subscribed instance for cleanup, reacquire Scene centers after re-entry, and pair System init/dispose, Panel open/close or View activation/pool boundaries. Subscribe before the initial state query so views also show changes that happened while closed.
+
+Validate normal execution, rejection, CLI/Undo where applicable, repeated open/close, Scene exit/re-entry and isolation between loaded owners. Use the Event statistics window for actual subscribers; start Record explicitly for observed counts/callers. Edit Mode code relationships are not live subscriptions. See [event center setup](#add-an-event-center) and the [project workflow](game-development-workflow.md) for delivery checks.
+
 ## Add a Model
 
 Use a serializable pure C# class when the state needs PMR lifecycle management:
@@ -17,6 +39,7 @@ using PMR_Model;
 public sealed class PlayerProgressModel : PMR_BaseModel
 {
     public int Level;
+    public int Coins;
 
     protected override void OnInitModel() { }
     protected override void OnDisposeModel() { }
@@ -44,18 +67,23 @@ using PMR;
 public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 {
     private PlayerProgressModel model;
+    private CombatEvents events;
 
     protected override void OnInitSystem()
     {
         model = GetLocalModel<PlayerProgressModel>();
-        CombatEvents.Changed.Register(OnChanged);
+        events = MainFrameWork.GetEventCenter<CombatEvents>();
+        if (model == null || events == null)
+            throw new System.InvalidOperationException("Combat dependencies unavailable.");
+        events.Register(CombatEvents.Changed, OnChanged);
     }
 
     public void OnSystemUpdate() { }
 
     protected override void OnDisposeSystem()
     {
-        CombatEvents.Changed.UnRegister(OnChanged);
+        events?.UnRegister(CombatEvents.Changed, OnChanged);
+        events = null;
     }
 
     private void OnChanged() { }
@@ -71,7 +99,9 @@ Choose ownership deliberately:
 - Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` from a Bootstrap component before the first MainFrameWork `Awake`. Place and configure the System component before startup; this declaration does not create it.
 - Optional module System: keep its `BeforeSceneLoad` registration beside the module runtime source. Module JSON is editor package metadata and does not gate initialization.
 
-Always unregister static/non-Unity subscriptions in `OnDisposeSystem`. This hook also runs if initialization fails partway through, so guard resources that may not have been assigned. Keep cleanup safe after partial acquisition; framework cleanup continues other objects and reports failures after completion. See [failure handling](architecture.md#lifecycle-failure-handling).
+The example uses the Global `CombatEvents` declared below. A Scene System must acquire its Scene center from the explicitly selected owning `ScenesFramework`; do not use `ScenesFramework.Current` to guess an owner or assume a `GetLocalEventCenter` helper exists. `GetLocalModel/GetLocalSystem` remain the local dependency APIs.
+
+Always unregister event subscriptions in `OnDisposeSystem`, including owner-managed centers: a System can be removed before its center exits. This hook also runs if initialization fails partway through, so guard resources that may not have been assigned. Keep cleanup safe after partial acquisition; framework cleanup continues other objects and reports failures after completion. See [failure handling](architecture.md#lifecycle-failure-handling).
 
 System business code uses PMR hooks and tick interfaces, without Unity `Awake`, `Start`, `OnEnable`, `OnDisable`, `Update`, or `OnDestroy` methods. MainFrameWork and ScenesFramework own Unity notifications and discover declared components; the plain C# `PMR_RuntimeScheduler` dispatches lifecycle work and prunes destroyed Systems through the manager. No companion component is added to a System. Do not call `InitSystem`/`DisposeSystem`: those methods belong to an internal interface. Move existing Unity initialization/disposal work into PMR hooks and remove `base.Awake()`/`base.OnDestroy()` when migrating. Disabling a component does not dispose its PMR state. Use framework `CreateSystem` or explicit registration for runtime component additions.
 
@@ -100,6 +130,8 @@ public sealed class AddCoinsCommand : PMR_Command.BaseCommand<int>
 ```
 
 Capture locals instead of mutable Command fields. Return false from the reversal if current business conditions reject it, without partially modifying state. Throw or implement `PMR_Command.ICommandStatus` to report execution rejection; normal void return means invoked. Only queries declare `IsReadOnly => true`. A mutation without a receipt does not enter Undo history; it leaves earlier receipts available and does not consume history capacity.
+
+The example above shows the Undo receipt only. When the operation has consumers, acquire its required event center before mutation and publish the defined change after both successful Execute and successful Undo. Keep this in the authoritative mutation path so gameplay, UI and CLI update the same views; see [recommended business loop](#recommended-business-loop).
 
 Use `ExecuteCommand<AddCoinsCommand, int>(10)` and `UndoCommand()` on the host. System history, CLI and editor share `CommandExecutor` / `CommandHistory`, each retaining five successful mutations with Undo receipts in its originating channel. Typed Undo only accepts a matching latest recorded receipt. Do not call raw Command.Execute or construct unmanaged Commands to bypass these boundaries. For custom channels, invoke CommandExecutor and record/dispose its result explicitly.
 
@@ -174,21 +206,34 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 ```csharp
 using PMR;
 
-[RegisterEventCenter(FrameworkType.Scene)]
+[RegisterEventCenter(FrameworkType.Main)]
 public sealed class CombatEvents : PMR_EventCenter
 {
-    public PMR_Event Changed { get; }
-    public PMR_Event<int> DamageApplied { get; }
+    public const string Changed = "changed";
+    public const string DamageApplied = "damage-applied";
 
     public CombatEvents()
     {
-        Changed = CreateEvent(nameof(Changed));
-        DamageApplied = CreateEvent<int>(nameof(DamageApplied));
+        CreateEvent(Changed);
+        CreateEvent<int>(DamageApplied);
     }
 }
 ```
 
-Use `sceneFramework.GetEventCenter<CombatEvents>()` for a specified Scene owner. For Global ownership use `[RegisterEventCenter]` and `MainFrameWork.GetEventCenter<CombatEvents>()`. Declare before startup; factories run before owner Models/Systems initialize. Keep definitions as instance events created through the center, so owner exit clears them and diagnostics can inspect them. Unregister shorter-lived subscribers explicitly. Legacy standalone/static events remain supported without managed ownership.
+The Global declaration matches the System recipe above. Most per-battle events should instead use `[RegisterEventCenter(FrameworkType.Scene)]` and `sceneFramework.GetEventCenter<CombatEvents>()` for a specified Scene owner, with the collaborating Models/Systems assigned deliberately. Use the optional second attribute argument to restrict creation to one FrameworkKey. Never declare the same center type for both scopes.
+
+```csharp
+// After Global startup; acquire from the selected Scene owner for Scene events.
+var events = MainFrameWork.GetEventCenter<CombatEvents>();
+if (events == null) throw new System.InvalidOperationException("CombatEvents unavailable.");
+events.Register<int>(CombatEvents.DamageApplied, OnDamageApplied);
+// The authoritative business path calls this after applying damage:
+events.Invoke<int>(CombatEvents.DamageApplied, 10);
+// Subscriber cleanup uses the same center instance and callback:
+events.UnRegister<int>(CombatEvents.DamageApplied, OnDamageApplied);
+```
+
+`OnDamageApplied` is the subscriber's `void OnDamageApplied(int damage)` callback. Constant keys let callers use center Register/Invoke APIs without exposing event instances; typed instance properties created with `CreateEvent` are also supported. Construct definitions only, before binding; factories run before owner Models/Systems initialize. Owner exit clears owned events, and earlier subscriber exit must still explicitly unsubscribe. A released center is not reusable; Scene re-entry creates a fresh declared instance. Legacy standalone/static events remain supported for existing consumers, but do not provide managed owner isolation and cleanup.
 
 Use events for notifications; persistent state remains in Models. See [event center API](../../../Base/Events/EventCenters.md) for manual registration, cleanup and migration.
 
