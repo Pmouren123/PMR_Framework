@@ -6,6 +6,8 @@ Slot 是面向中大型项目的可选数据与缓存生命周期能力。普通
 
 - 新的属性式 Slot 继承 `PMR_BaseSlot`，直接声明字段或属性，无需实现 `Read/Modify`。`ReadData()` 默认返回当前 Slot，供 Model Panel 只读展示。`BaseSlot<TData>` 的显式 `Read/Modify/OnFill` 契约仍可使用；属性式 Slot 的 `ModifyData` 默认拒绝，需通过具体属性修改。
 - `PMR_BaseModel.DigSlot<TSlot>()` 返回 `SlotPosition<TSlot>`。Model 保存这个非序列化句柄，业务使用 `position.GetSlot()` 取得强类型数据，使用 `position.LoadAsync()` 加载，使用 `position.Release()` 结束占用。句柄内部弱引用所属 Model，不持有 Slot 实体；旧的非泛型句柄和 Model `GetSlot/TryGetSlot/FillSlot` API 仍可使用。
+- 可选的 `[DigOnInit] private SlotPosition<BackpackSlot> backpack;` 在每次 Model 生命周期的 `OnInitModel()` 前自动挖坑并赋值，所属 Model 就是当前实例，不传 `this`。非泛型字段写作 `[DigOnInit(typeof(BackpackSlot))] private SlotPosition backpack;`；没有泛型或显式类型时不猜测 Slot 类型。未标记字段继续手动 `DigSlot<TSlot>()`。标记支持继承链中的私有字段，同名字段各自占用；仅用于可写实例字段，不能用于 static/readonly。
+- 自动挖坑只同步执行 OnDig，不自动加载；重复初始化已就绪 Model 不重复挖坑。初始化失败由原有 Model 回滚统一清理；重新开始生命周期会重新赋值新句柄，旧句柄保持失效。提前 Release 后不会自动补坑，仍由业务显式决定。
 - Position 的 `Id/SlotType/IsValid` 描述占用，`IsLoading/IsLoaded` 描述加载。`GetSlot` 不触发加载，也不要求加载完成；业务自行决定哪些字段必须在 `await LoadAsync()` 后读取。失效句柄的 Get/Load 抛异常，TryGet 返回 false，重复 Release 返回 false。
 - `Positions` 是只读的有效占用视图；`SlotCount` 和 `SlotRevision` 用于诊断。外部遍历过程中不要修改集合；批量操作先复制句柄。
 - `FillSlot(position)` / `position.Release()` 先使句柄失效并解除持有，再清理。重复/空填坑返回 false，其他 Model 的句柄抛异常。传统 `BaseSlot<TData>` 成功清理后仍可在原 Model 内复用；属性式 `PMR_BaseSlot` 使用新实例，避免对任意属性执行隐式重置。加载未退出的实例不复用。普通新挖坑绝不复用旧句柄。
@@ -29,6 +31,8 @@ Slot 是面向中大型项目的可选数据与缓存生命周期能力。普通
 以下类型分别放入同名脚本，业务类型放在消费项目内。Model 和 System 仍按 PMR 原有规则注册，Slot 不注册。
 
 ```csharp
+using System.Threading;
+using System.Threading.Tasks;
 using PMR;
 using PMR_Model;
 
@@ -39,21 +43,29 @@ public sealed class BackpackSlot : PMR_BaseSlot
     public int Capacity { get; set; }
     public int SelectedIndex { get; set; }
 
-    protected override System.Threading.Tasks.Task OnLoadAsync(
-        System.Threading.CancellationToken cancellationToken)
+    protected override Task OnLoadAsync(CancellationToken cancellationToken)
     {
         Capacity = 20;
-        return System.Threading.Tasks.Task.CompletedTask;
+        return Task.CompletedTask;
+    }
+
+    // 两个值字段可直接复制为独立快照，供可撤销填坑使用。
+    public override object CaptureUndoState() => (Capacity, SelectedIndex);
+    public override void RestoreUndoState(object state)
+    {
+        var snapshot = ((int Capacity, int SelectedIndex))state;
+        Capacity = snapshot.Capacity;
+        SelectedIndex = snapshot.SelectedIndex;
     }
 }
 
 [RegisterModel(FrameworkType.Main)]
 public sealed class PlayerModel : PMR_BaseModel
 {
-    public SlotPosition<BackpackSlot> backpack;
+    [DigOnInit] private SlotPosition<BackpackSlot> backpack;
+    public SlotPosition<BackpackSlot> Backpack => backpack;
     protected override void OnInitModel()
     {
-        backpack = DigSlot<BackpackSlot>();
         _ = backpack.LoadAsync(); // 按需发起；Model 就绪不等待它。
     }
 }
@@ -62,7 +74,7 @@ public sealed class PlayerModel : PMR_BaseModel
 业务 System 中按需等待与读取：
 
 ```csharp
-var pos = GetLocalModel<PlayerModel>().backpack;
+var pos = GetLocalModel<PlayerModel>().Backpack;
 await pos.LoadAsync();
 int capacity = pos.GetSlot().Capacity;
 pos.GetSlot().SelectedIndex = 1;
@@ -72,6 +84,14 @@ pos.Release();
 ```
 
 外部继续通过 `MainFrameWork.Call/Query` 或明确的 `ScenesFramework` 调度 System。面板允许提前填坑，需要允许缺失的业务路径应检查 Position 的有效性，或使用 `TryGetSlot(out BackpackSlot slot)`，并按自身流程重新挖坑。
+
+## DigOnInit and AOT
+
+保持 Unity 2022.3 / Unity 6 默认的 C# 9 兼容性，不提供需要 C# 11 的 `[DigOnInit<T>]` 泛型特性语法；将类型放在 `SlotPosition<T>`，或使用非泛型标签的 `typeof(T)` 参数。
+
+内置 `Analyzers/PMR.RegistrationGenerator.dll` 为每个标记字段生成声明：使用 `typeof(声明字段的Model).GetField("字段名", 明确BindingFlags)` 保留私有字段元数据，并传入直接的 `model => model.DigSlot<BackpackSlot>()` 工厂。该工厂提供具体 Slot 构造及泛型 Position 的 AOT 引用；安装和注册重放只记录声明，不创建 Model/Slot/Position，不捕获活实例。私有字段无需把 Model 改成 partial。
+
+IL2CPP Player 不执行反射发现、Activator 或 MakeGenericMethod 挖坑；Editor/Mono 保留反射兼容路径。Model（含外层类型）和 Slot 类型必须对当前程序集可访问，Model 不能是泛型声明，Slot 必须是具体类型并有 public 无参构造。泛型 Position 与显式类型必须一致。非法标记沿用 `PMRAOT001`，Editor/Mono 警告、IL2CPP Player 编译报错；IL2CPP 预检也检查仅含 DigOnInit 的程序集，包括抽象 Model 基类。预编译 DLL 需带生成声明，或由受保留的启动代码显式调用 `PMR_SlotInitialization.Register`，并承担对应字段与具体工厂的保留责任。保留 analyzer 及 RoslynAnalyzer `.meta`，消费方无需自行构建生成器。完整裁剪验证需使用原生 IL2CPP Player，不能以条件 C# 编译代替。
 
 ## Model Panel
 
@@ -85,10 +105,11 @@ pos.Release();
 
 ```text
 /DigSlot PlayerModel,BackpackSlot
-/FillSlot PlayerModel,BackpackSlot
 /FillSlot PlayerModel,#123
 /undo
 ```
+
+将 `#123` 换成本次 DigSlot 输出的 Position ID。示例 Model 初始化时已有一个 BackpackSlot，再挖坑会创建第二个同类型占用，因此填坑使用 ID。只有一个同类型占用时，也可使用 `/FillSlot PlayerModel,BackpackSlot`。
 
 参数也可空格分隔，支持 `<PlayerModel,BackpackSlot>` 和带引号的名称。Model 支持类型名、全名、Alias、完整运行时 ID；Global/Scene 重名时使用 `Namespace.PlayerModel@Global` 或 `Namespace.PlayerModel@Scene/key`。Slot 类型重名时使用全名，多个同类型占用填坑时使用 `#PositionId`。命令不创建或初始化 Model，不选择任意一个歧义目标。
 

@@ -186,7 +186,7 @@ system.UndoCommand<AdjustCoinsCommand>();
 
 Editor 专用命令继承 `PMR.Editor.EditorCommand`，无需 System 宿主；是否需要 Play Mode 由具体命令决定。面板名称和目录分别用 `SystemAlias/Tag`、`ModelAlias/Tag`、`CommandAlias/Tag` 配置，与 CLI 执行名独立。
 
-Slot 是可选的数据与缓存生命周期能力。继承 `PMR_BaseSlot` 声明普通字段/属性；Model 通过 `DigSlot<TSlot>()` 保存 `SlotPosition<TSlot>`，业务直接调用 `LoadAsync/GetSlot/Release`。Model 就绪与 Slot 加载完全独立；填坑自动清理显式登记的资源凭证。原有 `BaseSlot<TData>` 和 Model Get/Fill API 仍可使用。Slot 不注册，可用 `SlotAlias/Tag` 设置展示信息。Play Mode 的 `/DigSlot`、`/FillSlot` 支持 CLI Undo，填坑撤销需显式快照与恢复。详见 [Slot 契约与示例](Base/Models/Slots.md)。
+Slot 是可选的数据与缓存生命周期能力。继承 `PMR_BaseSlot` 声明普通字段/属性；Model 可手动 `DigSlot<TSlot>()`，或在 `SlotPosition<TSlot>` 字段加可选的 `[DigOnInit]`，在 `OnInitModel()` 前自动挖坑；非泛型字段用 `[DigOnInit(typeof(TSlot))]`，无需传 `this`，不会自动加载。生成器提供具体工厂与私有字段的 AOT 保留路径。业务直接调用 `LoadAsync/GetSlot/Release`。Model 就绪与 Slot 加载完全独立；填坑自动清理显式登记的资源凭证。原有 `BaseSlot<TData>` 和 Model Get/Fill API 仍可使用。Slot 不注册，可用 `SlotAlias/Tag` 设置展示信息。Play Mode 的 `/DigSlot`、`/FillSlot` 支持 CLI Undo，填坑撤销需显式快照与恢复。详见 [Slot 契约与示例](Base/Models/Slots.md)。
 
 ## 框架事件中心
 

@@ -20,6 +20,7 @@ namespace PMR.CodeGeneration
             foreach (var type in Types(context.Compilation.Assembly.GlobalNamespace)
                 .OrderBy(t => t.ToDisplayString(), StringComparer.Ordinal))
             {
+                AddSlotInitializers(context, type, statements);
                 if (type.IsAbstract || type.TypeKind != TypeKind.Class || IsGeneric(type)) continue;
                 var attributes = type.GetAttributes();
                 var model = attributes.FirstOrDefault(a => Is(a, "PMR.RegisterModelAttribute"));
@@ -92,6 +93,35 @@ namespace PMR.CodeGeneration
             foreach (var statement in statements) source.AppendLine(statement);
             source.AppendLine("} } }");
             context.AddSource("PMR.Registrations.g.cs", SourceText.From(source.ToString(), Encoding.UTF8));
+        }
+
+        private static void AddSlotInitializers(GeneratorExecutionContext context, INamedTypeSymbol type, List<string> statements)
+        {
+            foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
+            {
+                var attribute = field.GetAttributes().FirstOrDefault(a => Is(a, "PMR_Model.DigOnInitAttribute"));
+                if (attribute == null) continue;
+                var position = field.Type as INamedTypeSymbol;
+                bool typed = position?.OriginalDefinition.ToDisplayString() == "PMR_Model.SlotPosition<TSlot>";
+                INamedTypeSymbol inferred = typed ? position.TypeArguments[0] as INamedTypeSymbol : null;
+                var slot = attribute.ConstructorArguments.Length == 0 ? inferred : attribute.ConstructorArguments[0].Value as INamedTypeSymbol;
+                if (!Derives(type, "PMR_Model.PMR_BaseModel") || IsGeneric(type) || !Accessible(context.Compilation, type) ||
+                    field.IsStatic || field.IsReadOnly ||
+                    !(typed || position?.ToDisplayString() == "PMR_Model.SlotPosition") ||
+                    slot == null || slot.IsAbstract || slot.IsUnboundGenericType || !Derives(slot, "PMR_Model.BaseSlot") ||
+                    !HasConstructor(slot) || !Accessible(context.Compilation, slot) ||
+                    typed && !SymbolEqualityComparer.Default.Equals(inferred, slot))
+                {
+                    Problem(context, type, "DigOnInit field '" + field.Name + "' requires a writable instance SlotPosition<TSlot>, " +
+                        "or SlotPosition with typeof(TSlot), on an accessible non-generic Model. " +
+                        "The Slot must be accessible, concrete, and have a public parameterless constructor; explicit and inferred types must match.");
+                    continue;
+                }
+                statements.Add("global::PMR_Model.PMR_SlotInitialization.Register(typeof(" + Name(type) + ").GetField(" + Literal(field.Name) +
+                    ", global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | " +
+                    "global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly), " +
+                    "model => model.DigSlot<" + Name(slot) + ">());");
+            }
         }
 
         private static void AddCli(GeneratorExecutionContext context, INamedTypeSymbol type, AttributeData attribute,

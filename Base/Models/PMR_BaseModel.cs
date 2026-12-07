@@ -46,6 +46,7 @@ namespace PMR_Model
                 {
                     needsDisposal = true;
                     SlotLifecycleVersion++;
+                    PMR_SlotInitialization.Initialize(this);
                     OnInitModel();
                     IsInitialized = true;
                 }

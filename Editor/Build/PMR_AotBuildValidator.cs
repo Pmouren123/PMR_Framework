@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using PMR;
+using PMR_Model;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -49,7 +50,10 @@ public sealed class PMR_AotBuildValidator : IPreprocessBuildWithReport
             if (!core && !assembly.GetReferencedAssemblies().Any(a => a.Name == typeof(PMR_RuntimeRegistry).Assembly.GetName().Name)) continue;
             bool attributed = Types(assembly).Any(t => !t.IsAbstract && !t.ContainsGenericParameters &&
                 (t.IsDefined(typeof(RegisterSystemAttribute), false) || t.IsDefined(typeof(RegisterModelAttribute), false) ||
-                 t.IsDefined(typeof(RegisterCommandAttribute), false)));
+                 t.IsDefined(typeof(RegisterCommandAttribute), false)) ||
+                typeof(PMR_BaseModel).IsAssignableFrom(t) && t.GetFields(BindingFlags.Instance | BindingFlags.Static |
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                    .Any(field => field.IsDefined(typeof(DigOnInitAttribute), false)));
             if (!core && (!attributed || (!playerAssemblies.Contains(name) && IsEditorAssembly(assembly)))) continue;
             var generated = assembly.GetCustomAttribute<PMR_GeneratedAssemblyAttribute>();
             if (generated == null || generated.Version != PMR_GeneratedRegistry.ProtocolVersion)

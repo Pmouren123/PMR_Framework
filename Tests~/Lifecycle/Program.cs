@@ -220,6 +220,7 @@ internal static class Program
             typeof(PMR_BaseSystem).GetMethod("OnDestroy", BindingFlags.Instance | BindingFlags.NonPublic) == null, "business base exposes no Unity lifecycle hooks");
         checks += FailureChecks.Run();
         checks += SlotChecks.Run();
+        checks += SlotInitializationChecks.Run();
         checks += SlotAsyncChecks.Run().GetAwaiter().GetResult();
         checks += SlotAssetChecks.Run().GetAwaiter().GetResult();
         Console.WriteLine($"PASS: {checks} lifecycle checks");

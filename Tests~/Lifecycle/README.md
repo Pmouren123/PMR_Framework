@@ -4,6 +4,10 @@ For placed-only System registration, enter Play Mode in a scene with an initiali
 
 Run `dotnet run --project Tests~/Lifecycle/LifecycleChecks.csproj` from the framework root.
 
+`SlotInitializationChecks` verifies optional DigOnInit fields, private/hidden inherited fields, typed inference and explicit non-generic types, initialization ordering, independent occupancies, explicit loading, rollback, disposal, retry and fresh handles on a new lifecycle. Run again with `-p:SlotGenerated=true` to exercise the shipped analyzer, and `-p:SlotAotPlayer=true` to exclude runtime reflection discovery under ENABLE_IL2CPP. Generated provider installation/replay must construct no Slots and must not duplicate declarations. The latter is managed AOT-path verification, not native UnityLinker/IL2CPP execution.
+
+`dotnet build Tests~/Lifecycle/LifecycleChecks.csproj -p:SlotAotPlayer=true -p:SlotInvalidAot=true` is an intentional negative check: it must fail with PMRAOT001 for missing Slot type, readonly/static fields and conflicting explicit/inferred types.
+
 SlotAsyncChecks additionally verifies property-based PMR_BaseSlot, typed Position access, independent Model readiness with loads started in OnInitModel, shared loading, lease ownership, pending cancellation/draining, failure rollback, and Undo/load-generation isolation. The tests compile production Slot code and do not implement an AB module.
 
 To keep build output outside this checkout, append `-p:BaseIntermediateOutputPath=E:/UnityProject/PMRTest/Temp/PMRLifecycleChecks/obj/ -p:OutputPath=E:/UnityProject/PMRTest/Temp/PMRLifecycleChecks/bin/` (adjust the project path). Slot checks cover optional use, ownership/type validation, internal reuse, stale handles, failed releases, bulk invalidation, reentrancy, initialization rollback and Model cleanup after hook failures.

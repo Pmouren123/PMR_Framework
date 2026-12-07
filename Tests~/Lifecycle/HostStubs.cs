@@ -5,6 +5,26 @@ using System.Linq;
 using PMR_Model;
 using PMR_System;
 
+#if PMR_SLOT_GENERATED
+namespace UnityEngine
+{
+    public enum RuntimeInitializeLoadType { AfterAssembliesLoaded }
+    public sealed class RuntimeInitializeOnLoadMethodAttribute : Attribute
+    { public RuntimeInitializeOnLoadMethodAttribute(RuntimeInitializeLoadType type) { } }
+}
+namespace UnityEngine.Scripting
+{
+    [AttributeUsage(AttributeTargets.Assembly)] public sealed class AlwaysLinkAssemblyAttribute : Attribute { }
+}
+namespace PMR
+{
+    public static class PMR_GeneratedRegistry { }
+    public static class PMR_AotProcessor { public static void Install(string id, Action apply) => apply(); }
+    [AttributeUsage(AttributeTargets.Assembly)] public sealed class PMR_GeneratedAssemblyAttribute : Attribute
+    { public PMR_GeneratedAssemblyAttribute(int version) { } }
+}
+#endif
+
 namespace UnityEngine
 {
     public class Object
