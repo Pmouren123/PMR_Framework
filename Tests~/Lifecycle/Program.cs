@@ -191,20 +191,37 @@ internal static class Program
         Check(other.DisposeCount == 1 && models.UniqueCount == 0, "model shutdown disposes once");
         manager.Dispose();
 
-        var bridgeHost = new Host { Id = "bridge" };
-        var bridge = bridgeHost.gameObject.AddComponent<PMR_SystemLifecycleBridge>();
-        PMR_RuntimeRegistry.Systems[typeof(Host)] = new PMR_RuntimeRegistry.SystemRegistration();
-        typeof(PMR_SystemLifecycleBridge).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(bridge, null);
-        typeof(PMR_SystemLifecycleBridge).GetMethod("Start", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(bridge, null);
-        Check(PMR_Framework.Instance.RegistrationCalls == 1, "Unity bridge discovery does not register twice");
-        scheduler.InitializeSystem(bridgeHost, PMR_RegistrationScope.Scene);
-        typeof(PMR_SystemLifecycleBridge).GetMethod("OnDestroy", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(bridge, null);
-        Check(bridgeHost.DisposeCount == 1 && !manager.IsRegistered(bridgeHost), "Unity bridge destruction routes through the manager and scheduler");
+        var destroyedHost = new Host { Id = "destroyed without bridge" };
+        manager.RegisterSystem(destroyedHost);
+        scheduler.NotifySystemRegistered(destroyedHost, manager.GetRegistration(destroyedHost));
+        scheduler.InitializeSystem(destroyedHost, PMR_RegistrationScope.Scene);
+        Check(destroyedHost.gameObject.Components.Count == 1, "System registration adds no lifecycle companion");
+        destroyedHost.Destroyed = true;
+        scheduler.UpdateSystems(manager);
+        scheduler.LateUpdateSystems(manager);
+        Check(destroyedHost.DisposeCount == 1 && destroyedHost.UnregisterCount == 1 && !manager.IsRegistered(destroyedHost),
+            "scheduler releases a destroyed System once without a Unity bridge");
+        var destroyedFirst = new Host { Id = "destroyed sibling" };
+        var destroyedFailing = new Host { Id = "destroyed failing", Dispose = () => throw new InvalidOperationException("expected prune failure") };
+        foreach (var host in new[] { destroyedFirst, destroyedFailing })
+        {
+            manager.RegisterSystem(host);
+            scheduler.InitializeSystem(host, PMR_RegistrationScope.Scene);
+            host.Destroyed = true;
+        }
+        Exception pruneFailure = null;
+        try { scheduler.UpdateSystems(manager); } catch (AggregateException error) { pruneFailure = error; }
+        Check(pruneFailure != null && destroyedFirst.DisposeCount == 1 && destroyedFailing.DisposeCount == 1 && manager.Count == 0,
+            "destroyed System cleanup continues after a sibling disposal failure");
+        scheduler.UpdateSystems(manager);
+        Check(destroyedFirst.DisposeCount == 1 && destroyedFailing.DisposeCount == 1, "failed destruction cleanup never repeats disposal");
         Check(typeof(PMR_BaseSystem).GetMethod("InitSystem") == null && typeof(PMR_BaseSystem).GetMethod("DisposeSystem") == null, "consumers cannot invoke public lifecycle bypasses");
         Check(typeof(PMR_BaseSystem).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic) == null &&
             typeof(PMR_BaseSystem).GetMethod("OnDestroy", BindingFlags.Instance | BindingFlags.NonPublic) == null, "business base exposes no Unity lifecycle hooks");
         checks += FailureChecks.Run();
         checks += SlotChecks.Run();
+        checks += SlotAsyncChecks.Run().GetAwaiter().GetResult();
+        checks += SlotAssetChecks.Run().GetAwaiter().GetResult();
         Console.WriteLine($"PASS: {checks} lifecycle checks");
     }
 }

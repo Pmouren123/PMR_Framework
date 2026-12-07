@@ -24,7 +24,7 @@
       ]
     },
     "scope": {
-      "description": "System/Model ownership filter only; events have no scope and ignore this filter.",
+      "description": "Ownership filter for Systems, Models and managed event centers; legacy events appear only in unfiltered queries.",
       "enum": [
         "all",
         "global",
@@ -33,7 +33,7 @@
     },
     "scene": {
       "type": "string",
-      "description": "Scene or ScenesFramework key filter for Systems/Models only; events ignore this filter."
+      "description": "Scene or ScenesFramework key filter for Systems, Models and managed event centers."
     },
     "query": {
       "type": "string"

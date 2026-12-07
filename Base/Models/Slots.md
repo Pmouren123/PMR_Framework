@@ -4,16 +4,25 @@ Slot 是面向中大型项目的可选数据与缓存生命周期能力。普通
 
 ## Ownership and API
 
-- `BaseSlot` 定义固定数据形状的读取、修改和清理契约。推荐继承 `BaseSlot<TData>`，实现 `Read()`、`Modify(TData)` 和 `OnFill()`；需要每次占用初始化时覆盖 `OnDig()`。没有通用新增/删除字段 API；列表或字典内部操作由具体 Slot 定义。
-- `SlotPosition` 是一次占用的非序列化句柄，只提供 `Id`、`SlotType`、`IsValid`，不暴露 Slot 实体或数据操作，也不持有 Model/Slot 实体引用。
-- `PMR_BaseModel.DigSlot<TSlot>()` 在初始化钩子或已初始化阶段取得内部实例并保存 Position。具体 Model 只保存句柄，通过 `GetSlot<TSlot>(position)` 临时访问实例；`TryGetSlot<TSlot>` 对空、失效、类型不匹配和其他 Model 的句柄返回 false。严格 Get 拒绝这些情况。
+- 新的属性式 Slot 继承 `PMR_BaseSlot`，直接声明字段或属性，无需实现 `Read/Modify`。`ReadData()` 默认返回当前 Slot，供 Model Panel 只读展示。`BaseSlot<TData>` 的显式 `Read/Modify/OnFill` 契约仍可使用；属性式 Slot 的 `ModifyData` 默认拒绝，需通过具体属性修改。
+- `PMR_BaseModel.DigSlot<TSlot>()` 返回 `SlotPosition<TSlot>`。Model 保存这个非序列化句柄，业务使用 `position.GetSlot()` 取得强类型数据，使用 `position.LoadAsync()` 加载，使用 `position.Release()` 结束占用。句柄内部弱引用所属 Model，不持有 Slot 实体；旧的非泛型句柄和 Model `GetSlot/TryGetSlot/FillSlot` API 仍可使用。
+- Position 的 `Id/SlotType/IsValid` 描述占用，`IsLoading/IsLoaded` 描述加载。`GetSlot` 不触发加载，也不要求加载完成；业务自行决定哪些字段必须在 `await LoadAsync()` 后读取。失效句柄的 Get/Load 抛异常，TryGet 返回 false，重复 Release 返回 false。
 - `Positions` 是只读的有效占用视图；`SlotCount` 和 `SlotRevision` 用于诊断。外部遍历过程中不要修改集合；批量操作先复制句柄。
-- `FillSlot(position)` 先使句柄失效并解除持有，再调用 Slot 的清理。重复/空填坑返回 false，其他 Model 的句柄抛异常。成功清理的实例在同一 Model 内按具体类型复用；同时有效的 Positions 使用不同实体。普通新挖坑绝不复用旧句柄。
+- `FillSlot(position)` / `position.Release()` 先使句柄失效并解除持有，再清理。重复/空填坑返回 false，其他 Model 的句柄抛异常。传统 `BaseSlot<TData>` 成功清理后仍可在原 Model 内复用；属性式 `PMR_BaseSlot` 使用新实例，避免对任意属性执行隐式重置。加载未退出的实例不复用。普通新挖坑绝不复用旧句柄。
 - `FillAllSlots()` 先使整个快照失效，再逐项清理；拒绝清理期间挖坑，继续其他项后汇总异常。释放失败的实例不复用、不自动重试。
 - Model 释放先执行业务 `OnDisposeModel`，再统一填坑，即使业务钩子抛异常也完成 Slot 和 Data 清理。初始化失败沿同一路径回滚。Model 生命周期结束时释放内部复用池的引用。
 - `ClearData()` 只清除传统 Data 字典，不填坑。API 沿用 Unity 主线程使用约定。不可持久化 Position，不可跨填坑缓存解析得到的 Slot 实体或借用的数据引用。
 
-`Read()` 可以返回值数据或借用数据；业务层需要独立快照时自行复制。`OnFill()` 应归还资源、解除引用并重置数据；资源释放方法由具体 Slot 明确实现，框架不根据类型猜测 Dispose/Destroy/Addressables.Release。
+`GetSlot()` 和传统 `Read()` 返回的数据都是借用，不增加资源计数；需要独立快照时自行复制。普通字段或属性赋值不会自动取得资源使用权。`OnFill()` 负责解除业务引用或重置传统可复用 Slot；框架不根据 Sprite 等字段类型猜测卸载方式。
+
+## Loading and resource ownership
+
+- `OnDig()` 同步初始化本次占用；按需覆盖 `protected override Task OnLoadAsync(CancellationToken cancellationToken)` 定义加载。默认加载立即完成。Load 不自动挖坑，Dig 不自动加载。
+- 同一次占用的并发/重复 Load 返回同一个 Task，不重复执行钩子。加载失败时清理本次 Slot 并使 Position 失效，原错误通过 Task 返回；再次加载需要重新挖坑。
+- **Model 就绪与 Slot 加载完全独立。** `OnInitModel()` 保持同步，可以用 `_ = position.LoadAsync()` 发起加载；不增加 Model 异步初始化钩子，也不改变 `IsInitialized` 或 Framework Ready。Slot 加载、释放或失败均不改变 Model 就绪状态。需要结果的业务自行 await，并处理错误；主动忽略 Task 时也应自行安排错误处理。
+- Slot 内可通过 `Own(lease)` 接管实现 `IDisposable` 的明确资源凭证。填坑后先调用 `OnFill`，再按登记逆序 Dispose 凭证；即使钩子或某个凭证释放失败也继续其他清理。业务无需持有或逐个释放凭证。这只是生命周期基础设施，不包含任何 AB 加载实现。
+- 加载途中填坑，Position 立即失效、加载 Task 取消，并通知钩子的 CancellationToken。钩子实际退出后才执行清理，因此即使原生操作不能中断，迟到资源也仍可登记并在退出后归还。加载钩子不得启动未等待的后台工作；应保持 Unity 主线程上下文。
+- `ReleaseCompletion` 可等待实际清理结束；未释放前它保持未完成，清理失败时 fault。同步清理错误也从 Release/Fill 抛出；延后清理的错误保留在 ReleaseCompletion 并记录日志。若钩子永不退出，框架无法强制终止它并完成清理。
 
 ## Model example
 
@@ -23,39 +32,46 @@ Slot 是面向中大型项目的可选数据与缓存生命周期能力。普通
 using PMR;
 using PMR_Model;
 
-public struct BackpackData
-{
-    public int Capacity;
-    public int SelectedIndex;
-}
-
 [SlotAlias("背包缓存")]
 [SlotTag("玩家", "背包")]
-public sealed class BackpackSlot : BaseSlot<BackpackData>
+public sealed class BackpackSlot : PMR_BaseSlot
 {
-    private BackpackData data;
-    public override BackpackData Read() => data;
-    public override void Modify(BackpackData next) => data = next;
-    protected override void OnFill() => data = default;
-    // 此例全是值字段，值复制就是独立快照。
-    public override object CaptureUndoState() => data;
+    public int Capacity { get; set; }
+    public int SelectedIndex { get; set; }
+
+    protected override System.Threading.Tasks.Task OnLoadAsync(
+        System.Threading.CancellationToken cancellationToken)
+    {
+        Capacity = 20;
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
 }
 
 [RegisterModel(FrameworkType.Main)]
 public sealed class PlayerModel : PMR_BaseModel
 {
-    private SlotPosition backpack;
-    protected override void OnInitModel() => backpack = DigSlot<BackpackSlot>();
-    public BackpackData Backpack
+    public SlotPosition<BackpackSlot> backpack;
+    protected override void OnInitModel()
     {
-        get => GetSlot<BackpackSlot>(backpack).Read();
-        set => GetSlot<BackpackSlot>(backpack).Modify(value);
+        backpack = DigSlot<BackpackSlot>();
+        _ = backpack.LoadAsync(); // 按需发起；Model 就绪不等待它。
     }
-    public bool HasBackpack => TryGetSlot<BackpackSlot>(backpack, out _);
 }
 ```
 
-System 通过 `GetLocalModel<PlayerModel>()` 读取数据、校验业务规则后修改；外部继续通过 `MainFrameWork.Call/Query` 或明确的 `ScenesFramework` 调度 System。面板允许提前填坑，因此缓存允许缺失的业务路径应检查 `HasBackpack`，并按自身流程重新挖坑。
+业务 System 中按需等待与读取：
+
+```csharp
+var pos = GetLocalModel<PlayerModel>().backpack;
+await pos.LoadAsync();
+int capacity = pos.GetSlot().Capacity;
+pos.GetSlot().SelectedIndex = 1;
+
+// 需要提前结束时；否则 Model 销毁自动清理。
+pos.Release();
+```
+
+外部继续通过 `MainFrameWork.Call/Query` 或明确的 `ScenesFramework` 调度 System。面板允许提前填坑，需要允许缺失的业务路径应检查 Position 的有效性，或使用 `TryGetSlot(out BackpackSlot slot)`，并按自身流程重新挖坑。
 
 ## Model Panel
 
@@ -77,8 +93,9 @@ System 通过 `GetLocalModel<PlayerModel>()` 读取数据、校验业务规则�
 参数也可空格分隔，支持 `<PlayerModel,BackpackSlot>` 和带引号的名称。Model 支持类型名、全名、Alias、完整运行时 ID；Global/Scene 重名时使用 `Namespace.PlayerModel@Global` 或 `Namespace.PlayerModel@Scene/key`。Slot 类型重名时使用全名，多个同类型占用填坑时使用 `#PositionId`。命令不创建或初始化 Model，不选择任意一个歧义目标。
 
 - DigSlot Undo 只填掉本次创建的 Position。
-- FillSlot 要求子类实现 `CaptureUndoState()`，在释放前取得独立、可恢复的数据；默认拒绝，避免把已释放引用当成快照。默认 `RestoreUndoState(state)` 调用 `ModifyData(state)`；包含列表/字典时快照和恢复都应复制集合。资源类型需记录重建描述，并在恢复时重新申请资源。快照只保存数据或重建描述，不拥有需要额外释放的资源。
+- FillSlot 要求子类实现 `CaptureUndoState()`，在释放前取得独立、可恢复的数据；默认拒绝，避免把已释放引用当成快照。默认 `RestoreUndoState(state)` 调用 `ModifyData(state)`；属性式 Slot 通常同时覆盖 RestoreUndoState，显式恢复属性。包含列表/字典时快照和恢复都应复制集合。资源类型需记录重建描述，并在恢复时重新申请资源。快照只保存数据或重建描述，不拥有需要额外释放的资源。
 - FillSlot Undo 恢复原逻辑占用和原 Position，保证 Model 字段无需重新绑定；底层实例可以不同。这是显式撤销的恢复行为，普通新挖坑不能复活旧句柄。恢复失败清理部分恢复的数据，原 Position 继续失效。
+- 恢复占用有独立的加载状态及 ReleaseCompletion。旧加载的迟到结果不能使恢复后的占用变成 loaded，也不能完成恢复后占用的释放任务。
 - 使用现有 Editor CLI 五条 Undo 历史，捕获精确 Model 实例、生命周期和 Position；Model 销毁、替换或重新初始化后拒绝旧 Undo，不跨 owner 回退。
 
 不支持恢复的 Slot 仍可通过面板普通填坑；可撤销命令在改变数据前拒绝执行。

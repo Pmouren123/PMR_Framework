@@ -150,9 +150,25 @@ namespace PMR.Editor
         }
 
         public static List<PMR_DebugEventItem> CollectEvents(
-            string query, bool includeState, int limit)
+            string query, bool includeState, int limit, string scope = "all", string scene = null)
         {
             var items = new List<PMR_DebugEventItem>();
+            foreach (var center in PMR_EventCenterDiagnostics.LiveCenters())
+            {
+                if (!MatchesScope(scope, center.Scope) || !MatchesScene(scene, center.Scope, center.FrameworkKey)) continue;
+                foreach (var pair in center.Events)
+                {
+                    var eventType = pair.Value.GetType();
+                    bool generic = eventType.IsGenericType && eventType.GetGenericTypeDefinition() == typeof(PMR_Event<>);
+                    var item = ToEventItem(center.GetType(), pair.Key, generic,
+                        generic ? eventType.GetGenericArguments()[0].Name : string.Empty,
+                        pair.Value, pair.Value.GetSubscribers(), includeState);
+                    item.scope = ScopeName(center.Scope);
+                    item.sceneName = center.FrameworkKey;
+                    item.id = PMR_EventCenterDiagnostics.OwnerId(center) + ":" + item.id;
+                    if (ContainsQuery(query, item.id, item.center, item.fieldName, item.payloadType)) items.Add(item);
+                }
+            }
             IReadOnlyList<Assembly> assemblies = PMR_DebugPanelUtility.GetLoadedAssemblies();
             for (int i = 0; i < assemblies.Count; i++)
             {
@@ -171,7 +187,8 @@ namespace PMR.Editor
                 }
 
                 for (int typeIndex = 0; typeIndex < types.Length; typeIndex++)
-                    ScanEventFields(types[typeIndex], items, query, includeState);
+                    if ((scope == "all" || string.IsNullOrEmpty(scope)) && string.IsNullOrEmpty(scene))
+                        ScanEventFields(types[typeIndex], items, query, includeState);
             }
 
             items.Sort(CompareEvents);
@@ -404,7 +421,7 @@ namespace PMR.Editor
             string query,
             bool includeState)
         {
-            if (type == null)
+            if (type == null || typeof(PMR_EventCenter).IsAssignableFrom(type))
                 return;
 
             FieldInfo[] fields = type.GetFields(
@@ -480,6 +497,14 @@ namespace PMR.Editor
 
             if (includeState)
             {
+                if (instance is IPMR_EventCallerDiagnostics diagnostics)
+                    foreach (var caller in diagnostics.GetCallers())
+                        item.callers.Add(new PMR_DebugEventCallerItem
+                        {
+                            methodName = caller.MethodName, sourceFile = caller.SourceFile,
+                            sourceLine = caller.SourceLine, invokeCount = caller.InvokeCount,
+                            lastInvocationUtc = caller.LastInvocationUtc.ToString("O")
+                        });
                 int count = Math.Min(subscribers.Count, MaxSubscribers);
                 for (int i = 0; i < count; i++)
                     item.subscribers.Add(ToSubscriberItem(subscribers[i]));

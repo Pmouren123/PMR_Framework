@@ -48,8 +48,10 @@ namespace PMR.Editor
             if (EditorUserBuildSettings.activeBuildTarget != processor.Target)
                 throw new InvalidOperationException("Switch Unity's active target to " + processor.Target + " before applying the profile.");
             var profile = settings.GetProfile(settings.Target);
+            PMR_SlotLoadingPolicy.ValidateBackend(settings.SlotAssetBackend);
             processor.ValidateProfile(profile);
             processor.Apply(profile);
+            PMR_SlotLoadingPolicy.Apply(settings.SlotAssetBackend, processor.Target);
             settings.SaveSettings();
         }
 
@@ -64,6 +66,7 @@ namespace PMR.Editor
                 return errors;
             }
             processor.CollectMismatches(settings.GetProfile(settings.Target), errors);
+            PMR_SlotLoadingPolicy.CollectMismatches(settings.SlotAssetBackend, actualTarget, errors);
             return errors;
         }
 

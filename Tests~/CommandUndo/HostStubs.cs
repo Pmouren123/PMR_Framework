@@ -37,7 +37,6 @@ namespace UnityEngine.Scripting
 }
 namespace PMR
 {
-    public class PMR_SystemLifecycleBridge { public void Track(PMR_BaseSystem host) { } }
     public enum FrameworkType { Main, Scene }
     public enum PMR_RegistrationScope { Global, Scene }
     public class PMR_SystemRegistrationInfo

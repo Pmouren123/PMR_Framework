@@ -23,15 +23,22 @@ namespace PMR.CodeGeneration
                 if (type.IsAbstract || type.TypeKind != TypeKind.Class || IsGeneric(type)) continue;
                 var attributes = type.GetAttributes();
                 var model = attributes.FirstOrDefault(a => Is(a, "PMR.RegisterModelAttribute"));
+                var eventCenter = attributes.FirstOrDefault(a => Is(a, "PMR.RegisterEventCenterAttribute"));
                 var system = attributes.FirstOrDefault(a => Is(a, "PMR.RegisterSystemAttribute"));
                 var commands = attributes.Where(a => Derives(a.AttributeClass, "PMR.RegisterCommandAttribute")).ToArray();
-                if (model == null && system == null && commands.Length == 0) continue;
+                if (model == null && eventCenter == null && system == null && commands.Length == 0) continue;
                 if (!Accessible(context.Compilation, type))
                 {
                     Problem(context, type, "Registration types must be accessible from their assembly. Use an internal/public type (and accessible containing types), or explicit registration.");
                     continue;
                 }
                 string name = Name(type);
+                if (eventCenter != null && Derives(type, "PMR.PMR_EventCenter"))
+                {
+                    if (HasConstructor(type))
+                        statements.Add("global::PMR.PMR_RuntimeRegistry.RegisterEventCenter(typeof(" + name + "), " + Scope(eventCenter) + ", " + Scene(eventCenter) + ", () => new " + name + "());");
+                    else Problem(context, type, "Attributed EventCenters need a public parameterless constructor.");
+                }
                 if (model != null && Derives(type, "PMR_Model.PMR_BaseModel"))
                 {
                     if (HasConstructor(type))

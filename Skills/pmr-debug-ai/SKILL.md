@@ -11,7 +11,7 @@ Use `PMR_DebugAI.Execute(string requestJson)` as the structured entry point. It 
 
 1. Confirm Unity is ready and scripts are compiled, then call `status`.
 2. If Play Mode is required for live instances, enter Play Mode and wait until `frameworkInitialized` is true.
-3. Use `snapshot` or `list_systems` / `list_events` / `list_models` with `query` to locate records. `scope` and `scene` filter Systems/Models only; event centers have no Global/Scene ownership.
+3. Use `snapshot` or `list_systems` / `list_events` / `list_models` with `query` to locate records. `scope` and `scene` also filter managed PMR_EventCenter events. Managed event IDs include their owner; legacy static events appear only in unfiltered queries.
 4. Call `get_system`, `get_event`, or `get_model` with the exact `id` (or unambiguous type/field name) to read fields, subscribers, or Model data.
 5. Lists can include declared types (`present:false`); `get_model` resolves only existing live instances and returns `not_found` for uninstantiated Models. Live state exists after the owner creates the instance.
 

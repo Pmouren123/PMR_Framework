@@ -131,8 +131,9 @@ namespace PMR_Model
         public int SlotRevision { get; private set; }
 
         /// <summary>Dig a Slot without type registration. Only the handle escapes; successful fills allow reuse.</summary>
-        public SlotPosition DigSlot<TSlot>() where TSlot : BaseSlot, new()
-            => DigSlotCore(typeof(TSlot), () => new TSlot(), null, null);
+        public SlotPosition<TSlot> DigSlot<TSlot>() where TSlot : BaseSlot, new()
+            => (SlotPosition<TSlot>)DigSlotCore(typeof(TSlot), () => new TSlot(),
+                new SlotPosition<TSlot>(slotOwner, this), null, false);
 
         // Undo restores the original logical occupancy so Model fields keep their existing handle.
         // Ordinary digs always allocate a new Position and cannot revive a filled handle.
@@ -140,10 +141,10 @@ namespace PMR_Model
         {
             if (position == null || !position.BelongsTo(slotOwner) || position.IsValid || position.SlotType != typeof(TSlot))
                 throw new ArgumentException("Only an invalid Position of the original Model and Slot type can be restored.", nameof(position));
-            return DigSlotCore(typeof(TSlot), () => new TSlot(), position, state);
+            return DigSlotCore(typeof(TSlot), () => new TSlot(), position, state, true);
         }
 
-        private SlotPosition DigSlotCore(Type type, Func<BaseSlot> create, SlotPosition restore, object state)
+        private SlotPosition DigSlotCore(Type type, Func<BaseSlot> create, SlotPosition position, object state, bool restore)
         {
             if ((!IsInitialized && !isInitializing) || isDisposing || isFillingSlots)
                 throw new InvalidOperationException("Slots can be dug only during Model initialization or its active lifetime.");
@@ -158,7 +159,6 @@ namespace PMR_Model
 
             BaseSlot slot = reusableSlots.TryGetValue(type, out Stack<BaseSlot> pool) && pool.Count > 0
                 ? pool.Pop() : create();
-            var position = restore ?? new SlotPosition(slotOwner, type);
             position.Restore();
             slots.Add(position, slot);
             positions.Add(position);
@@ -166,7 +166,7 @@ namespace PMR_Model
             try
             {
                 slot.Dig(position);
-                if (restore != null)
+                if (restore)
                 {
                     if (!position.IsValid) throw new InvalidOperationException("Slot occupancy ended during OnDig.");
                     slot.RestoreUndoState(state);
@@ -248,7 +248,7 @@ namespace PMR_Model
 
         private void RecycleSlot(BaseSlot slot)
         {
-            if (isDisposing || slot.IsDigging || (!IsInitialized && !isInitializing)) return;
+            if (isDisposing || slot.IsDigging || slot.IsLoading || !slot.CanReuse || (!IsInitialized && !isInitializing)) return;
             Type type = slot.GetType();
             if (!reusableSlots.TryGetValue(type, out Stack<BaseSlot> pool))
             {

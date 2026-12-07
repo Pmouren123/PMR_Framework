@@ -85,6 +85,8 @@ namespace PMR.Editor
     [Serializable]
     public sealed class PMR_DebugEventItem
     {
+        public string scope;
+        public string sceneName;
         public string id;
         public string center;
         public string fieldName;
@@ -93,7 +95,18 @@ namespace PMR.Editor
         public bool present;
         public int subscriberCount;
         public int invokeCount;
+        public List<PMR_DebugEventCallerItem> callers = new List<PMR_DebugEventCallerItem>();
         public List<PMR_DebugSubscriberItem> subscribers = new List<PMR_DebugSubscriberItem>();
+    }
+
+    [Serializable]
+    public sealed class PMR_DebugEventCallerItem
+    {
+        public string methodName;
+        public string sourceFile;
+        public int sourceLine;
+        public int invokeCount;
+        public string lastInvocationUtc;
     }
 
     [Serializable]
@@ -236,7 +249,7 @@ namespace PMR.Editor
             response.systems.AddRange(PMR_DebugInspector.CollectSystems(
                 scope, request.scene, request.query, request.includeState, request.registeredOnly, limit));
             response.events.AddRange(PMR_DebugInspector.CollectEvents(
-                request.query, request.includeState, limit));
+                request.query, request.includeState, limit, scope, request.scene));
             response.models.AddRange(PMR_DebugInspector.CollectModels(
                 scope, request.scene, request.query, request.includeState, request.registeredOnly, limit));
             response.eventCount = response.events.Count;
@@ -277,9 +290,10 @@ namespace PMR.Editor
 
         private static PMR_DebugAIResponse ListEvents(PMR_DebugAIRequest request)
         {
+            if (!TryNormalizeScope(request, out string scope, out PMR_DebugAIResponse error)) return error;
             int limit = PMR_DebugInspector.ClampLimit(request.limit);
             List<PMR_DebugEventItem> items = PMR_DebugInspector.CollectEvents(
-                request.query, request.includeState, limit);
+                request.query, request.includeState, limit, scope, request.scene);
             PMR_DebugAIResponse response = Success("list_events", "Found " + items.Count + " event records.");
             FillRuntime(response);
             response.events.AddRange(items);
@@ -290,12 +304,13 @@ namespace PMR.Editor
 
         private static PMR_DebugAIResponse GetEvent(PMR_DebugAIRequest request)
         {
+            if (!TryNormalizeScope(request, out string scope, out PMR_DebugAIResponse error)) return error;
             if (string.IsNullOrWhiteSpace(request.id))
                 return Error("get_event", "id_required",
                     "An exact event id, field name, or center.field is required.");
 
             List<PMR_DebugEventItem> items = PMR_DebugInspector.CollectEvents(
-                null, true, PMR_DebugInspector.MaxLimit);
+                null, true, PMR_DebugInspector.MaxLimit, scope, request.scene);
             return FinishGet("get_event", FilterById(items, request.id, item => new[]
             {
                 item.id, item.fieldName, item.center + "." + item.fieldName

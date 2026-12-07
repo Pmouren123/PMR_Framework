@@ -104,7 +104,7 @@ Game/Modules/Combat/
 
 | 内容 | 形式 | 放置与使用 |
 | --- | --- | --- |
-| System | PMR_BaseSystem，仍是 MonoBehaviour | 挂在框架下适当对象上，或由框架按注册创建；需要场景/资源引用时预放并配置 |
+| System | PMR_BaseSystem，仍是 MonoBehaviour | 预放到场景/Prefab 的适当对象上并配置；注册不补建实例，动态创建须显式调用 CreateSystem |
 | Model | PMR_BaseModel，纯 C# 对象 | 由对应框架创建、管理、查询；不挂 GameObject，不直接拖进 Inspector |
 | Command | BaseCommand 或 BaseCommand<T> | 由注册宿主 System 托管；不挂 GameObject，不制作 Prefab |
 | Component / View | MonoBehaviour | 挂角色、交互物、特效、生成点等对象上，保存局部引用和表现 |
@@ -117,7 +117,7 @@ Game/Modules/Combat/
 
 ## 4. 场景中怎么放多个 System
 
-以下是推荐的手工预放结构，名称可按项目调整；框架自动创建时以其实际层级为准。
+以下是推荐的手工预放结构，名称可按项目调整；System 注册声明不会自动创建或挂载组件。
 
 ```text
 Bootstrap 场景
@@ -140,7 +140,7 @@ Battle 场景
 
 - 上图只是对象组织方式；挂在 MainFrameWork/ScenesFramework 子节点下不等于完成注册。使用对应 RegisterSystem 声明或明确的框架注册 API。
 - Global/Scene 按实际寿命选择。长期背包通常 Global，当局背包也可以 Scene；同一代码模块内允许两种归属并存。
-- 需要 SpawnPoints、场景相机、配置资产或 Prefab 引用的 System，建议在框架初始化前预放，通过 Inspector 配置。自动创建的 System 不会凭文件名获得这些引用。
+- System 应在框架初始化前预放，通过 Inspector 配置 SpawnPoints、场景相机、配置资产或 Prefab 等引用。注册声明不会补建缺失组件；显式 CreateSystem 创建的实例也不会凭文件名获得这些引用。
 - Global System 不长期保存会随 Battle 场景卸载的生成点和相机引用。切场景时由场景所有者管理这些对象的接入、退出和任务取消。
 - 同一 Unity Scene 只保留一个有效 ScenesFramework；多个已加载场景可以各有一个，FrameworkKey 应唯一。业务调用先选明确的场景框架，不靠 Current 猜目标。
 - MonoBehaviour 的 enabled 或 GameObject 激活状态不等于 PMR System 的注销/暂停；需要暂停行为时使用明确业务状态或框架注册生命周期。
@@ -188,15 +188,15 @@ CombatSystem 提供 CombatResult
 - 必需依赖缺失应明确报告；可以合法不存在的目标用 TryCall/TryQuery。Try 成功表示目标调用完成，业务是否成功通过明确结果表达。
 - 外部模块不直接改另一个模块的 Model，也不通过引用某个 Panel 完成业务。System 不持有具体 UI 对象来修改文字，状态变化通过事件通知，界面重新查询。
 - 事件发布已经发生的事实；需要返回值或可靠完成状态的操作不改成无约束广播。跨模块调用保持明确方向，出现相互依赖时识别共同流程，交给合适的组织者。
-- 静态事件中心没有 Global/Scene 归属，PMR_Event 不提供场景隔离。多场景共享静态事件时，载荷应包含并核对业务归属，或使用各自持有的事件实例。
+- 需要框架归属的业务事件中心继承 `PMR_EventCenter`，在构造函数用 `CreateEvent` 定义事件，再用 `[RegisterEventCenter(FrameworkType.Main/Scene)]` 注册。通过 MainFrameWork 或指定 ScenesFramework 的 `GetEventCenter<T>()` 获取；场景实例彼此隔离，退出时自动清理。旧静态事件仍共享实例；详见 [事件中心契约](architecture.md#event-contract)。
 - 跨模块多步骤流程定义失败、重复请求、保存和补偿行为，不假定多个 Command 或事件自动成为事务。
 
 ## 7. 脚本生命周期与 Command
 
-- System 业务使用 OnInitSystem/OnDisposeSystem；逐帧执行使用 IUpdateSystem、ILateUpdateSystem、IFixedUpdateSystem。不在 System 中添加 Unity Awake/Start/Update/OnDestroy 等消息，框架已有调度桥。
+- System 业务使用 OnInitSystem/OnDisposeSystem；逐帧执行使用 IUpdateSystem、ILateUpdateSystem、IFixedUpdateSystem。不在 System 中添加 Unity Awake/Start/Update/OnDestroy 等消息，框架入口与普通 C# 调度器统一负责生命周期，不额外挂载生命周期桥组件。
 - 普通 Component、View、Item 可以使用 Unity 生命周期；Panel 优先使用面板 OnInit/OnOpen/Refresh/OnClose，具体订阅与解绑按实际寿命配对。
 - OnDisposeSystem 可能用于部分初始化失败，允许字段尚未赋值；清理事件订阅、自有任务和资源。普通同步就绪也不代表异步初始化完成，需要异步资源时检查 Scheduler 或明确的项目启动条件。
-- 标记 RegisterSystem/RegisterModel 的类型由框架按归属创建，业务查询获取；不重复 Create。未标记类型需要动态创建时用框架 API，不直接 new Model 充当托管实例。
+- 标记 RegisterModel 的类型由框架按归属创建，业务查询获取；不重复 Create。RegisterSystem 只声明已有组件归属，需要预放或显式 CreateSystem，缺失时不补建。不直接 new Model 充当托管实例。
 - Command 一类一文件，放所属模块 Scripts/Commands，通过 RegisterCommand 指定实际宿主。参数化操作使用 BaseCommand<T> 和宿主 ExecuteCommand<TCommand,T>，不直接调用裸 Execute。
 - System 公开入口可以执行 Command，Command 不能再次调用该入口形成递归。同宿主执行期间再次 ExecuteCommand 会触发忙碌保护；复合操作在单个 Command 内组合普通内部方法，或由 System 在执行管道外顺序组织。
 - 可撤销操作通过 RegisterUndo 登记本次执行的准确目标和变化，捕获局部信息。多次登记会替换前一个凭据，不是自动累积多步撤销。

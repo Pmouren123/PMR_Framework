@@ -85,7 +85,7 @@ public sealed class PlayerSystem : PMR_BaseSystem
 }
 ```
 
-The framework creates these registered types automatically. Pre-place and configure a System before initialization when it needs Inspector references. Wait for `MainFrameWork.Current != null && MainFrameWork.Current.IsReady` before calling:
+Attach `PlayerSystem` to a GameObject in the startup scene and configure its Inspector references. `RegisterSystem` declares ownership and registers existing components; it never creates a missing System. The framework still creates `PlayerModel` automatically. Wait for `MainFrameWork.Current != null && MainFrameWork.Current.IsReady` before calling:
 
 ```csharp
 MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
@@ -176,7 +176,13 @@ For an in-game console, add `PMR > CLI > CLI Runtime Helper` to your Canvas and 
 
 Editor-only commands derive from `PMR.Editor.EditorCommand` and need no System host; individual commands decide whether Play Mode is required. Configure panel names and folders with `SystemAlias/Tag`, `ModelAlias/Tag`, and `CommandAlias/Tag`, independently of CLI invocation names.
 
-Slots are optional, mainly for medium and large projects. Models retain `SlotPosition` handles and use the base `DigSlot/GetSlot/FillSlot` APIs for fixed-shape data and cache lifetimes; ordinary fields and Data APIs remain available. Slots need no registration; optional `SlotAlias/Tag` metadata controls presentation. Play Mode Editor commands `/DigSlot <Model,Slot>` and `/FillSlot <Model,Slot>` support CLI Undo; undoable fills require a restorable Slot snapshot. See the [Slot contract and examples](Base/Models/Slots.md).
+Slots optionally own data and cache lifetimes. Derive from `PMR_BaseSlot` with ordinary fields/properties; Models retain `SlotPosition<TSlot>` from `DigSlot<TSlot>()`, and callers use Position `LoadAsync/GetSlot/Release`. Model readiness is completely independent of Slot loading; fill automatically disposes explicitly owned resource leases. Legacy `BaseSlot<TData>` and Model Get/Fill APIs remain supported. Slots need no registration; optional `SlotAlias/Tag` metadata controls presentation. Play Mode `/DigSlot` and `/FillSlot` support CLI Undo with explicit snapshots and restoration. See the [Slot contract and examples](Base/Models/Slots.md).
+
+## Framework event centers
+
+Derive business event centers from `PMR_EventCenter` and define events with `CreateEvent` in the constructor. `[RegisterEventCenter]` declares Global ownership; `[RegisterEventCenter(FrameworkType.Scene)]` creates a separate instance per Scene framework. An optional second argument restricts creation to a FrameworkKey.
+
+Query via `MainFrameWork.GetEventCenter<T>()` or a selected `ScenesFramework.GetEventCenter<T>()`. Queries never cross owners. Scene exit and Global shutdown clear their centers' subscriptions and counts. Standalone PMR_Event and legacy static events remain supported. See [event centers](Base/Events/EventCenters.md) for examples and manual creation/cleanup.
 
 <a id="il2cpp"></a>
 

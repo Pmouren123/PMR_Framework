@@ -262,9 +262,17 @@ namespace PMR
 
         internal void RemoveDestroyedSystems()
         {
+            PMR_LifecycleErrors errors = null;
             for (int i = registeredSystems.Count - 1; i >= 0; i--)
                 if (!PMR_RuntimeScheduler.IsAlive(registeredSystems[i]))
-                    UnRegisterSystem(registeredSystems[i]);
+                {
+                    ISystem destroyed = registeredSystems[i];
+                    if (errors == null) errors = new PMR_LifecycleErrors();
+                    errors.Capture(() => UnRegisterSystem(destroyed), "destroyed System " + destroyed.GetType().FullName);
+                    // Disposal callbacks may unregister other Systems in the same collection.
+                    i = System.Math.Min(i, registeredSystems.Count);
+                }
+            errors?.ThrowIfAny("Destroyed System cleanup failed");
         }
 
         private void ClearLookupCache()

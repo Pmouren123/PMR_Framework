@@ -21,7 +21,8 @@ namespace PMR.Editor
         VersionMismatch,
 
         /// <summary>The dependency is installed and satisfies the edge.</summary>
-        Satisfied
+        Satisfied,
+        UnityVersionMismatch
     }
 
     /// <summary>
@@ -40,7 +41,8 @@ namespace PMR.Editor
         /// <summary>True when this edge constrains the owner: a required dependency that is missing or outdated.</summary>
         public bool IsBlocking =>
             State == PMR_ModuleDependencyState.Missing ||
-            State == PMR_ModuleDependencyState.VersionMismatch;
+            State == PMR_ModuleDependencyState.VersionMismatch ||
+            State == PMR_ModuleDependencyState.UnityVersionMismatch;
 
         public string DependencyLabel
         {
@@ -78,10 +80,21 @@ namespace PMR.Editor
         public readonly List<string> OptionalUnresolved = new List<string>();
 
         public bool HasDeclaredDependencies => Links.Count > 0;
+        public bool HasUnityCompatibilityIssue
+        {
+            get
+            {
+                if (!PMR_ModuleUnityCompatibility.CanInstall(Package?.MinUnityVersion)) return true;
+                for (int i = 0; i < FullClosure.Count; i++)
+                    if (!PMR_ModuleUnityCompatibility.CanInstall(FullClosure[i].MinUnityVersion)) return true;
+                return false;
+            }
+        }
         public bool HasBlockingIssue
         {
             get
             {
+                if (HasUnityCompatibilityIssue) return true;
                 for (int i = 0; i < Links.Count; i++)
                 {
                     if (Links[i].IsBlocking) return true;
@@ -294,6 +307,13 @@ namespace PMR.Editor
                     ? PMR_ModuleDependencyState.OptionalMissing
                     : PMR_ModuleDependencyState.Missing;
                 link.Detail = link.Optional ? "可选依赖未安装" : "依赖未安装";
+                return;
+            }
+
+            if (!PMR_ModuleUnityCompatibility.CanInstall(link.Dependency.MinUnityVersion))
+            {
+                link.State = PMR_ModuleDependencyState.UnityVersionMismatch;
+                link.Detail = PMR_ModuleUnityCompatibility.Describe(link.Dependency.MinUnityVersion);
                 return;
             }
 

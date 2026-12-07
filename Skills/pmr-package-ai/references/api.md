@@ -30,7 +30,7 @@ Call the public static method from the Unity Editor:
 string responseJson = PMR_ModulePackageAI.Execute(requestJson);
 ```
 
-The protocol is `com.pmr.framework.package-ai` version `1.4.0`. The `protocol` request field is optional, but a supplied value must match.
+The protocol is `com.pmr.framework.package-ai` version `1.5.0`. The `protocol` request field is optional, but a supplied value must match.
 
 ## Operations
 
@@ -49,7 +49,7 @@ The protocol is `com.pmr.framework.package-ai` version `1.4.0`. The `protocol` r
 
 Set `pretty:true` for indented responses. `overwrite` defaults to false and is considered only for a confirmed `download`, `install`, `import`, `update`, or `update_framework`.
 
-Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`, and Git source resolved from module JSON `gitUrl`, then import origin, then the official registry. The framework is not a package record; update it with `update_framework`.
+Every response contains `protocol`, `protocolVersion`, `action`, `ok`, `code`, and `message`. Package records include identity, category, install/removal state, paths, `version`/`frameworkVersion`/`minUnityVersion`, `unityCompatibility` (`undeclared`, `compatible`, `incompatible`, `invalid`), `unityCompatibilityMessage`, and Git source resolved from module JSON `gitUrl`, then import origin, then the official registry. The framework is not a package record; update it with `update_framework`.
 
 Package records do not expose a dependencies field; read the module JSON at `configPath` or use the package-manager dependency UI. `download` and `install` resolve the named registration to its Git source; they do not parse `module.dependencies` to install missing dependencies. The shared importer then discovers all top-level module workspaces in that source, without filtering them again by the selected package ID. One Git source can therefore import multiple workspaces; inspect `importedWorkspacePaths` for the actual result. Use the package-manager window's **连带依赖安装** for a dependency-first plan, or install the dependencies explicitly. Verify discovery in `PMR_ModulePackageImporter.FindWorkspaceRoots` and the AI dispatch in `PMR_ModulePackageAI.Install`; dependency planning lives in `PMR_ModuleDependencyResolver` and `PMR_ModuleInstallPlanner`.
 
@@ -150,3 +150,11 @@ Uninstall uses the exact path returned by preflight:
   "confirm": true
 }
 ```
+
+## Unity compatibility
+
+Module config 1.7.0 declares `module.minUnityVersion`; official registry 1.4.0 declares it on each source; catalog 1.3.0 copies it from module metadata. The package editor requires a valid declaration when creating or saving a module, and the creator defaults to the current editor version. Supported forms include `2022.3`, `6000.4.0`, and `6000.5.3f1`. Numeric components and alpha/beta/final/patch release ordering determine compatibility; never compare version strings lexically.
+
+Legacy missing/empty declarations remain `undeclared`: show a warning and allow installation. Malformed declarations and versions above the current editor block installation, including transitive dependencies. Installed local dependencies take precedence over registry definitions. The importer validates actual source JSON before staging or overwriting workspaces, including Git, disk, bundle and update paths. `unity_version_incompatible` identifies a compatibility rejection. Bundles retain their existing protocol and obtain requirements from the referenced modules.
+
+`check_updates` records additionally expose `remoteMinUnityVersion` and `remoteUnityCompatibility`. An available version is not necessarily compatible. Confirmed updates still validate the downloaded documents before replacement.

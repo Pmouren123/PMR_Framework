@@ -564,6 +564,18 @@ namespace PMR.Editor
 
             bool installed = PMR_ModuleDependencyResolver.IsInstalled(item);
             string gitUrl = GetCloneGitUrl(item);
+            PMR_ModuleUnityCompatibilityState unityState = PMR_ModuleUnityCompatibility.Evaluate(item.MinUnityVersion);
+            EditorGUILayout.LabelField(PMR_Text.PackageManagerMinUnityVersion,
+                string.IsNullOrWhiteSpace(item.MinUnityVersion) ? PMR_Text.PackageManagerUnityUndeclared : item.MinUnityVersion);
+            EditorGUILayout.HelpBox(PMR_ModuleUnityCompatibility.Describe(item.MinUnityVersion),
+                !PMR_ModuleUnityCompatibility.CanInstall(item.MinUnityVersion) ? MessageType.Error :
+                unityState == PMR_ModuleUnityCompatibilityState.Undeclared ? MessageType.Warning : MessageType.Info);
+            PMR_ModuleDependencyReport unityReport = GetDependencyReport(item);
+            if (unityReport != null)
+                foreach (PMR_ModulePackageInfo dependency in unityReport.FullClosure)
+                    if (!PMR_ModuleUnityCompatibility.CanInstall(dependency.MinUnityVersion))
+                        EditorGUILayout.HelpBox(dependency.DisplayName + ": " +
+                            PMR_ModuleUnityCompatibility.Describe(dependency.MinUnityVersion), MessageType.Error);
 
             BeginMetricGrid();
             DrawMetric(installed ? PMR_Text.PackageManagerFilterInstalled : PMR_Text.PackageManagerStatusUnavailable,
@@ -614,7 +626,8 @@ namespace PMR.Editor
             bool installed = PMR_ModuleDependencyResolver.IsInstalled(item);
             string gitUrl = GetCloneGitUrl(item);
 
-            using (new EditorGUI.DisabledScope(installed || string.IsNullOrWhiteSpace(gitUrl)))
+            using (new EditorGUI.DisabledScope(installed || string.IsNullOrWhiteSpace(gitUrl) ||
+                !PMR_ModuleUnityCompatibility.CanInstall(item.MinUnityVersion)))
             {
                 if (GUILayout.Button(PMR_Text.PackageManagerQuickClone, ActionStyle(), GUILayout.Height(30f)))
                     InstallWithDependencies(new[] { item });
@@ -750,6 +763,8 @@ namespace PMR.Editor
                     return PMR_Text.PackageManagerDependencyMissing;
                 case PMR_ModuleDependencyState.OptionalMissing:
                     return PMR_Text.PackageManagerStatusOptionalGap;
+                case PMR_ModuleDependencyState.UnityVersionMismatch:
+                    return "Unity 版本不兼容";
                 case PMR_ModuleDependencyState.VersionMismatch:
                     return PMR_Text.PackageManagerDependencyVersionMismatch;
                 default:
@@ -764,6 +779,7 @@ namespace PMR.Editor
                 case PMR_ModuleDependencyState.Satisfied:
                     return GetPositiveBadgeBackground();
                 case PMR_ModuleDependencyState.Missing:
+                case PMR_ModuleDependencyState.UnityVersionMismatch:
                 case PMR_ModuleDependencyState.VersionMismatch:
                     return GetWarningBadgeBackground();
                 case PMR_ModuleDependencyState.OptionalMissing:
@@ -971,6 +987,7 @@ namespace PMR.Editor
                 package.PackageDescription,
                 package.Version,
                 package.FrameworkVersion,
+                package.MinUnityVersion,
                 GetCloneGitUrl(package),
                 package.ConfigPath,
                 GetDependencySearchText(package));
@@ -979,7 +996,12 @@ namespace PMR.Editor
             // Surface dependency health directly in the list so problems are visible without
             // opening every package.
             PMR_ModuleDependencyReport report = GetDependencyReport(package);
-            if (report != null && report.HasDeclaredDependencies)
+            if (!PMR_ModuleUnityCompatibility.CanInstall(package.MinUnityVersion))
+            {
+                node.StatusText = "Unity 版本不兼容";
+                node.StatusBackground = GetWarningBadgeBackground();
+            }
+            else if (report != null && (report.HasDeclaredDependencies || report.HasUnityCompatibilityIssue))
             {
                 node.StatusText = GetDependencyStatusLabel(report);
                 node.StatusBackground = GetDependencyStatusBackground(report);
@@ -1006,6 +1028,7 @@ namespace PMR.Editor
         private static string GetDependencyStatusLabel(PMR_ModuleDependencyReport report)
         {
             if (report == null) return string.Empty;
+            if (report.HasUnityCompatibilityIssue) return "Unity 版本不兼容";
             if (report.HasCycle) return PMR_Text.PackageManagerDependencyCyclePrefix.TrimEnd('\uFF1A');
 
             if (report.HasBlockingIssue)
@@ -1265,6 +1288,14 @@ namespace PMR.Editor
             PMR_ModuleInstallPlan plan =
                 PMR_ModuleInstallPlanner.BuildPlan(requestList, packageUniverse);
 
+            if (plan.HasBlockingUnityIssue)
+            {
+                operationStatus = string.Join(Environment.NewLine, plan.UnityCompatibilityErrors);
+                EditorUtility.DisplayDialog(PMR_Text.PackageManagerMinUnityVersion, operationStatus, "确定");
+                Repaint();
+                return;
+            }
+
             if (dependenciesOnly)
                 RemoveRequestedFromPlan(plan, requestList);
 
@@ -1342,6 +1373,7 @@ namespace PMR.Editor
                 shown++;
             }
 
+            AppendPlanList(message, PMR_Text.PackageManagerMinUnityVersion, plan.UnityCompatibilityWarnings);
             AppendPlanList(message, PMR_Text.PackageManagerDependencyPlanInstalledPrefix,
                 plan.AlreadyInstalled);
             AppendPlanList(message, PMR_Text.PackageManagerDependencyPlanUnresolvedPrefix,
@@ -1657,8 +1689,14 @@ namespace PMR.Editor
                 AppendUpdateDetail(details, label + ": " + PMR_Text.PackageManagerUpdateAvailablePrefix +
                     " (" + PMR_Text.PackageManagerUpdateCurrentPrefix + currentVersion +
                     ", " + PMR_Text.PackageManagerUpdateRemotePrefix + remoteVersion + ")");
+                string compatibility = PMR_ModuleUnityCompatibility.Describe(result.RemotePackage?.MinUnityVersion);
+                if (!PMR_ModuleUnityCompatibility.CanInstall(result.RemotePackage?.MinUnityVersion))
+                {
+                    AppendUpdateDetail(details, label + ": " + compatibility);
+                    continue;
+                }
                 string message = PMR_Text.PackageManagerUpdateAvailablePrefix + label +
-                                 "\n" + currentVersion + " -> " + remoteVersion;
+                                 "\n" + currentVersion + " -> " + remoteVersion + "\n" + compatibility;
                 if (EditorUtility.DisplayDialog(PMR_Text.PackageManagerUpdateTitle, message,
                         PMR_Text.PackageManagerUpdate, PMR_Text.PackageManagerSkipUpdate))
                 {

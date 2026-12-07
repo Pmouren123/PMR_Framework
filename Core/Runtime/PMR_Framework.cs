@@ -13,6 +13,9 @@ namespace PMR
     public class PMR_Framework : PMR_FrameworkSingleton<PMR_Framework>
     {
         private PMR_ModelMgr modelManager;
+        private PMR_EventCenterMgr eventCenterManager;
+        /// <summary>Snapshot of this Global owner's live event centers.</summary>
+        public IReadOnlyList<PMR_EventCenter> EventCenters => eventCenterManager?.Snapshot() ?? Array.Empty<PMR_EventCenter>();
         private PMR_SystemMgr systemManager;
         private PMR_ServiceContainer serviceContainer;
         private CLIRunTimeCore cli;
@@ -67,6 +70,24 @@ namespace PMR
         public static bool RegisterSystem(FrameworkType frameworkType, PMR_BaseSystem system)
         {
             return RegisterSystem(frameworkType, string.Empty, system);
+        }
+
+        // Discovery is owned by framework startup, scene entry and scene load, never a companion component.
+        internal static void RegisterDeclaredSystem(PMR_BaseSystem system)
+        {
+            if (system == null || PMR_RuntimeRegistry.IsCreatingSystem ||
+                !PMR_RuntimeRegistry.TryGetSystemRegistration(system.GetType(), out var registration)) return;
+            if (Instance?.SystemMgr?.IsRegistered(system) == true) return;
+
+            if (registration.Scope == PMR_RegistrationScope.Global)
+                RegisterSystem(FrameworkType.Main, system);
+            else
+            {
+                string key = registration.SceneKey;
+                if (string.IsNullOrEmpty(key))
+                    key = PMR_SceneRuntime.FindSceneFramework(system.gameObject.scene)?.FrameworkKey;
+                if (!string.IsNullOrEmpty(key)) RegisterSystem(FrameworkType.Scene, key, system);
+            }
         }
 
         public static bool RegisterSystem(
@@ -162,8 +183,10 @@ namespace PMR
             isInitializing = true;
             try
             {
-                // Discover placed components, including inactive ones, before automatic factories run.
-#if UNITY_6000_6_OR_NEWER
+                // Register only existing declared components, including inactive ones.
+                // A type declaration never creates a missing System in the scene.
+                // Unity 6.4+ deprecates the sort-mode parameter; earlier Unity 6 versions still require it.
+#if UNITY_6000_4_OR_NEWER
                 var placedSystems = FindObjectsByType<PMR_BaseSystem>(FindObjectsInactive.Include);
 #elif UNITY_2023_1_OR_NEWER
                 var placedSystems = FindObjectsByType<PMR_BaseSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -171,13 +194,14 @@ namespace PMR
                 var placedSystems = FindObjectsOfType<PMR_BaseSystem>(true);
 #endif
                 foreach (PMR_BaseSystem system in placedSystems)
-                    PMR_SystemLifecycleBridge.RegisterDeclaredSystem(system);
+                    RegisterDeclaredSystem(system);
 
                 scheduler = new PMR_RuntimeScheduler();
                 serviceContainer = new PMR_ServiceContainer();
                 serviceContainer.RegisterInstance(this);
                 serviceContainer.RegisterInstance(scheduler);
                 modelManager = new PMR_ModelMgr(scheduler);
+                eventCenterManager = new PMR_EventCenterMgr(PMR_RegistrationScope.Global);
                 serviceContainer.RegisterInstance(modelManager);
 
                 systemManager = new PMR_SystemMgr(scheduler);
@@ -189,10 +213,10 @@ namespace PMR
                 using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Global, string.Empty, serviceContainer))
                 {
                     PMR_RuntimeRegistry.ApplyServices(serviceContainer, PMR_RegistrationScope.Global);
+                    eventCenterManager.CreateRegistered();
                     FlushPendingMainModelRegistrations();
                     modelManager.CreateRegisteredModels(PMR_RegistrationScope.Global);
                     FlushPendingMainSystemRegistrations(false);
-                    CreateGlobalSystems();
                     InitializeGlobalSystems();
                 }
 
@@ -322,6 +346,7 @@ namespace PMR
                 if (cli != null) errors.Capture(cli.Dispose, "dispose CLI");
                 if (systemManager != null) errors.Capture(systemManager.Dispose, "dispose Global Systems");
                 if (modelManager != null) errors.Capture(modelManager.Clear, "dispose remaining Models");
+                if (eventCenterManager != null) errors.Capture(eventCenterManager.Clear, "clear Global event centers");
                 foreach (GameObject host in createdSystemObjects)
                     if (host != null) errors.Capture(() => Destroy(host), "destroy framework-created System object");
                 if (serviceContainer != null) errors.Capture(serviceContainer.Clear, "clear Global services");
@@ -334,11 +359,40 @@ namespace PMR
                 cli = null;
                 systemManager = null;
                 modelManager = null;
+                eventCenterManager = null;
                 serviceContainer = null;
                 isShuttingDown = false;
             }
             errors.ThrowIfAny("Framework shutdown failed");
         }
+
+        /// <summary>Queries only Global event centers. Never creates or falls back to a Scene.</summary>
+        public static T GetEventCenter<T>() where T : PMR_EventCenter => Instance?.eventCenterManager?.Get<T>();
+
+        public static bool TryGetEventCenter<T>(out T center) where T : PMR_EventCenter
+        { center = GetEventCenter<T>(); return center != null; }
+
+        public static bool HasEventCenter<T>() where T : PMR_EventCenter => GetEventCenter<T>() != null;
+
+        /// <summary>Creates an untagged center in Global. Declared centers are created at startup.</summary>
+        public static T CreateEventCenter<T>() where T : PMR_EventCenter, new()
+        {
+            var owner = Instance;
+            return owner != null && owner.CanRegisterObjects ? owner.eventCenterManager?.Create<T>() : null;
+        }
+
+        public static bool TryCreateEventCenter<T>(out T center) where T : PMR_EventCenter, new()
+        { center = CreateEventCenter<T>(); return center != null; }
+
+        /// <summary>Registers an existing center to Global after the owner becomes available.</summary>
+        public static bool RegisterEventCenter(PMR_EventCenter center)
+        {
+            var owner = Instance;
+            return owner != null && owner.CanRegisterObjects && owner.eventCenterManager != null && owner.eventCenterManager.Register(center);
+        }
+
+        public static bool DestroyEventCenter<T>() where T : PMR_EventCenter
+            => Instance?.eventCenterManager?.Destroy<T>() ?? false;
 
         /// <summary>通过调度器同步调用 Global 归属的 System。</summary>
         /// <typeparam name="TSystem">目标 System 的具体类型、基类或接口。</typeparam>
@@ -721,51 +775,6 @@ namespace PMR
             }
         }
 
-        private void CreateGlobalSystems()
-        {
-            if (systemManager == null)
-                return;
-
-            IReadOnlyList<PMR_RuntimeRegistry.SystemRegistration> registrations = PMR_RuntimeRegistry.Systems;
-            for (int i = 0; i < registrations.Count; i++)
-            {
-                PMR_RuntimeRegistry.SystemRegistration registration = registrations[i];
-                if (registration == null || registration.Scope != PMR_RegistrationScope.Global)
-                    continue;
-                if (HasAnySystem(registration))
-                    continue;
-
-                GameObject go = new GameObject(registration.SystemType.Name);
-                go.transform.SetParent(transform, false);
-                createdSystemObjects.Add(go);
-                PMR_BaseSystem system = registration.Factory(go);
-                if (system != null)
-                    RegisterGlobalSystem(system, false);
-                else
-                {
-                    createdSystemObjects.Remove(go);
-                    Destroy(go);
-                }
-            }
-        }
-
-        private bool HasAnySystem(PMR_RuntimeRegistry.SystemRegistration registration)
-        {
-            if (systemManager == null || registration == null)
-                return false;
-
-            IReadOnlyList<ISystem> systems = systemManager.Systems;
-            for (int i = 0; i < systems.Count; i++)
-            {
-                ISystem system = systems[i];
-                if (system != null && registration.Matches(system) &&
-                    systemManager.GetRegistration(system).Scope == PMR_RegistrationScope.Global)
-                    return true;
-            }
-
-            return false;
-        }
-
         private void InitializeGlobalSystems()
         {
             if (systemManager == null)
@@ -897,6 +906,9 @@ namespace PMR
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            foreach (GameObject root in scene.GetRootGameObjects())
+                foreach (PMR_BaseSystem system in root.GetComponentsInChildren<PMR_BaseSystem>(true))
+                    RegisterDeclaredSystem(system);
             OnAfterSceneLoad?.Invoke(scene, mode);
         }
 

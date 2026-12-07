@@ -75,7 +75,7 @@ namespace PMR.Editor
         private static List<PMR_ModelValueNode> CreateMembers(object target)
         {
             var result = new List<PMR_ModelValueNode>();
-            for (Type type = target.GetType(); type != null && type != typeof(BaseSlot) && type != typeof(object); type = type.BaseType)
+            for (Type type = target.GetType(); type != null && type != typeof(PMR_BaseSlot) && type != typeof(BaseSlot) && type != typeof(object); type = type.BaseType)
             {
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
                 foreach (FieldInfo field in type.GetFields(flags))

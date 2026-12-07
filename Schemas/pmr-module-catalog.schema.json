@@ -31,6 +31,7 @@
                     "packageDescription": { "type": "string" },
                     "version": { "type": "string" },
                     "frameworkVersion": { "type": "string" },
+                    "minUnityVersion": { "type": "string", "description": "Minimum compatible Unity editor version; empty means undeclared for legacy modules." },
                     "gitUrl": {
                         "type": "string",
                         "description": "Clone URL resolved from module JSON gitUrl, then import origin, then official registry."

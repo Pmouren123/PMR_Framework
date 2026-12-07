@@ -6,19 +6,34 @@ using UnityEngine.Events;
 
 namespace PMR
 {
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
     public static class PMR_EventStats
     {
-        public static bool Enabled = true;
+        public static bool Enabled;
+        /// <summary>Editor-only call-site capture. Enabled explicitly by the recording button.</summary>
+        public static bool CaptureCallers;
     }
 
-    public class PMR_Event
+#endif
+
+    public class PMR_Event : IPMR_Event
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+        , IPMR_EventCallerDiagnostics, IPMR_ManagedEventDiagnostics
+#endif
     {
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+        private bool diagnosticsRegistered;
+        void IPMR_ManagedEventDiagnostics.SetRegistered(bool value) => diagnosticsRegistered = value;
+        private PMR_EventCallerTracker callerTracker;
+        public IReadOnlyList<PMR_EventCallerInfo> GetCallers()
+            => callerTracker?.Snapshot() ?? Array.Empty<PMR_EventCallerInfo>();
+#endif
         private readonly List<UnityAction> listeners = new List<UnityAction>();
         private readonly Dictionary<UnityAction, int> countTracker = new Dictionary<UnityAction, int>();
         private UnityAction[] invokeCache = Array.Empty<UnityAction>();
-        private readonly List<UnityAction> deadListeners = new List<UnityAction>();
 
         public int SubscriberCount => listeners.Count;
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
         public int InvokeCount { get; private set; }
 
         public IReadOnlyList<PMR_EventSubscriberInfo> GetSubscribers()
@@ -32,6 +47,7 @@ namespace PMR
             }
             return result;
         }
+#endif
 
         public void Register(UnityAction listener)
         {
@@ -62,62 +78,55 @@ namespace PMR
             return listener.Target is UnityEngine.Object unityObj && unityObj == null;
         }
 
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+#endif
         public void Invoke()
         {
-            if (PMR_EventStats.Enabled) InvokeCount++;
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+            if (diagnosticsRegistered && PMR_EventStats.Enabled)
+            {
+                PMR_EventCallerTracker.Record(ref callerTracker);
+                InvokeCount++;
+            }
+#endif
             int count = listeners.Count;
             if (count == 0) return;
 
-            if (invokeCache.Length < count)
-                invokeCache = new UnityAction[count];
-            listeners.CopyTo(invokeCache);
-
-            deadListeners.Clear();
-            for (int i = 0; i < count; i++)
+            // Each nested dispatch owns its snapshot until it completes.
+            var snapshot = invokeCache.Length >= count ? invokeCache : new UnityAction[count];
+            invokeCache = Array.Empty<UnityAction>();
+            listeners.CopyTo(snapshot);
+            try
             {
-                var listener = invokeCache[i];
-                if (listener == null) continue;
+                for (int i = 0; i < count; i++)
+                {
+                    var listener = snapshot[i];
+                    if (listener == null || !countTracker.TryGetValue(listener, out int remaining)) continue;
+                    if (IsTargetDead(listener))
+                    {
+                        UnRegister(listener);
+                        continue;
+                    }
 
-                // 目标对象已销毁, 自动清理
-                if (IsTargetDead(listener))
-                {
-                    deadListeners.Add(listener);
-                    continue;
-                }
-
-                try
-                {
-                    listener.Invoke();
-                }
-                catch (System.Exception ex)
-                {
-                    UnityEngine.Debug.LogError($"[PMR_Event] 监听器抛出异常, 已跳过:{listener.Target}.{listener.Method.Name}\n{ex}");
-                }
-
-                if (countTracker.TryGetValue(listener, out int remaining) && remaining > 0)
-                {
-                    remaining--;
-                    if (remaining <= 0)
-                        deadListeners.Add(listener);
-                    else
-                        countTracker[listener] = remaining;
+                    // Consume before calling so a one-shot cannot invoke itself recursively.
+                    if (remaining == 1) UnRegister(listener);
+                    else if (remaining > 1) countTracker[listener] = remaining - 1;
+                    try { listener.Invoke(); }
+                    catch (Exception ex)
+                    {
+                        Debug.LogError($"[PMR_Event] 监听器抛出异常, 已跳过:{listener.Target}.{listener.Method.Name}\n{ex}");
+                    }
                 }
             }
-
-            CleanupDead();
-        }
-
-        private void CleanupDead()
-        {
-            if (deadListeners.Count == 0) return;
-            for (int i = 0; i < deadListeners.Count; i++)
+            finally
             {
-                listeners.Remove(deadListeners[i]);
-                countTracker.Remove(deadListeners[i]);
+                Array.Clear(snapshot, 0, snapshot.Length);
+                if (invokeCache.Length < snapshot.Length) invokeCache = snapshot;
             }
-            deadListeners.Clear();
         }
 
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
         public string DebugAllActionName()
         {
             if (listeners.Count == 0) return "PMR_Event: 无订阅者";
@@ -140,23 +149,38 @@ namespace PMR
 
             return sb.ToString().TrimEnd();
         }
+#endif
 
         public void Clear()
         {
             listeners.Clear();
             countTracker.Clear();
+            Array.Clear(invokeCache, 0, invokeCache.Length);
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
             InvokeCount = 0;
+            callerTracker = null;
+#endif
         }
     }
 
-    public class PMR_Event<T>
+    public class PMR_Event<T> : IPMR_Event
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+        , IPMR_EventCallerDiagnostics, IPMR_ManagedEventDiagnostics
+#endif
     {
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+        private bool diagnosticsRegistered;
+        void IPMR_ManagedEventDiagnostics.SetRegistered(bool value) => diagnosticsRegistered = value;
+        private PMR_EventCallerTracker callerTracker;
+        public IReadOnlyList<PMR_EventCallerInfo> GetCallers()
+            => callerTracker?.Snapshot() ?? Array.Empty<PMR_EventCallerInfo>();
+#endif
         private readonly List<UnityAction<T>> listeners = new List<UnityAction<T>>();
         private readonly Dictionary<UnityAction<T>, int> countTracker = new Dictionary<UnityAction<T>, int>();
         private UnityAction<T>[] invokeCache = Array.Empty<UnityAction<T>>();
-        private readonly List<UnityAction<T>> deadListeners = new List<UnityAction<T>>();
 
         public int SubscriberCount => listeners.Count;
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
         public int InvokeCount { get; private set; }
 
         public IReadOnlyList<PMR_EventSubscriberInfo> GetSubscribers()
@@ -170,6 +194,7 @@ namespace PMR
             }
             return result;
         }
+#endif
 
         public void Register(UnityAction<T> listener)
         {
@@ -200,62 +225,55 @@ namespace PMR
             return listener.Target is UnityEngine.Object unityObj && unityObj == null;
         }
 
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+#endif
         public void Invoke(T arg)
         {
-            if (PMR_EventStats.Enabled) InvokeCount++;
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
+            if (diagnosticsRegistered && PMR_EventStats.Enabled)
+            {
+                PMR_EventCallerTracker.Record(ref callerTracker);
+                InvokeCount++;
+            }
+#endif
             int count = listeners.Count;
             if (count == 0) return;
 
-            if (invokeCache.Length < count)
-                invokeCache = new UnityAction<T>[count];
-            listeners.CopyTo(invokeCache);
-
-            deadListeners.Clear();
-            for (int i = 0; i < count; i++)
+            // Each nested dispatch owns its snapshot until it completes.
+            var snapshot = invokeCache.Length >= count ? invokeCache : new UnityAction<T>[count];
+            invokeCache = Array.Empty<UnityAction<T>>();
+            listeners.CopyTo(snapshot);
+            try
             {
-                var listener = invokeCache[i];
-                if (listener == null) continue;
+                for (int i = 0; i < count; i++)
+                {
+                    var listener = snapshot[i];
+                    if (listener == null || !countTracker.TryGetValue(listener, out int remaining)) continue;
+                    if (IsTargetDead(listener))
+                    {
+                        UnRegister(listener);
+                        continue;
+                    }
 
-                // 目标对象已销毁, 自动清理
-                if (IsTargetDead(listener))
-                {
-                    deadListeners.Add(listener);
-                    continue;
-                }
-
-                try
-                {
-                    listener.Invoke(arg);
-                }
-                catch (System.Exception ex)
-                {
-                    UnityEngine.Debug.LogError($"[PMR_Event<{typeof(T).Name}>] 监听器抛出异常, 已跳过:{listener.Target}.{listener.Method.Name}\n{ex}");
-                }
-
-                if (countTracker.TryGetValue(listener, out int remaining) && remaining > 0)
-                {
-                    remaining--;
-                    if (remaining <= 0)
-                        deadListeners.Add(listener);
-                    else
-                        countTracker[listener] = remaining;
+                    // Consume before calling so a one-shot cannot invoke itself recursively.
+                    if (remaining == 1) UnRegister(listener);
+                    else if (remaining > 1) countTracker[listener] = remaining - 1;
+                    try { listener.Invoke(arg); }
+                    catch (Exception ex)
+                    {
+                        Debug.LogError($"[PMR_Event<{typeof(T).Name}>] 监听器抛出异常, 已跳过:{listener.Target}.{listener.Method.Name}\n{ex}");
+                    }
                 }
             }
-
-            CleanupDead();
-        }
-
-        private void CleanupDead()
-        {
-            if (deadListeners.Count == 0) return;
-            for (int i = 0; i < deadListeners.Count; i++)
+            finally
             {
-                listeners.Remove(deadListeners[i]);
-                countTracker.Remove(deadListeners[i]);
+                Array.Clear(snapshot, 0, snapshot.Length);
+                if (invokeCache.Length < snapshot.Length) invokeCache = snapshot;
             }
-            deadListeners.Clear();
         }
 
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
         public string DebugAllActionName()
         {
             if (listeners.Count == 0) return $"PMR_Event<{typeof(T).Name}>: 无订阅者";
@@ -278,12 +296,17 @@ namespace PMR
 
             return sb.ToString().TrimEnd();
         }
+#endif
 
         public void Clear()
         {
             listeners.Clear();
             countTracker.Clear();
+            Array.Clear(invokeCache, 0, invokeCache.Length);
+#if UNITY_EDITOR || PMR_EVENT_DIAGNOSTICS
             InvokeCount = 0;
+            callerTracker = null;
+#endif
         }
     }
 }

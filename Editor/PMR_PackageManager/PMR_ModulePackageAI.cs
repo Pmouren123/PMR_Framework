@@ -56,6 +56,9 @@ namespace PMR.Editor
         public string displayName;
         public string version;
         public string frameworkVersion;
+        public string minUnityVersion;
+        public string unityCompatibility;
+        public string unityCompatibilityMessage;
         public string summary;
         public string description;
         public string category;
@@ -66,6 +69,8 @@ namespace PMR.Editor
         public string assetPath;
         public string gitUrl;
         public string remoteVersion;
+        public string remoteMinUnityVersion;
+        public string remoteUnityCompatibility;
         public bool updateAvailable;
         public string updateStatus;
         public string sourceId;
@@ -80,7 +85,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageAI
     {
         public const string Protocol = "com.pmr.framework.package-ai";
-        public const string ProtocolVersion = "1.4.0";
+        public const string ProtocolVersion = "1.5.0";
 
         private const string ScopeAll = "all";
         private const string ScopeOfficial = "official";
@@ -247,6 +252,11 @@ namespace PMR.Editor
                 return Ambiguous(action, matches, ScopeOfficial);
 
             PMR_ModulePackageInfo package = matches[0];
+            var universe = new List<PMR_ModulePackageInfo>(PMR_ModulePackageReader.ReadLocalPackages());
+            universe.AddRange(PMR_ModulePackageRegistry.LoadOfficialRegistrations());
+            PMR_ModuleInstallPlan unityPlan = PMR_ModuleInstallPlanner.BuildPlan(package, universe);
+            if (unityPlan.HasBlockingUnityIssue)
+                return Error(action, "unity_version_incompatible", string.Join(Environment.NewLine, unityPlan.UnityCompatibilityErrors));
             string gitUrl = GetGitUrl(package);
             if (string.IsNullOrWhiteSpace(gitUrl))
                 return Error(action, "git_url_missing", "The official registration has no Git source.");
@@ -456,6 +466,8 @@ namespace PMR.Editor
 
             PMR_ModulePackageAIItem item = ToItem(new PackageRecord(package, ScopeLocal, true));
             ApplyUpdateResult(item, update);
+            if (update.UpdateAvailable && !PMR_ModuleUnityCompatibility.CanInstall(update.RemotePackage?.MinUnityVersion))
+                return Error("update", "unity_version_incompatible", PMR_ModuleUnityCompatibility.Describe(update.RemotePackage?.MinUnityVersion));
             if (!update.UpdateAvailable)
             {
                 var current = Success("update", "Package is already up to date.");
@@ -529,7 +541,7 @@ namespace PMR.Editor
                 string importError = string.IsNullOrWhiteSpace(result.GitOutput)
                     ? result.Error
                     : result.Error + Environment.NewLine + result.GitOutput;
-                return Error(action, "import_failed", importError);
+                return Error(action, result.UnityCompatibilityBlocked ? "unity_version_incompatible" : "import_failed", importError);
             }
 
             PMR_ModuleCatalogStore.SyncFromCurrentProject();
@@ -589,6 +601,9 @@ namespace PMR.Editor
                 displayName = package?.DisplayName ?? string.Empty,
                 version = package?.Version ?? string.Empty,
                 frameworkVersion = package?.FrameworkVersion ?? string.Empty,
+                minUnityVersion = package?.MinUnityVersion ?? string.Empty,
+                unityCompatibility = PMR_ModuleUnityCompatibility.Evaluate(package?.MinUnityVersion).ToString().ToLowerInvariant(),
+                unityCompatibilityMessage = PMR_ModuleUnityCompatibility.Describe(package?.MinUnityVersion),
                 summary = package?.PackageSummary ?? string.Empty,
                 description = package?.PackageDescription ?? string.Empty,
                 category = record.Category,
@@ -621,6 +636,8 @@ namespace PMR.Editor
                 return;
 
             item.remoteVersion = result.RemoteVersion ?? string.Empty;
+            item.remoteMinUnityVersion = result.RemotePackage?.MinUnityVersion ?? string.Empty;
+            item.remoteUnityCompatibility = PMR_ModuleUnityCompatibility.Evaluate(item.remoteMinUnityVersion).ToString().ToLowerInvariant();
             item.updateAvailable = result.UpdateAvailable;
             item.updateStatus = result.Succeeded
                 ? (result.UpdateAvailable ? "update_available" : "up_to_date")

@@ -37,6 +37,9 @@ ExportedObj/
 !Tests~/CommandUndo/CommandUndoChecks.csproj
 !Tests~/CliAot/CliAotChecks.csproj
 !Tests~/BuildSettings/*.csproj
+!Tests~/PackageCompatibility/PackageCompatibilityChecks.csproj
+/Tests~/PackageCompatibility/bin/
+/Tests~/PackageCompatibility/obj/
 *.unityproj
 *.sln
 *.suo

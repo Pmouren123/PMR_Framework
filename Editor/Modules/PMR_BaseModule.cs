@@ -14,6 +14,7 @@ namespace PMR.Editor
         [SerializeField] private bool enabled = true;
         [SerializeField] private string version;
         [SerializeField] private string frameworkVersion;
+        [SerializeField] private string minUnityVersion;
         [SerializeField] private string gitUrl;
         [SerializeField] private string jsonConfigPath;
 
@@ -23,6 +24,7 @@ namespace PMR.Editor
         public bool Enabled => enabled;
         public string Version => version;
         public string FrameworkVersion => frameworkVersion;
+        public string MinUnityVersion => minUnityVersion;
         public string GitUrl => gitUrl ?? string.Empty;
         public string JsonConfigPath => jsonConfigPath;
 
@@ -52,6 +54,8 @@ namespace PMR.Editor
         public virtual void WriteJson(string path, bool prettyPrint = true)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
+            if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(MinUnityVersion, out string error))
+                throw new InvalidOperationException(error);
 
             string directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
@@ -172,12 +176,20 @@ namespace PMR.Editor
                 this.jsonConfigPath = jsonConfigPath;
         }
 
+        public void SetMinimumUnityVersion(string value)
+        {
+            if (!PMR_ModuleUnityCompatibility.ValidateDeclaration(value, out string error))
+                throw new ArgumentException(error, nameof(value));
+            minUnityVersion = value.Trim();
+        }
+
         protected virtual void ApplyJsonDocumentMetadata(PMR_ModuleJsonDocument document)
         {
             if (document == null || document.module == null)
                 return;
 
             PMR_ModuleJsonModule metadata = document.module;
+            minUnityVersion = metadata.minUnityVersion ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(metadata.id))
                 moduleId = metadata.id;
             if (!string.IsNullOrWhiteSpace(metadata.displayName))

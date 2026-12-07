@@ -1,6 +1,7 @@
 using System;
 using UnityEditor;
 using UnityEngine;
+using PMR_Model;
 
 namespace PMR.Editor
 {
@@ -9,6 +10,7 @@ namespace PMR.Editor
     public sealed class PMR_Setting : ScriptableSingleton<PMR_Setting>
     {
         [SerializeField] private PMR_BuildPlatform target = PMR_BuildPlatform.Windows;
+        [SerializeField] private PMR_SlotAssetBackend slotAssetBackend = PMR_SlotAssetBackend.Addressables;
         [SerializeField] private PMR_BuildProfile android = new PMR_BuildProfile();
         [SerializeField] private PMR_BuildProfile ios = new PMR_BuildProfile();
         [SerializeField] private PMR_BuildProfile windows = new PMR_BuildProfile(ScriptingImplementation.Mono2x);
@@ -16,6 +18,7 @@ namespace PMR.Editor
         [SerializeField] private PMR_BuildProfile webgl = new PMR_BuildProfile();
 
         public PMR_BuildPlatform Target { get => target; set => target = value; }
+        public PMR_SlotAssetBackend SlotAssetBackend { get => slotAssetBackend; set => slotAssetBackend = value; }
 
         public PMR_BuildProfile GetProfile(PMR_BuildPlatform platform)
         {

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("LifecycleChecks")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+2ba23105fe7f590daefdec0d1d930c141b423f4f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+cb45ebec4e0a75225ba549beed160ef604ae01ba")]
 [assembly: System.Reflection.AssemblyProductAttribute("LifecycleChecks")]
 [assembly: System.Reflection.AssemblyTitleAttribute("LifecycleChecks")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

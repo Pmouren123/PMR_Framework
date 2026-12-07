@@ -31,7 +31,8 @@ namespace PMR.Editor
         }
 
         /// <summary>True when the step can actually be installed (a Git URL is resolvable).</summary>
-        public bool CanInstall => !string.IsNullOrWhiteSpace(GitUrl);
+        public bool CanInstall => !string.IsNullOrWhiteSpace(GitUrl) &&
+            PMR_ModuleUnityCompatibility.CanInstall(Package?.MinUnityVersion);
     }
 
     /// <summary>
@@ -51,10 +52,15 @@ namespace PMR.Editor
         /// <summary>Requested packages that are already installed and were therefore skipped.</summary>
         public readonly List<string> AlreadyInstalled = new List<string>();
 
+        public readonly List<string> UnityCompatibilityErrors = new List<string>();
+        public readonly List<string> UnityCompatibilityWarnings = new List<string>();
+        public bool HasBlockingUnityIssue => UnityCompatibilityErrors.Count > 0;
+
         public bool HasWork
         {
             get
             {
+                if (HasBlockingUnityIssue) return false;
                 for (int i = 0; i < Steps.Count; i++)
                 {
                     if (Steps[i].CanInstall) return true;
@@ -164,6 +170,16 @@ namespace PMR.Editor
 
             if (emitted.Contains(key))
                 return;
+
+            string compatibility = package.DisplayName + ": " + PMR_ModuleUnityCompatibility.Describe(package.MinUnityVersion);
+            if (!PMR_ModuleUnityCompatibility.CanInstall(package.MinUnityVersion))
+            {
+                if (!plan.UnityCompatibilityErrors.Contains(compatibility))
+                    plan.UnityCompatibilityErrors.Add(compatibility);
+            }
+            else if (string.IsNullOrWhiteSpace(package.MinUnityVersion) &&
+                     !plan.UnityCompatibilityWarnings.Contains(compatibility))
+                plan.UnityCompatibilityWarnings.Add(compatibility);
 
             // Re-entering a package still on the current path means a cycle. Emit it anyway so the
             // user is not silently blocked, but report it so the UI can warn.

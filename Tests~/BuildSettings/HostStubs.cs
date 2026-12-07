@@ -54,6 +54,11 @@ namespace UnityEditor
         public static int Writes;
         private static readonly Dictionary<BuildTargetGroup, ScriptingImplementation> backends = new();
         private static readonly Dictionary<BuildTargetGroup, ManagedStrippingLevel> stripping = new();
+        private static readonly Dictionary<BuildTargetGroup, string> defines = new();
+        public static string GetScriptingDefineSymbolsForGroup(BuildTargetGroup target) => defines.GetValueOrDefault(target) ?? string.Empty;
+        public static void SetScriptingDefineSymbolsForGroup(BuildTargetGroup target, string value) { Writes++; defines[target] = value; }
+        public static string GetScriptingDefineSymbols(Build.NamedBuildTarget target) => GetScriptingDefineSymbolsForGroup(target.Group);
+        public static void SetScriptingDefineSymbols(Build.NamedBuildTarget target, string value) => SetScriptingDefineSymbolsForGroup(target.Group, value);
         public static ScriptingImplementation GetScriptingBackend(BuildTargetGroup target) => backends.GetValueOrDefault(target);
         public static ManagedStrippingLevel GetManagedStrippingLevel(BuildTargetGroup target) => stripping.GetValueOrDefault(target);
         public static void SetScriptingBackend(BuildTargetGroup target, ScriptingImplementation value) { Writes++; backends[target] = value; }

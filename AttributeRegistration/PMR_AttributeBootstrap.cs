@@ -67,6 +67,16 @@ namespace PMR
                     if (type == null || type.IsAbstract || type.IsGenericTypeDefinition)
                         continue;
 
+                    var eventAttribute = type.GetCustomAttribute<RegisterEventCenterAttribute>(false);
+                    if (eventAttribute != null && typeof(PMR_EventCenter).IsAssignableFrom(type))
+                    {
+                        if (type.GetConstructor(Type.EmptyTypes) == null)
+                            Debug.LogWarning("[PMR] [RegisterEventCenter] requires a public parameterless constructor: " + type.FullName);
+                        else
+                            PMR_RuntimeRegistry.RegisterEventCenter(type, ToScope(eventAttribute.FrameworkType),
+                                eventAttribute.SceneKey, () => (PMR_EventCenter)Activator.CreateInstance(type));
+                    }
+
                     object[] modelAttributes = type.GetCustomAttributes(typeof(RegisterModelAttribute), false);
                     if (modelAttributes != null && modelAttributes.Length > 0)
                         RegisterModel(type, (RegisterModelAttribute)modelAttributes[0]);

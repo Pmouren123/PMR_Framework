@@ -25,6 +25,7 @@ namespace PMR.Editor
         public string packageName;
         public string displayName;
         public string version;
+        public string minUnityVersion;
         public string scope;
         public string summary;
         public string description;
@@ -51,7 +52,7 @@ namespace PMR.Editor
     public static class PMR_ModulePackageRegistry
     {
         public const string Protocol = "com.pmr.framework.package-registry";
-        public const string ProtocolVersion = "1.3.0";
+        public const string ProtocolVersion = "1.4.0";
         public const string LocalSourceType = "local";
         public const string GitSourceType = "git";
         public const string FrameworkRootToken = "${PMR_FRAMEWORK_ROOT}";
@@ -158,6 +159,7 @@ namespace PMR.Editor
                 moduleId = "PMR.NewModule",
                 registryId = "PMR.NewModule",
                 displayName = PMR_Text.ModuleSourceEditorNewOfficialName,
+                minUnityVersion = Application.unityVersion,
                 type = GitSourceType,
                 path = string.Empty,
                 gitUrl = string.Empty,
@@ -178,10 +180,15 @@ namespace PMR.Editor
             }
 
             document.protocol = Protocol;
-            if (string.IsNullOrWhiteSpace(document.protocolVersion))
-                document.protocolVersion = ProtocolVersion;
+            document.protocolVersion = ProtocolVersion;
             if (document.sources == null)
                 document.sources = new List<PMR_ModulePackageRegistrySource>();
+
+            foreach (PMR_ModulePackageRegistrySource source in document.sources)
+            {
+                if (source != null && !string.IsNullOrWhiteSpace(source.minUnityVersion) &&
+                    !PMR_ModuleUnityCompatibility.ValidateDeclaration(source.minUnityVersion, out error)) return false;
+            }
 
             string absolutePath = PMR_ModulePackagePathUtility.ToAbsolutePath(assetPath);
             if (string.IsNullOrWhiteSpace(absolutePath))
@@ -402,6 +409,7 @@ namespace PMR.Editor
                 entry.codeAssembly,
                 registryId,
                 entry.gitUrl);
+            module.module.minUnityVersion = entry.minUnityVersion ?? string.Empty;
             module.packageManager.summary = entry.summary ?? string.Empty;
             module.module.dependencies = CloneDependencies(entry.dependencies);
             List<string> descriptionParagraphs = GetDescriptionParagraphs(entry);

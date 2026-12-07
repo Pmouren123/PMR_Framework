@@ -4,6 +4,7 @@ using PMR;
 using PMR.Editor;
 using UnityEditor;
 using UnityEditor.Build;
+using PMR_Model;
 
 internal static class Program
 {
@@ -22,6 +23,7 @@ internal static class Program
     public static void Main()
     {
         var settings = PMR_Setting.instance;
+        Check(settings.SlotAssetBackend == PMR_SlotAssetBackend.Addressables, "Slot loader must default to Addressables");
         var profiles = new HashSet<PMR_BuildProfile>();
         foreach (var platform in new[] { PMR_BuildPlatform.Android, PMR_BuildPlatform.IOS, PMR_BuildPlatform.Windows, PMR_BuildPlatform.MacOS, PMR_BuildPlatform.WebGL })
         {
@@ -109,6 +111,46 @@ internal static class Program
         Check(PlayerSettings.GetScriptingBackend(BuildTargetGroup.Standalone) == ScriptingImplementation.Mono2x &&
             settings.GetProfile(PMR_BuildPlatform.Windows).Backend == ScriptingImplementation.IL2CPP,
             "Desktop group sharing corrupted platform templates");
+        // Slot selection is compiled per target group and must preserve unrelated project symbols.
+        PlayerSettings.SetScriptingDefineSymbolsForGroup(BuildTargetGroup.Standalone, "OTHER_FEATURE");
+        string androidDefines = PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.Android);
+        settings.SlotAssetBackend = PMR_SlotAssetBackend.Custom;
+        int beforeSlotValidation = PlayerSettings.Writes;
+        Check(PMR_BuildPolicy.Inspect(settings, BuildTarget.StandaloneOSX).Count == 1, "Unapplied Slot loader was not detected");
+        Throws<BuildFailedException>(() => PMR_BuildPolicy.Validate(BuildTarget.StandaloneOSX));
+        Check(PlayerSettings.Writes == beforeSlotValidation, "Slot validation must not change compile symbols");
+        PMR_BuildPolicy.ApplySelected();
+        Check(PMR_SlotLoadingPolicy.GetAppliedBackend(BuildTarget.StandaloneOSX) == PMR_SlotAssetBackend.Custom &&
+            PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.Standalone) == "OTHER_FEATURE;PMR_SLOT_CUSTOM_LOADER",
+            "Custom Slot selection was not applied or overwrote unrelated symbols");
+        Check(PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.Android) == androidDefines,
+            "Slot selection changed another target group");
+        settings.SlotAssetBackend = PMR_SlotAssetBackend.Addressables;
+        PMR_BuildPolicy.ApplySelected();
+        Check(PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.Standalone) == "OTHER_FEATURE" &&
+            PMR_SlotLoadingPolicy.GetAppliedBackend(BuildTarget.StandaloneOSX) == PMR_SlotAssetBackend.Addressables,
+            "Restoring Addressables must remove only the Slot-specific define");
+        var beforeResourcesBackend = PlayerSettings.GetScriptingBackend(BuildTargetGroup.Standalone);
+        var beforeResourcesStripping = PlayerSettings.GetManagedStrippingLevel(BuildTargetGroup.Standalone);
+        settings.Target = PMR_BuildPlatform.Android;
+        settings.SlotAssetBackend = PMR_SlotAssetBackend.Custom;
+        int beforeResourcesApply = PlayerSettings.Writes;
+        PMR_SlotLoadingPolicy.ApplySelected();
+        Check(PlayerSettings.Writes == beforeResourcesApply + 1 &&
+            PlayerSettings.GetScriptingBackend(BuildTargetGroup.Standalone) == beforeResourcesBackend &&
+            PlayerSettings.GetManagedStrippingLevel(BuildTargetGroup.Standalone) == beforeResourcesStripping &&
+            settings.Target == PMR_BuildPlatform.Android,
+            "Resource child settings must not apply or change publishing profiles");
+        Check(PMR_SlotLoadingPolicy.GetAppliedBackend(BuildTarget.StandaloneOSX) == PMR_SlotAssetBackend.Custom &&
+            PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.Android) == androidDefines,
+            "Resource child settings must apply only to the active Unity target");
+        settings.SlotAssetBackend = PMR_SlotAssetBackend.Addressables;
+        PMR_SlotLoadingPolicy.ApplySelected();
+        settings.Target = PMR_BuildPlatform.MacOS;
+        settings.SlotAssetBackend = (PMR_SlotAssetBackend)99;
+        int beforeInvalidSlot = PlayerSettings.Writes;
+        Throws<ArgumentOutOfRangeException>(PMR_BuildPolicy.ApplySelected);
+        Check(PlayerSettings.Writes == beforeInvalidSlot, "Invalid Slot loader changed native build settings");
         Console.WriteLine("Build settings checks passed: " + checks);
     }
 }

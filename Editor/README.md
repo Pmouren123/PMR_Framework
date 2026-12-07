@@ -21,3 +21,19 @@
 移动 Unity 资源时同时移动同名 `.meta`，保留 GUID。调整源码路径后同步检查文档、Skill 和测试项目中的引用。目录分类不改变已有类型名称、命名空间或菜单入口。
 
 包管理器通过 `PMR_ModulePackageRegistry.cs` 所在目录定位 `Config/`，其代码与配置需保持相邻。运行时 CLI 仍由框架根目录的 `CLIRunTimeCore/` 及 `PMRFramework` 程序集拥有。
+
+## 模块最低 Unity 版本
+
+模块协议 `com.pmr.framework.module` 1.7.0 新增 `module.minUnityVersion`，官方源协议 1.4.0 在每个 source 上保存同名字段，派生模块目录协议升级为 1.3.0。该字段与 PMR `frameworkVersion`、依赖模块的 `version` 分开，例如：
+
+```json
+"module": {
+    "id": "PMR.Example",
+    "codeType": "PMR.Editor.ExampleModule",
+    "minUnityVersion": "2022.3"
+}
+```
+
+在模块创建器、模块编辑器的 Config/Official 页填写“最低 Unity 版本”。新模块默认当前编辑器版本，可根据实际验证结果降低要求；保存时拒绝空值或无效格式。支持 `2022.3`、`6000.4.0`、`6000.5.3f1`，按数字和 `a < b < f < p` 比较。
+
+包管理器详情显示最低版本、当前版本及兼容结果；安装计划检查传递依赖。Git、磁盘、整合包及更新的导入器会在复制或覆盖前检查实际模块 JSON，不兼容时保留原文件。旧模块缺少或留空时显示“未声明”并提示，仍允许安装；没有验证依据时不为旧模块猜填版本。整合包协议不变，版本要求来自所引用模块自身的 JSON。

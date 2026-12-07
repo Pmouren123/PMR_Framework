@@ -6,7 +6,6 @@ using PMR_Command;
 using PMR_System;
 using UnityEngine;
 
-[RequireComponent(typeof(PMR_SystemLifecycleBridge))]
 public class PMR_BaseSystem : MonoBehaviour, ISystem, IPMR_SystemLifecycle
 {
     private static readonly List<PMR_BaseSystem> initializingStack = new List<PMR_BaseSystem>();
@@ -315,9 +314,6 @@ public class PMR_BaseSystem : MonoBehaviour, ISystem, IPMR_SystemLifecycle
 
     internal void NotifyRegistered(PMR_SystemRegistrationInfo registration)
     {
-        var bridge = GetComponent<PMR_SystemLifecycleBridge>();
-        if (bridge == null) bridge = gameObject.AddComponent<PMR_SystemLifecycleBridge>();
-        bridge.Track(this);
         CreateRegisteredCommands();
         PMR_FrameworkEventCenter.RegisterSystem.Invoke(this);
         OnRegisterSystem(registration);

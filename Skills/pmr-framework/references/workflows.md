@@ -33,7 +33,7 @@ Before changing persistence, inspect `PMR_StorageSystem.LoadModel` and the selec
 
 ## Add a System
 
-For optional Model Slots, follow [Slot contracts and examples](../../../Base/Models/Slots.md). Keep ordinary Model state as fields/properties unless cache lifetime warrants Slots. A Model stores Position handles and uses its base API; Slot subclasses implement typed Read/Modify and cleanup. There is no Slot registration or universal Add/Remove. Model Panel lists occupancies, reads selected Slot data, and supports ordinary fill. Play Mode EditorCommands `/DigSlot <Model,Slot>` and `/FillSlot <Model,Slot>` use shared CLI Undo; fills require explicit detached snapshots.
+For optional Model Slots, follow [Slot contracts and examples](../../../Base/Models/Slots.md). A Model retains SlotPosition<TSlot> from DigSlot<TSlot>(); property/field based Slots inherit PMR_BaseSlot, and business uses Position LoadAsync/GetSlot/Release. Model IsInitialized is independent of every Slot's loading state; a synchronous OnInitModel may start a load without waiting. Use Slot Own(lease) for automatic explicit-resource cleanup, not field reflection. Legacy BaseSlot<TData> Read/Modify remains supported. There is no Slot registration or universal Add/Remove. Model Panel reads selected Slot data. Play Mode EditorCommands `/DigSlot <Model,Slot>` and `/FillSlot <Model,Slot>` use shared CLI Undo; fills require explicit detached snapshots and property Slots implement explicit restoration.
 
 From UI or other consumers, prefer `MainFrameWork.Call<CombatSystem>(system => system.BusinessMethod())` or the owning `ScenesFramework.Call`. For a return value, use `Query((CombatSystem system) => system.Value)`. Use Try variants when the target can legitimately be absent. Within a System, use protected `GetLocalModel<T>()` and `GetLocalSystem<T>()` for dependencies in its own owner; keep explicit facade calls when deliberately addressing a different owner. Lookup only queries, and business dispatch requires synchronous initialization; use the owner's `InitializeSystem<T>()` / `InitializeModel<T>()` for explicitly deferred instances. Direct invocation is synchronous and has no automatic Undo; compose hosted Commands inside the business method when reversal is required.
 
@@ -64,16 +64,16 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 
 Choose ownership deliberately:
 
-- Scene System: place the component in a scene with a `ScenesFramework`, set its `FrameworkKey`, and call `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly, or add `[RegisterSystem(FrameworkType.Scene, "key")]` and `GetSystem`.
+- Scene System: place the component in a scene with a `ScenesFramework`, set its `FrameworkKey`, and call `PMR_Framework.RegisterSystem(FrameworkType.Scene, key, system)` explicitly, or add `[RegisterSystem(FrameworkType.Scene, "key")]` to the placed component and `GetSystem`.
 - Global placed System: place the component under `MainFrameWork` and call `PMR_Framework.RegisterSystem(FrameworkType.Main, system)` explicitly.
-- Attribute shorthand: add `[RegisterSystem(FrameworkType.Main)]` or `[RegisterSystem(FrameworkType.Scene, "key")]` to a `PMR_BaseSystem` class. The framework creates the missing instance; `GetSystem` it and do not call `CreateSystem`.
+- Attribute shorthand: add `[RegisterSystem(FrameworkType.Main)]` or `[RegisterSystem(FrameworkType.Scene, "key")]` to a `PMR_BaseSystem` class. Place the component in the scene/prefab; the framework registers it without creating missing instances. Use `GetSystem` to query it, or explicitly `CreateSystem` when runtime creation is intended.
 - Model owner metadata: add `[RegisterModel(FrameworkType.Main)]` or `[RegisterModel(FrameworkType.Scene, "key")]` and `GetModel`; use `RegisterModel` for an existing instance. Do not `CreateModel` a tagged type.
-- Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` from a Bootstrap component before the first MainFrameWork `Awake`. Pre-place and configure it instead when it needs serialized references or non-default values.
+- Persistent custom System: register it with `PMR_RuntimeRegistry.RegisterSystem<CombatSystem>()` from a Bootstrap component before the first MainFrameWork `Awake`. Place and configure the System component before startup; this declaration does not create it.
 - Optional module System: keep its `BeforeSceneLoad` registration beside the module runtime source. Module JSON is editor package metadata and does not gate initialization.
 
 Always unregister static/non-Unity subscriptions in `OnDisposeSystem`. This hook also runs if initialization fails partway through, so guard resources that may not have been assigned. Keep cleanup safe after partial acquisition; framework cleanup continues other objects and reports failures after completion. See [failure handling](architecture.md#lifecycle-failure-handling).
 
-System business code uses PMR hooks and tick interfaces, without Unity `Awake`, `Start`, `OnEnable`, `OnDisable`, `Update`, or `OnDestroy` methods. The sealed `PMR_SystemLifecycleBridge` owns Unity notifications, while the framework-owned `PMR_RuntimeScheduler` dispatches lifecycle work. Do not call `InitSystem`/`DisposeSystem`: those methods belong to an internal interface. Move existing Unity initialization/disposal work into PMR hooks and remove `base.Awake()`/`base.OnDestroy()` when migrating. Disabling a component does not dispose its PMR state. Use framework `CreateSystem` or explicit registration for runtime component additions.
+System business code uses PMR hooks and tick interfaces, without Unity `Awake`, `Start`, `OnEnable`, `OnDisable`, `Update`, or `OnDestroy` methods. MainFrameWork and ScenesFramework own Unity notifications and discover declared components; the plain C# `PMR_RuntimeScheduler` dispatches lifecycle work and prunes destroyed Systems through the manager. No companion component is added to a System. Do not call `InitSystem`/`DisposeSystem`: those methods belong to an internal interface. Move existing Unity initialization/disposal work into PMR hooks and remove `base.Awake()`/`base.OnDestroy()` when migrating. Disabling a component does not dispose its PMR state. Use framework `CreateSystem` or explicit registration for runtime component additions.
 
 ## Add a Command
 
@@ -174,16 +174,23 @@ public sealed class CombatSystem : PMR_BaseSystem, IUpdateSystem
 ```csharp
 using PMR;
 
-public static class CombatEvents
+[RegisterEventCenter(FrameworkType.Scene)]
+public sealed class CombatEvents : PMR_EventCenter
 {
-    public static readonly PMR_Event Changed = new PMR_Event();
-    public static readonly PMR_Event<int> DamageApplied = new PMR_Event<int>();
+    public PMR_Event Changed { get; }
+    public PMR_Event<int> DamageApplied { get; }
+
+    public CombatEvents()
+    {
+        Changed = CreateEvent(nameof(Changed));
+        DamageApplied = CreateEvent<int>(nameof(DamageApplied));
+    }
 }
 ```
 
-Static event centers have no Global/Scene ownership. Register listeners with an optional trigger count, and unregister them when their owning lifecycle ends.
+Use `sceneFramework.GetEventCenter<CombatEvents>()` for a specified Scene owner. For Global ownership use `[RegisterEventCenter]` and `MainFrameWork.GetEventCenter<CombatEvents>()`. Declare before startup; factories run before owner Models/Systems initialize. Keep definitions as instance events created through the center, so owner exit clears them and diagnostics can inspect them. Unregister shorter-lived subscribers explicitly. Legacy standalone/static events remain supported without managed ownership.
 
-Use events for notifications rather than as the authoritative state store. Name payload types when arguments become ambiguous or exceed the supported generic event shape.
+Use events for notifications; persistent state remains in Models. See [event center API](../../../Base/Events/EventCenters.md) for manual registration, cleanup and migration.
 
 ## Add a Panel
 
@@ -191,7 +198,7 @@ When PMR UI is installed, follow its [module Skill](../../../Modules/pmr_-ui/Ski
 
 ## Add Persistence
 
-- Acquire `PMR_StorageSystem` from the framework. Pre-place the component only when its serialized path or PlayerPrefs prefix must differ from defaults.
+- Place and configure `PMR_StorageSystem` before startup, then acquire it from the framework. Registration does not create a missing component.
 - Choose `Json`, `Binary`, or `PlayerPrefs` per data shape and migration needs.
 - Call `SaveModel(model, key, backend)` and `LoadModel(model, key, backend)` from Storage. If `key` is omitted, the concrete Model type name is used.
 - Use explicit stable keys when a Model type may be renamed; Model classes do not own storage keys.

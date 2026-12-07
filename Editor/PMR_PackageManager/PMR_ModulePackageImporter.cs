@@ -8,6 +8,7 @@ namespace PMR.Editor
     {
         public bool Succeeded;
         public bool RequiresOverwrite;
+        public bool UnityCompatibilityBlocked;
         public string Error = string.Empty;
         public string GitOutput = string.Empty;
         public readonly List<string> ImportedWorkspacePaths = new List<string>();
@@ -68,6 +69,7 @@ namespace PMR.Editor
 
                 if (!one.Succeeded)
                 {
+                    result.UnityCompatibilityBlocked = one.UnityCompatibilityBlocked;
                     result.Error = string.IsNullOrWhiteSpace(one.Error)
                         ? PMR_Text.PackageManagerImportFailedPrefix +
                           (string.IsNullOrWhiteSpace(modules[i].displayName)
@@ -228,6 +230,13 @@ namespace PMR.Editor
                     return result;
                 }
 
+                if (!ValidateSourceUnityVersions(sourceRoot, out string compatibilityError))
+                {
+                    result.UnityCompatibilityBlocked = true;
+                    result.Error = compatibilityError;
+                    return result;
+                }
+
                 Directory.CreateDirectory(modulesRoot);
                 if (!TryBuildPlans(sourceRoot, preferredRootName, sourceGitUrl, modulesRoot, workspaceRoots,
                         out List<WorkspaceImportPlan> plans, out string planError))
@@ -256,6 +265,40 @@ namespace PMR.Editor
                 result.Error = exception.Message;
                 return result;
             }
+        }
+
+        // Validate the downloaded documents before staging or replacing any workspace.
+        private static bool ValidateSourceUnityVersions(string sourceRoot, out string error)
+        {
+            var requested = new List<PMR_ModulePackageInfo>();
+            var pending = new Stack<string>();
+            pending.Push(sourceRoot);
+            while (pending.Count > 0)
+            {
+                string directory = pending.Pop();
+                foreach (string path in Directory.GetFiles(directory, "*.json"))
+                {
+                    if (!PMR_ModuleJsonProtocol.TryParse(File.ReadAllText(path), out PMR_ModuleJsonDocument document) ||
+                        document.module == null) continue;
+                    requested.Add(new PMR_ModulePackageInfo
+                    {
+                        Document = document,
+                        ConfigPath = path,
+                        WorkspacePath = directory
+                    });
+                }
+                foreach (string child in Directory.GetDirectories(directory))
+                    if (!ShouldSkipDirectory(new DirectoryInfo(child))) pending.Push(child);
+            }
+            // Source documents take precedence over the installed version being replaced.
+            var universe = new List<PMR_ModulePackageInfo>(requested);
+            universe.AddRange(PMR_ModulePackageReader.ReadLocalPackages());
+            universe.AddRange(PMR_ModulePackageRegistry.LoadOfficialRegistrations());
+            PMR_ModuleInstallPlan plan = PMR_ModuleInstallPlanner.BuildPlan(requested, universe);
+            error = string.Join(Environment.NewLine, plan.UnityCompatibilityErrors);
+            foreach (string warning in plan.UnityCompatibilityWarnings)
+                UnityEngine.Debug.LogWarning("[PMR Package] " + warning);
+            return !plan.HasBlockingUnityIssue;
         }
 
         private static bool TryBuildPlans(

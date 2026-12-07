@@ -22,11 +22,12 @@ namespace PMR
         private PMR_Framework framework;
         private PMR_SystemMgr systemManager;
         private PMR_ServiceContainer services;
+        private PMR_EventCenterMgr eventCenterManager;
         private bool entered;
         private bool entering;
         private bool exiting;
         private readonly List<GameObject> createdSystemObjects = new List<GameObject>();
-        private bool creatingRegisteredSystems;
+        private bool registeringSystems;
         private SceneGameObjectRouter gameObjectRouter;
 
         public event Action<PMR_SceneRuntime> Entered;
@@ -290,6 +291,25 @@ namespace PMR
             return framework.Scheduler.InitializeSystem<T>(systemManager, PMR_RegistrationScope.Scene, FrameworkKey, services);
         }
 
+        /// <summary>Snapshot of this Scene owner's live event centers.</summary>
+        public IReadOnlyList<PMR_EventCenter> EventCenters => eventCenterManager?.Snapshot() ?? Array.Empty<PMR_EventCenter>();
+
+        /// <summary>Queries this Scene only; no fallback to Global or another Scene.</summary>
+        public T GetEventCenter<T>() where T : PMR_EventCenter => eventCenterManager?.Get<T>();
+        public bool TryGetEventCenter<T>(out T center) where T : PMR_EventCenter
+        { center = GetEventCenter<T>(); return center != null; }
+        public bool HasEventCenter<T>() where T : PMR_EventCenter => GetEventCenter<T>() != null;
+
+        /// <summary>Creates an untagged center after this Scene has entered.</summary>
+        public T CreateEventCenter<T>() where T : PMR_EventCenter, new()
+            => entered && !exiting ? eventCenterManager?.Create<T>() : null;
+        public bool TryCreateEventCenter<T>(out T center) where T : PMR_EventCenter, new()
+        { center = CreateEventCenter<T>(); return center != null; }
+        public bool RegisterEventCenter(PMR_EventCenter center)
+            => entered && !exiting && eventCenterManager != null && eventCenterManager.Register(center);
+        public bool DestroyEventCenter<T>() where T : PMR_EventCenter
+            => eventCenterManager?.Destroy<T>() ?? false;
+
         /// <summary>只查询本场景实例 FrameworkKey 下的 Model，不初始化或创建。</summary>
         /// <typeparam name="T">目标 Model 的具体类型、基类或接口。</typeparam>
         /// <returns>匹配实例；归属不可用或目标不存在时返回 null。</returns>
@@ -396,7 +416,7 @@ namespace PMR
                 ownedSystems.Add(system);
             if (!wasRegistered)
                 framework.Scheduler.NotifySystemRegistered(system, registration);
-            if (initializeSystemsOnEnter && !creatingRegisteredSystems && !system.IsInitialized)
+            if (initializeSystemsOnEnter && !registeringSystems && !system.IsInitialized)
                 framework.Scheduler.InitializeSystem(system, PMR_RegistrationScope.Scene);
             return true;
         }
@@ -480,22 +500,23 @@ namespace PMR
 
                 foreach (GameObject root in Scene.GetRootGameObjects())
                     foreach (PMR_BaseSystem system in root.GetComponentsInChildren<PMR_BaseSystem>(true))
-                        PMR_SystemLifecycleBridge.RegisterDeclaredSystem(system);
+                        PMR_Framework.RegisterDeclaredSystem(system);
 
                 entered = true;
+                eventCenterManager = new PMR_EventCenterMgr(PMR_RegistrationScope.Scene, FrameworkKey);
                 using (PMR_RuntimeContext.Push(PMR_RegistrationScope.Scene, FrameworkKey, services))
                 {
+                    eventCenterManager.CreateRegistered();
                     owner.FlushPendingSceneModelRegistrations(this);
                     owner.ModelMgr.CreateRegisteredModels(PMR_RegistrationScope.Scene, FrameworkKey);
-                    creatingRegisteredSystems = true;
+                    registeringSystems = true;
                     try
                     {
                         owner.FlushPendingSceneSystemRegistrations(this);
-                        CreateRegisteredSystems();
                     }
                     finally
                     {
-                        creatingRegisteredSystems = false;
+                        registeringSystems = false;
                     }
 
                     if (initializeSystemsOnEnter)
@@ -518,30 +539,6 @@ namespace PMR
                 throw;
             }
             finally { entering = false; }
-        }
-
-        private void CreateRegisteredSystems()
-        {
-            var registrations = new List<PMR_RuntimeRegistry.SystemRegistration>(PMR_RuntimeRegistry.Systems);
-            foreach (PMR_RuntimeRegistry.SystemRegistration registration in registrations)
-            {
-                if (registration.Scope != PMR_RegistrationScope.Scene ||
-                    (!string.IsNullOrEmpty(registration.SceneKey) && registration.SceneKey != FrameworkKey) ||
-                    systemManager.HasSystem(registration.SystemType, PMR_RegistrationScope.Scene, FrameworkKey))
-                    continue;
-
-                var host = new GameObject(registration.SystemType.Name);
-                host.transform.SetParent(transform, false);
-                createdSystemObjects.Add(host);
-                PMR_BaseSystem system = registration.Factory(host);
-                if (system != null)
-                    RegisterExplicitSystem(system);
-                else
-                {
-                    createdSystemObjects.Remove(host);
-                    Destroy(host);
-                }
-            }
         }
 
         /// <summary>退出本场景归属；即使释放钩子失败，也继续清理其余 System、Model 和服务。</summary>
@@ -580,6 +577,7 @@ namespace PMR
                 if (systemManager != null) errors.Capture(() => systemManager.UnRegisterSceneSystems(FrameworkKey, true), "Scene '" + FrameworkKey + "' System cleanup");
                 if (framework != null && framework.ModelMgr != null)
                     errors.Capture(() => framework.ModelMgr.ClearSceneModels(FrameworkKey), "Scene '" + FrameworkKey + "' Model cleanup");
+                if (eventCenterManager != null) errors.Capture(eventCenterManager.Clear, "Scene '" + FrameworkKey + "' event center cleanup");
                 foreach (GameObject host in createdSystemObjects)
                     if (host != null) errors.Capture(() => Destroy(host), "destroy framework-created Scene System object");
                 if (services != null) errors.Capture(services.Clear, "clear Scene services");
@@ -589,6 +587,7 @@ namespace PMR
                 ownedSystems.Clear();
                 createdSystemObjects.Clear();
                 services = null;
+                eventCenterManager = null;
                 systemManager = null;
                 ulong sceneHandle = GetSceneHandleId(gameObject.scene);
                 if (runtimesByScene.TryGetValue(sceneHandle, out PMR_SceneRuntime runtime) && runtime == this)

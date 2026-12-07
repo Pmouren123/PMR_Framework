@@ -10,6 +10,8 @@
     <Compile Include="../../Core/Platform/*.cs" />
     <Compile Include="../../Editor/Build/PMR_BuildProfile.cs" />
     <Compile Include="../../Editor/Build/PMR_Setting.cs" />
+    <Compile Include="../../Base/Models/PMR_SlotAssetBackend.cs" />
+    <Compile Include="../../Editor/Build/PMR_SlotLoadingPolicy.cs" />
     <Compile Include="../../Editor/Build/PMR_PlatformBuildProcessor.cs" />
     <Compile Include="../../Editor/Build/PMR_BuildPolicy.cs" />
     <Compile Include="../../Editor/Build/Platforms/*.cs" />

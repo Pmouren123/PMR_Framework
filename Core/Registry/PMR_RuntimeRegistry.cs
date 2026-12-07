@@ -17,6 +17,43 @@ namespace PMR
 
         public static event Action Resetting;
 
+        private static readonly Dictionary<Type, EventCenterRegistration> eventCenters =
+            new Dictionary<Type, EventCenterRegistration>();
+        internal static IEnumerable<EventCenterRegistration> EventCenters => eventCenters.Values;
+
+        /// <summary>Declares a factory before framework startup; does not construct an instance.</summary>
+        public static void RegisterEventCenter<T>(PMR_RegistrationScope scope = PMR_RegistrationScope.Global,
+            string sceneKey = null) where T : PMR_EventCenter, new()
+        {
+            RegisterEventCenter(typeof(T), scope, sceneKey, () => new T());
+        }
+
+        public static void RegisterEventCenter(Type centerType, PMR_RegistrationScope scope,
+            string sceneKey, Func<PMR_EventCenter> factory)
+        {
+            if (centerType == null) throw new ArgumentNullException(nameof(centerType));
+            if (factory == null) throw new ArgumentNullException(nameof(factory));
+            if (centerType.IsAbstract || centerType.ContainsGenericParameters || !typeof(PMR_EventCenter).IsAssignableFrom(centerType))
+                throw new ArgumentException("A concrete PMR_EventCenter type is required.", nameof(centerType));
+            if (scope != PMR_RegistrationScope.Global && scope != PMR_RegistrationScope.Scene)
+                throw new ArgumentOutOfRangeException(nameof(scope));
+            eventCenters[centerType] = new EventCenterRegistration(centerType, scope,
+                scope == PMR_RegistrationScope.Scene ? sceneKey?.Trim() ?? string.Empty : string.Empty, factory);
+        }
+
+        internal static bool TryGetEventCenterRegistration(Type type, out EventCenterRegistration registration)
+            => eventCenters.TryGetValue(type, out registration);
+
+        internal sealed class EventCenterRegistration
+        {
+            internal EventCenterRegistration(Type type, PMR_RegistrationScope scope, string key, Func<PMR_EventCenter> factory)
+            { CenterType = type; Scope = scope; SceneKey = key; Factory = factory; }
+            internal Type CenterType { get; }
+            internal PMR_RegistrationScope Scope { get; }
+            internal string SceneKey { get; }
+            internal Func<PMR_EventCenter> Factory { get; }
+        }
+
         private static readonly Dictionary<Type, SystemRegistration> systems =
             new Dictionary<Type, SystemRegistration>();
         private static readonly List<SystemRegistration> systemOrder = new List<SystemRegistration>();
@@ -41,6 +78,7 @@ namespace PMR
 
         internal static void Reset()
         {
+            eventCenters.Clear();
             systems.Clear();
             systemOrder.Clear();
             services.Clear();
@@ -55,6 +93,7 @@ namespace PMR
             Resetting?.Invoke();
         }
 
+        /// <summary>Declares ownership and priority for existing components; never creates a missing System.</summary>
         public static void RegisterSystem<T>(
             PMR_RegistrationScope scope = PMR_RegistrationScope.Global,
             int priority = UseSerializedPriority,
@@ -70,6 +109,7 @@ namespace PMR
                 system => system is T);
         }
 
+        /// <summary>Declares ownership and priority for existing components; never creates a missing System.</summary>
         public static void RegisterSystem(
             Type systemType,
             PMR_RegistrationScope scope = PMR_RegistrationScope.Global,

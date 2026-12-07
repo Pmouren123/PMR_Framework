@@ -19,6 +19,7 @@ namespace PMR
         public string Tag => Tags.Length > 0 ? Tags[0] : string.Empty;
     }
 
+    /// <summary>声明现有 System 组件的框架归属；不会自动创建或挂载缺失组件。</summary>
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     public sealed class RegisterSystemAttribute : Attribute
     {

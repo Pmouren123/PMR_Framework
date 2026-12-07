@@ -85,7 +85,7 @@ public sealed class PlayerSystem : PMR_BaseSystem
 }
 ```
 
-框架自动创建这两个已注册类型。需要 Inspector 引用的 System 可在初始化前预放到场景并配置。调用前等待 `MainFrameWork.Current != null && MainFrameWork.Current.IsReady`，然后使用：
+将 `PlayerSystem` 挂到启动场景中的 GameObject 并配置 Inspector 引用。`RegisterSystem` 只声明归属并注册已挂载组件，不会创建缺失的 System；`PlayerModel` 仍由框架自动创建。调用前等待 `MainFrameWork.Current != null && MainFrameWork.Current.IsReady`，然后使用：
 
 ```csharp
 MainFrameWork.Call<PlayerSystem>(system => system.TryAdjustCoins(10));
@@ -176,7 +176,13 @@ system.UndoCommand<AdjustCoinsCommand>();
 
 Editor 专用命令继承 `PMR.Editor.EditorCommand`，无需 System 宿主；是否需要 Play Mode 由具体命令决定。面板名称和目录分别用 `SystemAlias/Tag`、`ModelAlias/Tag`、`CommandAlias/Tag` 配置，与 CLI 执行名独立。
 
-Slot 是主要面向中大型项目的可选能力，不影响普通 Model 字段与 Data API。Model 保存 `SlotPosition`，通过基类 `DigSlot/GetSlot/FillSlot` 管理固定结构的数据与缓存。Slot 不注册，可用 `SlotAlias/Tag` 设置展示信息。Play Mode 下的 `/DigSlot <Model,Slot>` 和 `/FillSlot <Model,Slot>` 支持 CLI Undo；填坑撤销需要 Slot 提供可恢复快照。详见 [Slot 契约与示例](Base/Models/Slots.md)。
+Slot 是可选的数据与缓存生命周期能力。继承 `PMR_BaseSlot` 声明普通字段/属性；Model 通过 `DigSlot<TSlot>()` 保存 `SlotPosition<TSlot>`，业务直接调用 `LoadAsync/GetSlot/Release`。Model 就绪与 Slot 加载完全独立；填坑自动清理显式登记的资源凭证。原有 `BaseSlot<TData>` 和 Model Get/Fill API 仍可使用。Slot 不注册，可用 `SlotAlias/Tag` 设置展示信息。Play Mode 的 `/DigSlot`、`/FillSlot` 支持 CLI Undo，填坑撤销需显式快照与恢复。详见 [Slot 契约与示例](Base/Models/Slots.md)。
+
+## 框架事件中心
+
+业务事件中心继承 `PMR_EventCenter`，在构造函数用 `CreateEvent` 定义事件。`[RegisterEventCenter]` 注册到全局，`[RegisterEventCenter(FrameworkType.Scene)]` 为每个场景框架创建独立实例；第二个参数可指定 FrameworkKey。
+
+通过 `MainFrameWork.GetEventCenter<T>()` 或指定 `ScenesFramework` 的 `GetEventCenter<T>()` 获取，查询不跨归属回退。场景退出和全局关闭会自动清空所属中心的订阅与计数。旧的独立 PMR_Event 和静态事件保持可用。完整示例、手动创建及清理规则见 [事件中心](Base/Events/EventCenters.md)。
 
 <a id="il2cpp"></a>
 

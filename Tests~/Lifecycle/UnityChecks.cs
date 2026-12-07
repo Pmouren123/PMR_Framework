@@ -39,7 +39,7 @@ internal static class PMR_LifecycleVerification
         {
             target = new GameObject("PMR temporary lifecycle verification") { hideFlags = HideFlags.HideAndDontSave };
             var host = target.AddComponent<PMR_BaseSystem>();
-            Check(target.GetComponent<PMR_SystemLifecycleBridge>() != null, "Unity RequireComponent adds the isolated lifecycle bridge");
+            Check(target.GetComponents<MonoBehaviour>().Length == 1, "System creation adds no lifecycle companion component");
             manager.RegisterSystem(host, PMR_RegistrationScope.Scene, "Smoke");
             scheduler.NotifySystemRegistered(host, manager.GetRegistration(host));
             scheduler.InitializeSystem(host, PMR_RegistrationScope.Scene);

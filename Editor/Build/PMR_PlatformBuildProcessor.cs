@@ -55,5 +55,13 @@ namespace PMR.Editor
         internal static ManagedStrippingLevel GetStripping(BuildTarget target) => PlayerSettings.GetManagedStrippingLevel(Group(target));
         internal static void SetBackend(BuildTarget target, ScriptingImplementation value) => PlayerSettings.SetScriptingBackend(Group(target), value);
         internal static void SetStripping(BuildTarget target, ManagedStrippingLevel value) => PlayerSettings.SetManagedStrippingLevel(Group(target), value);
+
+#if UNITY_2023_1_OR_NEWER
+        internal static string GetDefines(BuildTarget target) => PlayerSettings.GetScriptingDefineSymbols(Group(target));
+        internal static void SetDefines(BuildTarget target, string value) => PlayerSettings.SetScriptingDefineSymbols(Group(target), value);
+#else
+        internal static string GetDefines(BuildTarget target) => PlayerSettings.GetScriptingDefineSymbolsForGroup(Group(target));
+        internal static void SetDefines(BuildTarget target, string value) => PlayerSettings.SetScriptingDefineSymbolsForGroup(Group(target), value);
+#endif
     }
 }
