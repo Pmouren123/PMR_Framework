@@ -52,7 +52,7 @@ namespace PMR.Editor
             Issues
         }
 
-        [MenuItem(PMR_Text.MenuPackageManager)]
+        [MenuItem(PMR_Text.MenuPackageManager, false, 10000)]
         private static void OpenChinese()
         {
             OpenWindow();

@@ -214,6 +214,8 @@ The unified `PMR_AotProcessor` owns provider installation, reset replay and stat
 
 Open `PMR_Framework > Settings > PMR Setting`. Windows x64 is selected by default; Android, iOS, Windows, macOS and WebGL have separate policy templates. Switch Unity to the selected target, then apply the profile to update the actual scripting backend, managed stripping and Android APK/AAB/ARM settings. Continue building through Unity's build interface.
 
+The **资源** page hosts the shared Slot loader dropdown and inline configuration. Core provides `Addressables` and `Customer`; modules add options by deriving from `PMR_SlotLoaderConfiguration`. Select a loader and apply resource loading settings. See the [Slot loader extension contract](Editor/Build/README.md#slot-resource-loaders).
+
 All builds must match the PMR policy; target/settings mismatches fail before building, with no opt-out. Profiles persist in `ProjectSettings/PMR_Setting.asset`. Unity shares backend/stripping through the Standalone group for Windows/macOS, so reapply the template after switching desktop platforms. Runtime `PMR_Environment` values describe the actual Unity compilation environment; Editor policy is excluded from Players. See [build settings and platform isolation](Editor/Build/README.md).
 
 ## Documentation and source

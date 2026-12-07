@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PMR_Model;
 using UnityEditor;
 
@@ -17,9 +18,11 @@ namespace PMR.Editor
                 EditorApplication.isPlayingOrWillChangePlaymode || BuildPipeline.isBuildingPlayer)
                 throw new InvalidOperationException("Wait until Unity is idle in Edit Mode before applying Slot resource loading.");
             var settings = PMR_Setting.instance;
-            ValidateBackend(settings.SlotAssetBackend);
+            var selected = settings.SlotLoaderId;
+            PMR_SlotLoaderRegistry.Get(selected).Validate(EditorUserBuildSettings.activeBuildTarget);
+            settings.SlotLoaderId = selected; // Persist a stable identity after legacy migration.
             settings.SaveSettings();
-            Apply(settings.SlotAssetBackend, EditorUserBuildSettings.activeBuildTarget);
+            Apply(selected, EditorUserBuildSettings.activeBuildTarget);
         }
 
         public static void ValidateBackend(PMR_SlotAssetBackend backend)
@@ -37,11 +40,35 @@ namespace PMR.Editor
         internal static void Apply(PMR_SlotAssetBackend backend, BuildTarget target)
         {
             ValidateBackend(backend);
-            if (GetAppliedBackend(target) == backend) return;
-            var symbols = GetSymbols(target);
-            symbols.RemoveAll(symbol => symbol == CustomLoaderDefine);
-            if (backend == PMR_SlotAssetBackend.Custom) symbols.Add(CustomLoaderDefine);
-            PMR_PlayerBuildSettings.SetDefines(target, string.Join(";", symbols));
+            Apply(backend == PMR_SlotAssetBackend.Addressables ? PMR_SlotLoaderRegistry.AddressablesId : PMR_SlotLoaderRegistry.CustomerId, target);
+        }
+
+        public static string GetAppliedLoaderId(BuildTarget target) => PMR_SlotLoaderRegistry.Identify(GetSymbols(target));
+
+        internal static void Apply(string loaderId, BuildTarget target)
+        {
+            PMR_SlotLoaderRegistry.Get(loaderId).Validate(target);
+            var current = GetSymbols(target);
+            var desired = PMR_SlotLoaderRegistry.BuildDefines(loaderId, current);
+            if (new HashSet<string>(current).SetEquals(desired)) return;
+            PMR_PlayerBuildSettings.SetDefines(target, string.Join(";", desired));
+        }
+
+        public static bool IsApplied(string loaderId, BuildTarget target)
+        {
+            var current = GetSymbols(target);
+            return new HashSet<string>(current.Where(symbol => !string.IsNullOrEmpty(symbol)))
+                .SetEquals(PMR_SlotLoaderRegistry.BuildDefines(loaderId, current));
+        }
+
+        internal static void CollectMismatches(string loaderId, BuildTarget target, List<string> errors)
+        {
+            try
+            {
+                PMR_SlotLoaderRegistry.Get(loaderId).Validate(target);
+                if (!IsApplied(loaderId, target)) errors.Add("Slot loader differs from PMR_Setting (expected " + loaderId + "). Apply resource loading settings.");
+            }
+            catch (Exception exception) when (exception is ArgumentException || exception is InvalidOperationException) { errors.Add(exception.Message); }
         }
 
         internal static void CollectMismatches(PMR_SlotAssetBackend backend, BuildTarget target, List<string> errors)

@@ -7,6 +7,7 @@ All entry paths are relative to the `pmr_-framework` root. The Skill table conta
 | `skill-bus` | Classifying a PMR task, locating Skills, or updating routing | The target Skill is already explicitly selected and no catalog change is needed | `Skills/skill-bus/SKILL.md` |
 | `pmr-framework` | Planning a new game or substantial feature, user decision points, delivery cleanup, Unity module structure, or core PMR lifecycle/registration and cross-module flows | A local fix wholly owned by one installed optional module | `Skills/pmr-framework/SKILL.md` |
 | `pmr-editor-toolkit` | PMR inspectors, data windows, GraphView bases, node/port authoring, optional custom blackboards or editor host APIs | Runtime UI, module behavior, or structured automation | `Skills/pmr-editor-toolkit/SKILL.md` |
+| `pmr-addressables` | Resource file browsing/import, path-based loading, isolated internal resource routing, or module-owned Slot loading | Other modules' direct Addressables calls or general package installation | `Modules/PMR_Addressables/Skills/pmr-addressables/SKILL.md` |
 | `pmr-prefab` | Creating, organizing, or reviewing non-UI PMR Prefab hierarchies, responsibility groups, node names, or nested Prefabs | UI Prefabs, panels, Canvas internals, or visual art direction alone | `Skills/pmr-prefab/SKILL.md` |
 | `pmr-package-ai` | Official/local capability discovery during planning, choosing a missing module, package installation/import/update, catalog sync or guarded uninstall | Manual package-manager window design or runtime module lifecycle work | `Skills/pmr-package-ai/SKILL.md` |
 | `pmr-debug-ai` | AI needs structured inspection of PMR Systems, events, or Models | Changing lifecycle/registration behavior or designing Debug editor windows | `Skills/pmr-debug-ai/SKILL.md` |
@@ -38,6 +39,7 @@ For capabilities without an installed Skill, use `pmr-package-ai` and `list(scop
 | Add HTTP/WebSocket, room networking or platform transport support | `pmr-package-ai` → capability discovery → matching installed module Skill |
 | Change framework registration used by a network module | `pmr-framework` → matching installed module Skill, or `pmr-package-ai` if missing |
 | Build an Inspector with tabs or a searchable asset tree editor | `pmr-editor-toolkit` |
+| 通过逻辑通道管理资源、同步 Group 或使用映射加载资源 | `pmr-addressables` |
 | Build or extend BaseGraph windows, node/port contracts or an optional custom blackboard | `pmr-editor-toolkit` |
 | 一句话生成游戏后补齐数据驱动，或按关卡/战斗/背包等游戏系统模块制作编辑器 | `pmr-framework` → `references/game-development-workflow.md` → `pmr-editor-toolkit`; discover table packages through `pmr-package-ai` when relevant |
 | 制作或整理 PMR 风格的非 UI Prefab，按脚本、视觉、物理、效果和嵌套 Prefab 分组 | `pmr-prefab` |

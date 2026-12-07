@@ -28,3 +28,23 @@ Platform-specific SDK references must also be enclosed by Unity compilation dire
 `PMR_Setting` and `PMR_PlatformBuildProcessor` implementations live in `PMRFrameworkEditor`. All five Editor strategies are available for selection on every host; do not wrap them in target-only macros. Platform behavior is owned by separate classes under `Platforms/`; the settings surface routes actions through `PMR_BuildPolicy`. No runtime assembly references UnityEditor or loads the settings file.
 
 See [build policy checks](../../Tests~/BuildSettings/README.md) for profile isolation, mismatch rejection, Unity persistence/Undo, and the compile-symbol matrix. These checks do not certify a native build for every target. Android needs its Unity module/SDK/NDK; iOS final signing/archive needs macOS/Xcode. Native module and host-toolchain requirements still apply to other targets.
+
+## Slot resource loaders
+
+Use **PMR Setting > 资源 > Slot 资源加载**. Its loader dropdown is populated by `PMR_SlotLoaderRegistry`, with core-owned `Addressables` and `Customer` choices. Installed optional modules contribute additional choices. Each provider draws its own controls inline in the same page.
+
+Create a concrete, non-generic `PMR_SlotLoaderConfiguration` subclass with a public parameterless constructor in the owning Editor assembly. Give it a unique, stable `Id` and `DisplayName`; optional providers use the generic Custom backend and declare their exclusive runtime activation symbols in `Defines`. Override `DrawSettings()` for inline controls, and `Validate(BuildTarget)` for read-only preflight/build validation. Provider controls own their settings persistence and Undo. Discovery uses Editor TypeCache and never creates a runtime dependency from core to a module.
+
+```csharp
+public sealed class MyLoaderConfiguration : PMR.Editor.PMR_SlotLoaderConfiguration
+{
+    public override string Id => "MyCompany.Loader";
+    public override string DisplayName => "My Loader";
+    public override System.Collections.Generic.IReadOnlyList<string> Defines =>
+        new[] { "MY_SLOT_LOADER" };
+}
+```
+
+In that provider's runtime assembly, guard startup installation with `#if MY_SLOT_LOADER` and register its `IPMR_SlotAssetLoader` through `PMR_SlotAssets.SetCustomLoader` at `BeforeSceneLoad`, after core's SubsystemRegistration reset. The `Customer` choice makes no automatic installation; the consuming project supplies this registration itself. Modules may instead contribute a named configuration as above.
+
+`PMR_Setting.SlotLoaderId` stores selection; the legacy backend field remains for existing callers and settings. Applying writes the Custom backend symbol and the selected provider's symbols in one PlayerSettings update, removes all other registered providers' activation symbols, and preserves unrelated symbols. Platform profile application uses the same path. Build validation checks the exact selected provider, its validation and owned symbols; missing providers do not silently fall back. Old Custom settings infer an already applied module provider when available, otherwise Customer. Apply once to persist that stable identity. Undo changes the saved selection; apply again to update compilation settings.

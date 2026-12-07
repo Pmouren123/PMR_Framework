@@ -58,8 +58,9 @@ namespace PMR.Editor
         internal const string ModuleConfigModifierDependencyHelp = "\u6BCF\u884C\u4E00\u4E2A\u4F9D\u8D56\u6A21\u5757\uFF1A\u6A21\u5757 ID\u3001\u6700\u4F4E\u7248\u672C\uFF08\u53EF\u7559\u7A7A\uFF09\u3001\u662F\u5426\u53EF\u9009\u3002\u5305\u7BA1\u7406\u5668\u4F1A\u6309\u6B64\u5217\u8868\u6821\u9A8C\u5E76\u5B89\u88C5\u4F9D\u8D56\u3002";
         internal const string ModuleConfigModifierAddDependency = "\u6DFB\u52A0\u4F9D\u8D56";
         internal const string ModuleConfigModifierDependencySelfPrefix = "\u4E0D\u80FD\u4F9D\u8D56\u81EA\u8EAB\uFF1A";
-        internal const string ModuleConfigModifierDependencyDuplicatePrefix = "\u91CD\u590D\u7684\u4F9D\u8D56\u9879\uFF1A";        internal const string ModuleConfigModifierAssetMenu = "Assets/PMR/\u7F16\u8F91\u6A21\u5757\u914D\u7F6E";
-        internal const string ModuleCreateAssetMenu = "Assets/PMR/\u521B\u5EFAPMR\u6A21\u5757";
+        internal const string ModuleConfigModifierDependencyDuplicatePrefix = "\u91CD\u590D\u7684\u4F9D\u8D56\u9879\uFF1A";
+        internal const string ModuleConfigModifierAssetMenu = "Assets/PMR_Framework/\u7F16\u8F91\u6A21\u5757\u914D\u7F6E";
+        internal const string ModuleCreateAssetMenu = "Assets/PMR_Framework/\u521B\u5EFAPMR\u6A21\u5757";
         internal const string ModuleCreateConvertTitle = "\u521B\u5EFA PMR \u6A21\u5757";
         internal const string ModuleCreateConvertOverwrite = "\u6A21\u5757\u9AA8\u67B6\u6587\u4EF6\u5DF2\u5B58\u5728\uFF0C\u662F\u5426\u8986\u76D6\uFF1F\u6587\u4EF6\u5939\u4E2D\u7684\u5176\u4ED6\u5185\u5BB9\u4E0D\u4F1A\u88AB\u4FEE\u6539\u3002";
         internal const string ModuleCreateConvertFailed = "\u521B\u5EFA PMR \u6A21\u5757\u5931\u8D25";

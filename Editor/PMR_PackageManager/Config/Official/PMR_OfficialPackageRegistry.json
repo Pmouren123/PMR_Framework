@@ -4,6 +4,34 @@
     "displayName": "PMR Official Registry",
     "sources": [
         {
+            "id": "pmr-addressables",
+            "moduleId": "PMR.Addressables",
+            "registryId": "PMR.Addressables",
+            "packageName": "",
+            "displayName": "PMR_Addressables",
+            "version": "0.1.0",
+            "scope": "",
+            "summary": "资源目录自动导入、文件浏览与按路径加载。",
+            "description": "",
+            "descriptionParagraphs": [
+                "PMR_Addressables 自动导入资源目录并维护文件路径，新增与移动文件后自动更新，业务代码只需要文件路径。",
+                "支持单文件、目录批量加载、Prefab 实例化、场景加载和显式释放；PMR_Setting 的 Slot 加载扩展由模块自身提供。",
+                "需安装 Unity com.unity.addressables。模块通过官方注册表中的 Git 仓库分发。"
+            ],
+            "documentationUrl": "",
+            "codeType": "PMR.Editor.PMR_AddressablesModule",
+            "codeAssembly": "PMR.Addressables.Editor",
+            "type": "local",
+            "path": "${PMR_FRAMEWORK_ROOT}/Modules/PMR_Addressables",
+            "gitUrl": "https://gitee.com/PXY2333/pmr_-addressables.git",
+            "gitPath": "",
+            "dependencies": [],
+            "tags": ["Addressables", "Resources", "Mapping"],
+            "images": [],
+            "enabled": true,
+            "minUnityVersion": "2022.3"
+        },
+        {
             "id": "pmr-audio",
             "moduleId": "PMR.Audio",
             "registryId": "PMR.Audio",

@@ -48,10 +48,10 @@ namespace PMR.Editor
             if (EditorUserBuildSettings.activeBuildTarget != processor.Target)
                 throw new InvalidOperationException("Switch Unity's active target to " + processor.Target + " before applying the profile.");
             var profile = settings.GetProfile(settings.Target);
-            PMR_SlotLoadingPolicy.ValidateBackend(settings.SlotAssetBackend);
+            PMR_SlotLoaderRegistry.Get(settings.SlotLoaderId).Validate(processor.Target);
             processor.ValidateProfile(profile);
             processor.Apply(profile);
-            PMR_SlotLoadingPolicy.Apply(settings.SlotAssetBackend, processor.Target);
+            PMR_SlotLoadingPolicy.Apply(settings.SlotLoaderId, processor.Target);
             settings.SaveSettings();
         }
 
@@ -66,7 +66,7 @@ namespace PMR.Editor
                 return errors;
             }
             processor.CollectMismatches(settings.GetProfile(settings.Target), errors);
-            PMR_SlotLoadingPolicy.CollectMismatches(settings.SlotAssetBackend, actualTarget, errors);
+            PMR_SlotLoadingPolicy.CollectMismatches(settings.SlotLoaderId, actualTarget, errors);
             return errors;
         }
 
@@ -74,7 +74,8 @@ namespace PMR.Editor
         {
             List<string> errors;
             try { errors = Inspect(PMR_Setting.instance, actualTarget); }
-            catch (ArgumentException error) { throw new BuildFailedException("[PMR_Setting] " + error.Message); }
+            catch (Exception error) when (error is ArgumentException || error is InvalidOperationException)
+            { throw new BuildFailedException("[PMR_Setting] " + error.Message); }
             if (errors.Count > 0)
                 throw new BuildFailedException("[PMR_Setting] Apply the matching profile before building:\n" + string.Join("\n", errors));
         }

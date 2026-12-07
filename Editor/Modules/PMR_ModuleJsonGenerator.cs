@@ -318,7 +318,7 @@ namespace PMR.Editor
             return "#if UNITY_EDITOR\nusing UnityEditor;\nusing UnityEngine;\n\nnamespace PMR.Editor\n{\n" +
                    "    /// <summary>Starter editor surface for the " + stem + " module.</summary>\n" +
                    "    public sealed class " + editorTypeName + " : EditorWindow\n    {\n" +
-                   "        [MenuItem(\"PMR_Framework/Modules/" + stem + "\")]\n" +
+                   "        [MenuItem(\"PMR_Framework/Modules/" + stem + "\", false, 10000)]\n" +
                    "        private static void Open()\n        {\n" +
                    "            GetWindow<" + editorTypeName + ">(\"" + stem + "\");\n        }\n\n" +
                    "        private void OnGUI()\n        {\n" +

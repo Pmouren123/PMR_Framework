@@ -22,6 +22,7 @@ namespace Tools.Editor
                 { "PMR_BaseSystem", string.Empty },
                 { "PMR_BasePanel", "PMR" },
                 { "PMR_BaseModel", "PMR_Model" },
+                { "BaseSlot", "PMR_Model" },
                 { "PMR_BaseCommand", "PMR_Command" },
                 { "BaseCommand", "PMR_Command" },
                 { "CliCommand", "PMR" },
@@ -96,6 +97,17 @@ namespace Tools.Editor
             string signature;
             switch (commandType)
             {
+                case "BaseSlot":
+                case "PMR_Model.BaseSlot":
+                    if (arguments.Count != 0) return;
+                    sb.AppendLine(indent + "public override System.Type DataType => throw new System.NotImplementedException();");
+                    sb.AppendLine();
+                    sb.AppendLine(indent + "public override object ReadData() => throw new System.NotImplementedException();");
+                    sb.AppendLine();
+                    sb.AppendLine(indent + "public override void ModifyData(object data) => throw new System.NotImplementedException();");
+                    sb.AppendLine();
+                    sb.AppendLine(indent + "protected override void OnFill() => throw new System.NotImplementedException();");
+                    return;
                 case "BaseCommand":
                 case "PMR_BaseCommand":
                 case "PMR_Command.BaseCommand":

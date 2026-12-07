@@ -30,7 +30,7 @@ namespace PMR.Editor
         private GUIContent windowIcon;
         private GUIContent addIcon;
 
-        [MenuItem(PMR_Text.MenuModuleCreator)]
+        [MenuItem(PMR_Text.MenuModuleCreator, false, 10001)]
         private static void OpenChinese()
         {
             OpenWindow();

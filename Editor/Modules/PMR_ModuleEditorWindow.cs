@@ -91,7 +91,7 @@ namespace PMR.Editor
         private string operationStatus;
         private GUIStyle itemTitleStyle;
 
-        [MenuItem(PMR_Text.MenuModuleEditor)]
+        [MenuItem(PMR_Text.MenuModuleEditor, false, 10002)]
         private static void OpenChinese()
         {
             OpenWindow();

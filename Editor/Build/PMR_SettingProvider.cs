@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using PMR_Model;
@@ -73,18 +74,48 @@ namespace PMR.Editor
         {
             EditorGUILayout.LabelField("资源", EditorStyles.boldLabel);
             EditorGUILayout.LabelField("Slot 资源加载", EditorStyles.boldLabel);
-            var slotBackend = serializedSettings.FindProperty("slotAssetBackend");
-            slotBackend.intValue = EditorGUILayout.Popup("默认加载器", slotBackend.intValue, new[] { "Addressables", "自定义加载器" });
-            EditorGUILayout.LabelField("当前编译的加载器", PMR_SlotAssets.Backend.ToString());
-            EditorGUILayout.LabelField("Unity 当前目标", EditorUserBuildSettings.activeBuildTarget.ToString());
-            EditorGUILayout.HelpBox("修改后应用到当前目标，等待重编译后生效。Slot 加载与 Model 就绪互不等待。", MessageType.Info);
-            if (slotBackend.intValue == (int)PMR_SlotAssetBackend.Custom)
-                EditorGUILayout.HelpBox("在首次资源加载前，通过 PMR_SlotAssets.SetCustomLoader 注册自定义实现。", MessageType.Info);
-            SaveChanges();
-            using (new EditorGUI.DisabledScope(!IsIdle))
-                if (GUILayout.Button("应用资源加载设置")) QueueAction(PMR_SlotLoadingPolicy.ApplySelected);
-            if (PMR_SlotLoadingPolicy.GetAppliedBackend(EditorUserBuildSettings.activeBuildTarget) != PMR_Setting.instance.SlotAssetBackend)
-                EditorGUILayout.HelpBox("当前目标尚未应用所选资源加载器。", MessageType.Warning);
+            try
+            {
+                string id = PMR_Setting.instance.SlotLoaderId;
+                var configs = PMR_SlotLoaderRegistry.Configurations;
+                var ids = configs.Select(config => config.Id).ToList();
+                var names = configs.Select(config => config.DisplayName).ToList();
+                int current = ids.IndexOf(id);
+                if (current < 0) { current = ids.Count; ids.Add(id); names.Add("未安装：" + id); }
+                int selected = EditorGUILayout.Popup("默认加载器", current, names.ToArray());
+                if (selected != current)
+                {
+                    var config = PMR_SlotLoaderRegistry.Get(ids[selected]);
+                    serializedSettings.FindProperty("slotLoaderId").stringValue = config.Id;
+                    serializedSettings.FindProperty("slotAssetBackend").intValue = (int)config.Backend;
+                    SaveChanges();
+                    id = config.Id;
+                }
+                var target = EditorUserBuildSettings.activeBuildTarget;
+                string applied = PMR_SlotLoadingPolicy.GetAppliedLoaderId(target);
+                EditorGUILayout.LabelField("当前应用的加载器", PMR_SlotLoaderRegistry.Get(applied).DisplayName);
+                EditorGUILayout.LabelField("Unity 当前目标", target.ToString());
+                bool available = PMR_SlotLoaderRegistry.TryGet(id, out var selectedConfig);
+                if (available)
+                {
+                    using (new EditorGUI.DisabledScope(!IsIdle)) selectedConfig.DrawSettings();
+                    // Extension controls own their serialized settings; do not overwrite their changes with a stale snapshot.
+                    serializedSettings.Update();
+                }
+                else EditorGUILayout.HelpBox("所选加载器未安装。请安装对应模块，或选择其他加载器。", MessageType.Error);
+                EditorGUILayout.HelpBox("修改后应用到当前目标，等待重编译后生效。Slot 加载与 Model 就绪互不等待。", MessageType.Info);
+                using (new EditorGUI.DisabledScope(!IsIdle || !available))
+                    if (GUILayout.Button("应用资源加载设置")) QueueAction(PMR_SlotLoadingPolicy.ApplySelected);
+                if (available && !PMR_SlotLoadingPolicy.IsApplied(id, target))
+                    EditorGUILayout.HelpBox("当前目标尚未应用所选资源加载器。", MessageType.Warning);
+            }
+            catch (Exception exception) when (exception is ArgumentException || exception is InvalidOperationException)
+            {
+                EditorGUILayout.HelpBox(exception.Message, MessageType.Error);
+                // Applying rebuilds all owned switches and can repair conflicting legacy defines.
+                using (new EditorGUI.DisabledScope(!IsIdle))
+                    if (GUILayout.Button("重新应用资源加载设置")) QueueAction(PMR_SlotLoadingPolicy.ApplySelected);
+            }
         }
 
         private void DrawPlatforms()

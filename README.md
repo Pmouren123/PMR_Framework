@@ -214,6 +214,8 @@ IL2CPP 编译中的 `PMRAOT001` 会指出无法静态访问的注册类型或 CL
 
 通过 `PMR_Framework > Settings > PMR Setting` 打开配置页，默认目标为 Windows x64，支持 Android、iOS、Windows、macOS 和 WebGL。选择平台、切换 Unity 目标后，点击“应用到 Unity Project Settings”，实际更新脚本后端、托管裁剪级别及 Android 的 APK/AAB、ARM 架构设置；随后仍从 Unity 构建界面打包。
 
+“资源”页的“Slot 资源加载”统一选择加载器及其配置。框架提供 `Addressables`、`Customer`，模块通过 `PMR_SlotLoaderConfiguration` 自动增加选项和内嵌配置；选择后点击“应用资源加载设置”。扩展契约见 [Slot 加载器配置](Editor/Build/README.md#slot-resource-loaders)。
+
 所有构建必须与 PMR 配置一致，目标或设置不一致会在构建前报错，此规则不可关闭。各端模板保存于 `ProjectSettings/PMR_Setting.asset`；Windows/macOS 共用 Unity 的 Standalone 后端与裁剪设置，换端后需重新应用模板。运行时代码通过 `PMR_Environment` 读取 Unity 宏确定的实际环境，编辑器配置不会进入 Player。详见 [构建设置与平台隔离](Editor/Build/README.md)。
 
 ## 文档与源码

@@ -19,6 +19,8 @@ Slot 是面向中大型项目的可选数据与缓存生命周期能力。普通
 
 ## Loading and resource ownership
 
+`PMR Setting > 资源 > Slot 资源加载` 统一配置项目默认加载器。框架提供 Addressables 与 Customer；模块通过编辑器 `PMR_SlotLoaderConfiguration` 自动贡献选项与内嵌配置。选择并应用后等待编译生效；Customer 或模块适配器实现 `IPMR_SlotAssetLoader` 并在首次加载前注册到 `PMR_SlotAssets.SetCustomLoader`。Slot 的 `LoadAssetAsync<T>(key)` 自动持有返回的 lease，业务仍通过原有 Position 生命周期管理资源。完整扩展契约见 [Slot resource loaders](../../Editor/Build/README.md#slot-resource-loaders)。
+
 - `OnDig()` 同步初始化本次占用；按需覆盖 `protected override Task OnLoadAsync(CancellationToken cancellationToken)` 定义加载。默认加载立即完成。Load 不自动挖坑，Dig 不自动加载。
 - 同一次占用的并发/重复 Load 返回同一个 Task，不重复执行钩子。加载失败时清理本次 Slot 并使 Position 失效，原错误通过 Task 返回；再次加载需要重新挖坑。
 - **Model 就绪与 Slot 加载完全独立。** `OnInitModel()` 保持同步，可以用 `_ = position.LoadAsync()` 发起加载；不增加 Model 异步初始化钩子，也不改变 `IsInitialized` 或 Framework Ready。Slot 加载、释放或失败均不改变 Model 就绪状态。需要结果的业务自行 await，并处理错误；主动忽略 Task 时也应自行安排错误处理。
